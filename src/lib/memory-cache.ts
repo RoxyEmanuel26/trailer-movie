@@ -1,6 +1,8 @@
 export interface MemoryCacheOptions {
   maxEntries: number;
   ttlMs: number;
+  /** Keep slow site-wide aggregate caches warm across routine single-entity mutations. */
+  preserveOnGlobalClear?: boolean;
 }
 
 interface CacheEntry<T> {
@@ -9,21 +11,41 @@ interface CacheEntry<T> {
 }
 
 const GLOBAL_CACHE_REGISTRY_KEY = '__movieflixActiveMemoryCaches';
+const GLOBAL_HEAVY_CACHE_REGISTRY_KEY = '__movieflixHeavyMemoryCaches';
 
-function getActiveCacheRegistry(): Set<{ clear: () => void }> {
+function getCacheRegistry(key: typeof GLOBAL_CACHE_REGISTRY_KEY | typeof GLOBAL_HEAVY_CACHE_REGISTRY_KEY): Set<{ clear: () => void }> {
   const globalStore = globalThis as typeof globalThis & {
     [GLOBAL_CACHE_REGISTRY_KEY]?: Set<{ clear: () => void }>;
+    [GLOBAL_HEAVY_CACHE_REGISTRY_KEY]?: Set<{ clear: () => void }>;
   };
-  if (!globalStore[GLOBAL_CACHE_REGISTRY_KEY]) {
-    globalStore[GLOBAL_CACHE_REGISTRY_KEY] = new Set();
+  if (!globalStore[key]) {
+    globalStore[key] = new Set();
   }
-  return globalStore[GLOBAL_CACHE_REGISTRY_KEY];
+  return globalStore[key]!;
 }
 
-export function clearAllPublicMemoryCaches() {
-  for (const cacheInstance of getActiveCacheRegistry()) {
+export function clearAllPublicMemoryCaches(options?: { includeHeavy?: boolean }) {
+  for (const cacheInstance of getCacheRegistry(GLOBAL_CACHE_REGISTRY_KEY)) {
     cacheInstance.clear();
   }
+  if (options?.includeHeavy) {
+    for (const cacheInstance of getCacheRegistry(GLOBAL_HEAVY_CACHE_REGISTRY_KEY)) {
+      cacheInstance.clear();
+    }
+  }
+}
+
+export function stableCacheKey(value: unknown): string {
+  if (value === null || value === undefined) return String(value);
+  if (value instanceof Date) return JSON.stringify(value.toISOString());
+  if (typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableCacheKey(item)).join(',')}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableCacheKey(v)}`).join(',')}}`;
 }
 
 export function createMemoryCache<T>(options: MemoryCacheOptions) {
@@ -112,6 +134,10 @@ export function createMemoryCache<T>(options: MemoryCacheOptions) {
     },
   };
 
-  getActiveCacheRegistry().add(instance);
+  if (options.preserveOnGlobalClear) {
+    getCacheRegistry(GLOBAL_HEAVY_CACHE_REGISTRY_KEY).add(instance);
+  } else {
+    getCacheRegistry(GLOBAL_CACHE_REGISTRY_KEY).add(instance);
+  }
   return instance;
 }

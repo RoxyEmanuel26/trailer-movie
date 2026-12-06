@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { DbClient } from './base.types';
+import { runReadOnlyCatalogTransaction } from './MovieRepository';
 
 export class SeoRepository {
   static async listSitemapOverrides(db: DbClient = prisma) {
@@ -112,21 +113,26 @@ export class SeoRepository {
     const excludeCondition = excluded.length
       ? Prisma.sql`AND "id" NOT IN (${Prisma.join(excluded)})`
       : Prisma.empty;
-    const rows = await db.$queryRaw<Array<{ shard: number; count: number; lastModified: Date | null }>>(Prisma.sql`
-      WITH ranked AS (
-        SELECT "updatedAt",
-               ((ROW_NUMBER() OVER (ORDER BY "createdAt" ASC, "id" ASC) - 1) / ${safeSize})::int AS shard
-        FROM "movies"
-        WHERE "status" = 'PUBLISHED'
-          AND "deletedAt" IS NULL
-          AND "importQualityStatus" = 'READY'
-          ${excludeCondition}
-      )
-      SELECT shard, COUNT(*)::int AS count, MAX("updatedAt") AS "lastModified"
-      FROM ranked
-      GROUP BY shard
-      ORDER BY shard ASC
-    `);
+    const rows = await runReadOnlyCatalogTransaction(
+      db,
+      (runner) =>
+        runner.$queryRaw<Array<{ shard: number; count: number; lastModified: Date | null }>>(Prisma.sql`
+          WITH ranked AS (
+            SELECT "updatedAt",
+                   ((ROW_NUMBER() OVER (ORDER BY "createdAt" ASC, "id" ASC) - 1) / ${safeSize})::int AS shard
+            FROM "movies"
+            WHERE "status" = 'PUBLISHED'
+              AND "deletedAt" IS NULL
+              AND "importQualityStatus" = 'READY'
+              ${excludeCondition}
+          )
+          SELECT shard, COUNT(*)::int AS count, MAX("updatedAt") AS "lastModified"
+          FROM ranked
+          GROUP BY shard
+          ORDER BY shard ASC
+        `),
+      { timeoutSec: 45, workMemMb: 16 },
+    );
     return rows.map((row) => ({
       shard: Number(row.shard),
       count: Number(row.count),
@@ -138,80 +144,145 @@ export class SeoRepository {
     params: { skip: number; take: number },
     db: DbClient = prisma
   ) {
+    const skip = Math.max(0, Math.floor(params.skip));
+    const take = Math.min(10_000, Math.max(1, Math.floor(params.take)));
     const excluded = await this.sitemapExcludedIds('Movie', db);
-    return db.movie.findMany({
-      where: { status: 'PUBLISHED', deletedAt: null, importQualityStatus: 'READY', ...(excluded.length ? { id: { notIn: excluded } } : {}) },
-      select: {
-        slug: true,
-        title: true,
-        synopsis: true,
-        posterUrl: true,
-        backdropUrl: true,
-        releaseDate: true,
-        updatedAt: true,
-        youtubeTrailerId: true,
-        images: {
-          where: { imageType: 'BACKDROP' },
-          orderBy: [{ voteAverage: 'desc' }, { sortOrder: 'asc' }],
-          take: 3,
-          select: { imageUrl: true },
+    const excludeCondition = excluded.length
+      ? Prisma.sql`AND "id" NOT IN (${Prisma.join(excluded)})`
+      : Prisma.empty;
+
+    // Step 1: Select exact shard IDs using literal public-ready predicate so PostgreSQL
+    // scans `idx_movies_sitemap_chrono_updated` ("createdAt" ASC, "id" ASC) cleanly
+    // instead of sorting 80k+ rows via parameterized Prisma enum casts.
+    const pageRows = await runReadOnlyCatalogTransaction(
+      db,
+      (runner) =>
+        runner.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT "id"
+          FROM "movies"
+          WHERE "status" = 'PUBLISHED'
+            AND "deletedAt" IS NULL
+            AND "importQualityStatus" = 'READY'
+            ${excludeCondition}
+          ORDER BY "createdAt" ASC, "id" ASC
+          OFFSET ${skip}
+          LIMIT ${take}
+        `),
+      { timeoutSec: 45, workMemMb: 16 },
+    );
+    if (pageRows.length === 0) return [];
+
+    const orderedIds = pageRows.map((row) => row.id);
+    const CHUNK_SIZE = 2000;
+    const byId = new Map<
+      string,
+      {
+        slug: string;
+        title: string;
+        synopsis: string | null;
+        posterUrl: string | null;
+        backdropUrl: string | null;
+        releaseDate: Date | null;
+        updatedAt: Date;
+        youtubeTrailerId: string | null;
+        images: Array<{ imageUrl: string }>;
+        trailers: Array<{
+          sourceId: string;
+          title: string | null;
+          thumbnailUrl: string | null;
+          publishedDate: Date | null;
+        }>;
+      }
+    >();
+
+    for (let i = 0; i < orderedIds.length; i += CHUNK_SIZE) {
+      const chunkIds = orderedIds.slice(i, i + CHUNK_SIZE);
+      const movies = await db.movie.findMany({
+        where: { id: { in: chunkIds } },
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          synopsis: true,
+          posterUrl: true,
+          backdropUrl: true,
+          releaseDate: true,
+          updatedAt: true,
+          youtubeTrailerId: true,
+          images: {
+            where: { imageType: 'BACKDROP' },
+            orderBy: [{ voteAverage: 'desc' }, { sortOrder: 'asc' }],
+            take: 3,
+            select: { imageUrl: true },
+          },
+          trailers: {
+            where: { status: 'ACTIVE', sourceType: 'YOUTUBE' },
+            orderBy: [{ isPrimary: 'desc' }, { publishedDate: 'desc' }],
+            take: 1,
+            select: { sourceId: true, title: true, thumbnailUrl: true, publishedDate: true },
+          },
         },
-        trailers: {
-          where: { status: 'ACTIVE', sourceType: 'YOUTUBE' },
-          orderBy: [{ isPrimary: 'desc' }, { publishedDate: 'desc' }],
-          take: 1,
-          select: { sourceId: true, title: true, thumbnailUrl: true, publishedDate: true },
-        },
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      skip: params.skip,
-      take: params.take,
-    });
+      });
+      for (const movie of movies) {
+        byId.set(movie.id, movie);
+      }
+    }
+
+    return orderedIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
   }
 
   static async getCoreSitemapData(db: DbClient = prisma) {
-    const [genres, collections] = await Promise.all([
-      db.genre.findMany({
-        where: {
-          description: { not: null },
-          movies: { some: { movie: { status: 'PUBLISHED', deletedAt: null } } },
-        },
-        select: {
-          id: true,
-          slug: true,
-          description: true,
-          updatedAt: true,
-          _count: {
-            select: {
-              movies: { where: { movie: { status: 'PUBLISHED', deletedAt: null } } },
-            },
-          },
-        },
-      }),
-      db.collection.findMany({
-        where: {
-          isActive: true,
-          slug: { not: '' },
-          movies: { some: { movie: { status: 'PUBLISHED', deletedAt: null } } },
-        },
-        select: {
-          id: true,
-          slug: true,
-          description: true,
-          updatedAt: true,
-          _count: {
-            select: {
-              movies: { where: { movie: { status: 'PUBLISHED', deletedAt: null } } },
-            },
-          },
-        },
-      }),
-    ]);
+    return runReadOnlyCatalogTransaction(
+      db,
+      async (runner) => {
+        const genres = await runner.$queryRaw<
+          Array<{ id: string; slug: string; description: string; updatedAt: Date; movieCount: number }>
+        >(Prisma.sql`
+          SELECT g."id", g."slug", g."description", g."updatedAt", COUNT(DISTINCT mg."movieId")::int AS "movieCount"
+          FROM "genres" g
+          JOIN "movie_genres" mg ON mg."genreId" = g."id"
+          JOIN "movies" m ON m."id" = mg."movieId"
+          WHERE g."description" IS NOT NULL
+            AND BTRIM(g."description") <> ''
+            AND m."status" = 'PUBLISHED'
+            AND m."deletedAt" IS NULL
+          GROUP BY g."id", g."slug", g."description", g."updatedAt"
+          HAVING COUNT(DISTINCT mg."movieId") >= 3
+        `);
+        const collections = await runner.$queryRaw<
+          Array<{ id: string; slug: string; description: string | null; updatedAt: Date; movieCount: number }>
+        >(Prisma.sql`
+          SELECT c."id", c."slug", c."description", c."updatedAt", COUNT(DISTINCT cm."movieId")::int AS "movieCount"
+          FROM "collections" c
+          JOIN "collection_movies" cm ON cm."collectionId" = c."id"
+          JOIN "movies" m ON m."id" = cm."movieId"
+          WHERE c."isActive" = true
+            AND BTRIM(c."slug") <> ''
+            AND m."status" = 'PUBLISHED'
+            AND m."deletedAt" IS NULL
+          GROUP BY c."id", c."slug", c."description", c."updatedAt"
+          HAVING COUNT(DISTINCT cm."movieId") >= 2
+        `);
 
-    return {
-      genres: genres.filter((genre) => genre._count.movies >= 3 && Boolean(genre.description?.trim())),
-      collections: collections.filter((collection) => collection._count.movies >= 2 && Boolean(collection.slug?.trim())),
-    };
+        return {
+          genres: genres.map((g) => ({
+            id: g.id,
+            slug: g.slug,
+            description: g.description,
+            updatedAt: g.updatedAt,
+            _count: { movies: Number(g.movieCount) },
+          })),
+          collections: collections.map((c) => ({
+            id: c.id,
+            slug: c.slug,
+            description: c.description,
+            updatedAt: c.updatedAt,
+            _count: { movies: Number(c.movieCount) },
+          })),
+        };
+      },
+      { timeoutSec: 45, workMemMb: 16 },
+    );
   }
 
   static async getRssFeedData(db: DbClient = prisma) {
@@ -245,14 +316,23 @@ export class SeoRepository {
   }
 
   static async getHomepageLastModified(db: DbClient = prisma) {
-    const [movie, section] = await Promise.all([
-      db.movie.aggregate({
-        where: { status: 'PUBLISHED', deletedAt: null, importQualityStatus: 'READY' },
-        _max: { updatedAt: true },
-      }),
+    // Use literal public-ready predicate so PostgreSQL hits the 1.6 MB partial index
+    // `movies_public_ready_updated_idx` (`("updatedAt" DESC)`) in <5ms instead of
+    // Prisma's parameterized aggregate scanning 80k+ heap rows (~28s -> 57014 timeout).
+    const [movieRows, section] = await Promise.all([
+      db.$queryRaw<Array<{ updatedAt: Date | null }>>(Prisma.sql`
+        SELECT "updatedAt"
+        FROM "movies"
+        WHERE "status" = 'PUBLISHED'
+          AND "deletedAt" IS NULL
+          AND "importQualityStatus" = 'READY'
+        ORDER BY "updatedAt" DESC
+        LIMIT 1
+      `),
       db.homepageSection.aggregate({ _max: { updatedAt: true } }),
     ]);
-    const dates = [movie._max.updatedAt, section._max.updatedAt].filter((value): value is Date => Boolean(value));
+    const latestMovieAt = movieRows[0]?.updatedAt ? new Date(movieRows[0].updatedAt) : null;
+    const dates = [latestMovieAt, section._max.updatedAt].filter((value): value is Date => Boolean(value));
     return dates.sort((left, right) => right.getTime() - left.getTime())[0];
   }
 }

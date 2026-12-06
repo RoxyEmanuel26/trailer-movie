@@ -1,22 +1,20 @@
-import { ImageResponse } from 'next/og';
 import { CollectionService } from '@/lib/services/CollectionService';
 import { MovieService } from '@/lib/services/MovieService';
 import { buildFranchiseWatchGuide } from '@/lib/franchise-guides';
-import { absoluteUrl, siteConfig } from '@/lib/site-config';
+import { siteConfig } from '@/lib/site-config';
 import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
+import { NotFoundError } from '@/lib/errors';
+import {
+  humanizeSlugFallback,
+  prefetchOgArtworkDataUri,
+  renderSafeOgImage,
+  sanitizeOgText,
+} from '@/lib/og-image';
 
 export const alt = 'Movie Franchise Watch Order & Marathon Guide on MovieFlix';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 export const revalidate = 3600;
-
-function resolveAbsoluteImageUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith('/')) return absoluteUrl(trimmed);
-  return '';
-}
 
 export default async function CollectionOpenGraphImage({
   params,
@@ -25,14 +23,22 @@ export default async function CollectionOpenGraphImage({
 }) {
   const { slug } = await params;
 
-  let heading = 'Franchise Watch Order';
-  let subtitle = 'Complete chronological release order, official trailers, marathon runtime, and streaming guide.';
+  const defaultHeading = 'Franchise Watch Order';
+  const defaultSubtitle =
+    'Complete chronological release order, official trailers, marathon runtime, and licensed streaming guide.';
+  let heading = defaultHeading;
+  let subtitle = defaultSubtitle;
   let pills: string[] = ['Chronological Watch Guide'];
   let backdropSrc = '';
   let posterSrc = '';
+  let found = false;
+  let dbError = false;
+  let canonicalSlugKey = slug;
 
   try {
     const collection = await CollectionService.getBySlug(slug);
+    found = true;
+    canonicalSlugKey = collection.slug;
     const { data: movies, total } = await MovieService.getPublicCatalogPage({
       page: 1,
       itemsPerPage: 24,
@@ -47,32 +53,35 @@ export default async function CollectionOpenGraphImage({
       page: 1,
     });
 
-    heading =
-      guide.heading.length > 48 ? `${guide.heading.slice(0, 45).trimEnd()}...` : guide.heading;
-    subtitle =
-      guide.metaDescription.length > 130
-        ? `${guide.metaDescription.slice(0, 127).trimEnd()}...`
-        : guide.metaDescription;
+    heading = sanitizeOgText(guide.heading, humanizeSlugFallback(collection.slug, defaultHeading), 48);
+    subtitle = sanitizeOgText(guide.metaDescription, defaultSubtitle, 130);
     pills = [
       `${total} ${total === 1 ? 'Movie' : 'Movies'}`,
-      ...(guide.marathonLabel ? [`${guide.marathonLabel} Marathon`] : []),
-      ...(guide.yearRange ? [guide.yearRange] : []),
-    ];
+      ...(guide.marathonLabel ? [sanitizeOgText(`${guide.marathonLabel} Marathon`, '')] : []),
+      ...(guide.yearRange ? [sanitizeOgText(guide.yearRange, '')] : []),
+    ].filter(Boolean);
 
     const rawBackdrop = collection.backdropUrl || collection.coverImageUrl || '';
-    if (rawBackdrop) {
-      backdropSrc = resolveAbsoluteImageUrl(getTmdbImageUrl(rawBackdrop, 780));
-    }
     const rawPoster = collection.posterUrl || movies[0]?.posterUrl || '';
-    if (rawPoster) {
-      posterSrc = resolveAbsoluteImageUrl(getTmdbImageUrl(rawPoster, 342));
+    const [prefetchedBackdrop, prefetchedPoster] = await Promise.all([
+      rawBackdrop ? prefetchOgArtworkDataUri(getTmdbImageUrl(rawBackdrop, 780)) : Promise.resolve(''),
+      rawPoster ? prefetchOgArtworkDataUri(getTmdbImageUrl(rawPoster, 342)) : Promise.resolve(''),
+    ]);
+    backdropSrc = prefetchedBackdrop;
+    posterSrc = prefetchedPoster;
+  } catch (err) {
+    if (!(err instanceof NotFoundError)) {
+      dbError = true;
     }
-  } catch {
-    // Fallback to branded card if DB is unreachable
   }
 
-  return new ImageResponse(
-    (
+  const brandName = sanitizeOgText(siteConfig.name, 'MovieFlix');
+
+  const buildCard = (includeArtwork: boolean) => {
+    const useBackdrop = includeArtwork && Boolean(backdropSrc);
+    const usePoster = includeArtwork && Boolean(posterSrc);
+
+    return (
       <div
         style={{
           width: '100%',
@@ -83,7 +92,7 @@ export default async function CollectionOpenGraphImage({
           justifyContent: 'space-between',
           padding: '54px 64px',
           backgroundColor: '#0d0e0c',
-          backgroundImage: backdropSrc
+          backgroundImage: useBackdrop
             ? `linear-gradient(90deg, rgba(13,14,12,0.97) 0%, rgba(13,14,12,0.88) 58%, rgba(13,14,12,0.55) 100%), url(${backdropSrc})`
             : 'linear-gradient(135deg, #0d0e0c 0%, #24211d 100%)',
           backgroundSize: 'cover',
@@ -98,7 +107,7 @@ export default async function CollectionOpenGraphImage({
             flexDirection: 'column',
             justifyContent: 'space-between',
             flex: 1,
-            paddingRight: posterSrc ? '44px' : '0px',
+            paddingRight: usePoster ? '44px' : '0px',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', fontSize: 30, fontWeight: 700 }}>
@@ -115,7 +124,7 @@ export default async function CollectionOpenGraphImage({
               <rect x="7" y="17.5" width="4" height="5" rx="1.25" fill="#fffaf5" />
               <rect x="7" y="27" width="4" height="5" rx="1.25" fill="#fffaf5" />
             </svg>
-            <span>{siteConfig.name}</span>
+            <span>{brandName}</span>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
@@ -169,12 +178,12 @@ export default async function CollectionOpenGraphImage({
               <svg width="20" height="20" viewBox="0 0 24 24">
                 <path fill="#fffaf5" d="M8 5v14l11-7z" />
               </svg>
-              <span>Complete Franchise Watch Order &amp; Trailers</span>
+              <span>Complete Franchise Order &amp; Trailers</span>
             </div>
           </div>
         </div>
 
-        {posterSrc ? (
+        {usePoster ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <img
               src={posterSrc}
@@ -193,7 +202,11 @@ export default async function CollectionOpenGraphImage({
           </div>
         ) : null}
       </div>
-    ),
-    size,
-  );
+    );
+  };
+
+  return renderSafeOgImage(() => buildCard(true), () => buildCard(false), size, {
+    cacheKey: found ? `og:collection:${canonicalSlugKey}` : 'og:collection:__fallback__',
+    cacheable: !dbError,
+  });
 }

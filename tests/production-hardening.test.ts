@@ -22,6 +22,7 @@ test('origin token rejects missing, wrong, or duplicate values', () => {
 });
 
 test('internal revalidation accepts only canonical public detail paths', () => {
+  assert.equal(isAllowedRevalidationPath('/movie/example-1'), true);
   assert.equal(isAllowedRevalidationPath('/watch/example-1'), true);
   assert.equal(isAllowedRevalidationPath('/person/example-2'), true);
   assert.equal(isAllowedRevalidationPath('/streaming/netflix'), true);
@@ -109,29 +110,29 @@ test('valid sitemap XML is served even when snapshot storage is unavailable', as
   }
 });
 
-test('sitemap cache warmer writes versioned v4 snapshot keys read by sitemap routes', async () => {
+test('sitemap cache warmer writes versioned v6 snapshot keys read by sitemap routes', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'movieflix-sitemap-warm-'));
   const previous = process.env.SITEMAP_CACHE_DIR;
   process.env.SITEMAP_CACHE_DIR = directory;
   try {
-    assert.equal(sitemapSnapshotKey('sitemap-index'), 'v5-sitemap-index');
-    assert.equal(sitemapSnapshotKey('core'), 'v5-core');
-    assert.equal(sitemapSnapshotKey('movies-0'), 'v5-movies-0');
-    assert.equal(sitemapSnapshotKey('people-0'), 'v5-people-0');
+    assert.equal(sitemapSnapshotKey('sitemap-index'), 'v6-sitemap-index');
+    assert.equal(sitemapSnapshotKey('core'), 'v6-core');
+    assert.equal(sitemapSnapshotKey('movies-0'), 'v6-movies-0');
+    assert.equal(sitemapSnapshotKey('people-0'), 'v6-people-0');
 
     const summary = await warmSitemapSnapshots({
       siteUrl: 'https://www.movieflix.site',
       getMoviePageCount: async () => 1,
       getPersonPageCount: async () => 1,
       getCoreEntries: async () => [{ url: 'https://www.movieflix.site' }],
-      getMovieEntries: async (page) => [{ url: `https://www.movieflix.site/watch/test-${page}` }],
+      getMovieEntries: async (page) => [{ url: `https://www.movieflix.site/movie/test-${page}` }],
       getPersonEntries: async (page) => [{ url: `https://www.movieflix.site/person/test-${page}` }],
     });
 
     assert.deepEqual(summary, { moviePageCount: 1, personPageCount: 1 });
     assert.match((await readSitemapSnapshot(sitemapSnapshotKey('sitemap-index'))) || '', /\/sitemaps\/movies-0/);
     assert.match((await readSitemapSnapshot(sitemapSnapshotKey('core'))) || '', /https:\/\/www\.movieflix\.site/);
-    assert.match((await readSitemapSnapshot(sitemapSnapshotKey('movies-0'))) || '', /\/watch\/test-0/);
+    assert.match((await readSitemapSnapshot(sitemapSnapshotKey('movies-0'))) || '', /\/movie\/test-0/);
     assert.match((await readSitemapSnapshot(sitemapSnapshotKey('people-0'))) || '', /\/person\/test-0/);
 
     const indexRoute = await readFile(path.resolve('src/app/sitemap.xml/route.ts'), 'utf8');

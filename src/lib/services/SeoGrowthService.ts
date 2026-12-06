@@ -10,6 +10,7 @@ import { moviePath } from '../public-routes';
 import { absoluteUrl } from '../site-config';
 import { coreIndexNowPaths, submitIndexNowUrls } from '../indexnow';
 import { clearAllPublicMemoryCaches } from '../memory-cache';
+import { runReadOnlyCatalogTransaction } from '../repositories/MovieRepository';
 
 const MIN_FRANCHISE_PUBLISHED_MOVIES = 2;
 const MIN_FRANCHISE_MAX_VOTE_COUNT = 200;
@@ -92,6 +93,7 @@ export class SeoGrowthService {
         },
       },
       orderBy: [{ popularity: 'desc' }, { releaseDate: 'asc' }],
+      take: 500,
     });
 
     const qualifying = candidates.filter((movie) => {
@@ -152,41 +154,52 @@ export class SeoGrowthService {
     const dryRun = options.dryRun ?? true;
     const db = options.db ?? prisma;
 
-    const qualifying = await db.$queryRaw<QualifyingFranchiseRow[]>(Prisma.sql`
-      WITH ranked_movies AS (
-        SELECT
-          cm."collectionId",
-          m."id" AS "movieId",
-          COALESCE(m."voteCount", 0)::int AS "voteCount",
-          COALESCE(m."popularity", 0) AS "popularity",
-          COALESCE(m."backdropUrl", m."posterUrl") AS "artUrl",
-          ROW_NUMBER() OVER (
-            PARTITION BY cm."collectionId"
-            ORDER BY COALESCE(m."popularity", 0) DESC, COALESCE(m."voteCount", 0) DESC, m."id" ASC
-          ) AS rn
-        FROM "collection_movies" cm
-        JOIN "movies" m ON m."id" = cm."movieId"
-        WHERE m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
-      )
-      SELECT
-        c."id",
-        c."title",
-        c."slug",
-        c."isActive",
-        c."coverImageUrl",
-        c."backdropUrl",
-        c."posterUrl",
-        COUNT(DISTINCT rm."movieId")::int AS "movieCount",
-        MAX(rm."voteCount")::int AS "maxVotes",
-        MAX(CASE WHEN rm.rn = 1 THEN rm."artUrl" END) AS "fallbackCover"
-      FROM "collections" c
-      JOIN ranked_movies rm ON rm."collectionId" = c."id"
-      WHERE BTRIM(c."slug") <> ''
-      GROUP BY c."id", c."title", c."slug", c."isActive", c."coverImageUrl", c."backdropUrl", c."posterUrl"
-      HAVING COUNT(DISTINCT rm."movieId") >= ${MIN_FRANCHISE_PUBLISHED_MOVIES}
-         AND MAX(rm."voteCount") >= ${MIN_FRANCHISE_MAX_VOTE_COUNT}
-      ORDER BY MAX(rm."voteCount") DESC, COUNT(DISTINCT rm."movieId") DESC
-    `);
+    const qualifying = await runReadOnlyCatalogTransaction(
+      db,
+      (runner) =>
+        runner.$queryRaw<QualifyingFranchiseRow[]>(Prisma.sql`
+          WITH target_collections AS MATERIALIZED (
+            SELECT c."id", c."title", c."slug", c."isActive", c."coverImageUrl", c."backdropUrl", c."posterUrl"
+            FROM "collections" c
+            WHERE BTRIM(c."slug") <> ''
+              AND (NOT c."isActive" OR c."coverImageUrl" IS NULL)
+          ),
+          ranked_movies AS (
+            SELECT
+              cm."collectionId",
+              m."id" AS "movieId",
+              COALESCE(m."voteCount", 0)::int AS "voteCount",
+              COALESCE(m."popularity", 0) AS "popularity",
+              COALESCE(m."backdropUrl", m."posterUrl") AS "artUrl",
+              ROW_NUMBER() OVER (
+                PARTITION BY cm."collectionId"
+                ORDER BY COALESCE(m."popularity", 0) DESC, COALESCE(m."voteCount", 0) DESC, m."id" ASC
+              ) AS rn
+            FROM target_collections tc
+            JOIN "collection_movies" cm ON cm."collectionId" = tc."id"
+            JOIN "movies" m ON m."id" = cm."movieId"
+            WHERE m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
+          )
+          SELECT
+            c."id",
+            c."title",
+            c."slug",
+            c."isActive",
+            c."coverImageUrl",
+            c."backdropUrl",
+            c."posterUrl",
+            COUNT(DISTINCT rm."movieId")::int AS "movieCount",
+            MAX(rm."voteCount")::int AS "maxVotes",
+            MAX(CASE WHEN rm.rn = 1 THEN rm."artUrl" END) AS "fallbackCover"
+          FROM target_collections c
+          JOIN ranked_movies rm ON rm."collectionId" = c."id"
+          GROUP BY c."id", c."title", c."slug", c."isActive", c."coverImageUrl", c."backdropUrl", c."posterUrl"
+          HAVING COUNT(DISTINCT rm."movieId") >= ${MIN_FRANCHISE_PUBLISHED_MOVIES}
+             AND MAX(rm."voteCount") >= ${MIN_FRANCHISE_MAX_VOTE_COUNT}
+          ORDER BY MAX(rm."voteCount") DESC, COUNT(DISTINCT rm."movieId") DESC
+        `),
+      { timeoutSec: 60, workMemMb: 16 },
+    );
 
     const toUpdate = qualifying.filter((item) => {
       const needsActivate = !item.isActive;

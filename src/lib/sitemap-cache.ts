@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { serializeSitemap, serializeSitemapIndex, type SitemapEntry, type SitemapIndexItem } from './sitemap-xml';
 
 const DEFAULT_CACHE_DIR = path.join(process.cwd(), '.cache', 'sitemaps');
-export const SITEMAP_SNAPSHOT_VERSION = 'v5';
+export const SITEMAP_SNAPSHOT_VERSION = 'v6';
 export const STABLE_SITEMAP_SHARD_MAX_AGE_MS = 6 * 3_600_000;
 const inFlightSitemapGenerators = new Map<string, Promise<{ xml: string; stale: boolean }>>();
 

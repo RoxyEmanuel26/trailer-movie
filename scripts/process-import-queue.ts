@@ -38,7 +38,8 @@ async function warmSitemaps(baseUrl: string, secret: string) {
       lastmod: match[2] || null,
     }))
     .filter((entry) => entry.url.startsWith(`${normalizedBase}/sitemaps/`));
-  const movieShards = entries.filter((entry) => entry.url.includes('/sitemaps/movies-'));
+  const MOVIE_SHARD_RE = /\/sitemaps\/movies-\d+(?:$|\?)/;
+  const movieShards = entries.filter((entry) => MOVIE_SHARD_RE.test(entry.url));
   const newestMovieShard = movieShards[movieShards.length - 1]?.url;
   const recentCutoffMs = Date.now() - 6 * 3600 * 1000;
   // Force-warm /sitemaps/core, newest movie shard, and any movie shard whose <lastmod>
@@ -48,7 +49,7 @@ async function warmSitemaps(baseUrl: string, secret: string) {
     .filter((entry) => {
       if (entry.url.endsWith('/sitemaps/core')) return true;
       if (newestMovieShard && entry.url === newestMovieShard) return true;
-      if (entry.url.includes('/sitemaps/movies-') && entry.lastmod) {
+      if (MOVIE_SHARD_RE.test(entry.url) && entry.lastmod) {
         const modMs = Date.parse(entry.lastmod);
         return Number.isFinite(modMs) && modMs >= recentCutoffMs;
       }

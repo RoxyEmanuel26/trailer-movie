@@ -108,6 +108,5 @@ export function coreIndexNowPaths() {
     absoluteUrl('/genres'),
     absoluteUrl('/years'),
     absoluteUrl('/countries'),
-    absoluteUrl('/sitemap.xml'),
   ];
 }

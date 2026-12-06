@@ -140,9 +140,9 @@ export function buildMovieQuickFactsAndFaq(input: MovieAeoInput): {
 
   const providerSentence =
     input.providerNames.length > 0
-      ? ` Viewers can check regional availability across ${input.providerNames.slice(0, 4).join(', ')}${input.providerNames.length > 4 ? ', and more' : ''}, alongside its official trailer on MovieFlix.`
+      ? ` MovieFlix is an informational movie guide—compare licensed regional streaming, rental, and purchase availability across ${input.providerNames.slice(0, 4).join(', ')}${input.providerNames.length > 4 ? ', and more' : ''}, alongside its official YouTube trailer.`
       : input.hasActiveTrailer
-        ? ' Watch the official trailer and explore complete cast, crew, and release details on MovieFlix.'
+        ? ' Preview the official YouTube trailer and explore complete cast, crew, and release details on MovieFlix.'
         : ' Explore complete cast, crew, and release details on MovieFlix.';
 
   const secondSentence =
@@ -172,15 +172,15 @@ export function buildMovieQuickFactsAndFaq(input: MovieAeoInput): {
   if (input.providerNames.length > 0) {
     const listed = input.providerNames.slice(0, 6).join(', ');
     faqs.push({
-      question: `Where can I watch ${titleWithYear} online?`,
-      answer: `${input.title} is listed across ${listed}${input.providerNames.length > 6 ? `, and ${input.providerNames.length - 6} additional services` : ''} depending on your country. Use the regional availability selector on this MovieFlix page to compare streaming, rental, and purchase options in your territory, or watch the official trailer above.`,
+      question: `Which official streaming services carry ${titleWithYear}?`,
+      answer: `${input.title} is listed across licensed platforms including ${listed}${input.providerNames.length > 6 ? `, and ${input.providerNames.length - 6} additional services` : ''} depending on your country. MovieFlix does not host or stream full-length movies—use the regional availability selector on this page to compare official subscription, rental, and purchase options, or preview the official YouTube trailer above.`,
     });
   } else if (input.hasActiveTrailer) {
     faqs.push({
       question: `Is there an official trailer for ${titleWithYear}?`,
       answer: isUpcoming && formattedRelease
-        ? `Yes. The official trailer for ${input.title} is available to watch above ahead of its scheduled ${formattedRelease} release. Streaming and digital rental listings will appear here once announced.`
-        : `Yes. You can watch the official trailer for ${input.title} directly on this MovieFlix page, and check back as regional streaming, digital rental, and purchase listings are updated.`,
+        ? `Yes. The official YouTube trailer preview for ${input.title} is embedded above ahead of its scheduled ${formattedRelease} release. Licensed streaming and digital rental listings will appear here once announced.`
+        : `Yes. You can preview the official YouTube trailer for ${input.title} above. MovieFlix does not host full movies—check back as licensed regional streaming, rental, and purchase listings are updated.`,
     });
   }
 
@@ -213,16 +213,16 @@ export function buildMovieQuickFactsAndFaq(input: MovieAeoInput): {
     });
   }
 
-  if (input.releaseDate || input.countries.length > 0) {
-    const formattedDate = input.releaseDate
-      ? new Intl.DateTimeFormat('en-US', {
-          month: 'long',
-          day: 'numeric',
-          year: 'numeric',
-          timeZone: 'UTC',
-        }).format(input.releaseDate)
-      : null;
-    const datePart = formattedDate ? `${input.title} was released on ${formattedDate}.` : '';
+  if (isUpcoming) {
+    if (input.countries.length > 0) {
+      const originPart = `Production countries for ${input.title} include ${input.countries.join(', ')}${input.languages.length > 0 ? `, with spoken dialogue in ${input.languages.join(', ')}` : ''}.`;
+      faqs.push({
+        question: `Where was ${input.title} produced?`,
+        answer: originPart,
+      });
+    }
+  } else if (input.releaseDate || input.countries.length > 0) {
+    const datePart = formattedRelease ? `${input.title} was released on ${formattedRelease}.` : '';
     const originPart =
       input.countries.length > 0
         ? ` Production countries include ${input.countries.join(', ')}${input.languages.length > 0 ? `, with spoken dialogue in ${input.languages.join(', ')}` : ''}.`

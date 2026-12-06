@@ -47,7 +47,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [3172],
     tagline: 'Modern horror hits, psychological thrillers, and genre-defining franchises.',
     description:
-      'Browse Blumhouse Productions horror and thriller movies with official trailers, ratings, casts, and where to watch across global streaming services.',
+      'Browse Blumhouse Productions horror and thriller movies with official trailers, ratings, casts, and licensed streaming availability across global platforms.',
   },
   {
     slug: 'marvel-studios',
@@ -87,7 +87,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [33],
     tagline: 'Global theatrical blockbusters, thrillers, action franchises, and comedy hits.',
     description:
-      'Discover Universal Pictures releases with verified official trailers, audience scores, runtimes, and where to stream or rent.',
+      'Discover Universal Pictures releases with verified official trailers, audience scores, runtimes, and licensed streaming or rental options.',
   },
   {
     slug: 'lionsgate',
@@ -137,7 +137,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [2],
     tagline: 'Timeless family cinema, animated features, and live-action epics.',
     description:
-      'Watch trailers and explore Walt Disney Pictures films with release dates, runtimes, voice & live-action casts, and where to stream.',
+      'Preview official trailers and explore Walt Disney Pictures films with release dates, runtimes, voice & live-action casts, and licensed streaming availability.',
   },
   {
     slug: '20th-century-studios',
@@ -167,7 +167,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [10146],
     tagline: 'Director-driven prestige cinema, festival standouts, and international crossovers.',
     description:
-      'Discover Focus Features films with official trailers, cast lists, critical favorites, and where to watch.',
+      'Discover Focus Features films with official trailers, cast lists, critical favorites, and licensed viewing options.',
   },
   {
     slug: 'searchlight-pictures',
@@ -217,7 +217,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [34],
     tagline: 'Global entertainment spanning action, animation, thrillers, and prestige releases.',
     description:
-      'Explore Sony Pictures films with verified trailers, audience ratings, cast filmographies, and where to watch.',
+      'Explore Sony Pictures films with verified trailers, audience ratings, cast filmographies, and licensed streaming options.',
   },
 
   // Europe
@@ -259,7 +259,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [6705],
     tagline: 'Bold British and international cinema from acclaimed modern auteurs.',
     description:
-      'Browse Film4 Productions movies complete with official trailers, directors, casts, and where to watch.',
+      'Browse Film4 Productions movies complete with official trailers, directors, casts, and licensed streaming guides.',
   },
   {
     slug: 'pathe',
@@ -299,7 +299,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [155990, 2683],
     tagline: 'Contemporary Italian cinema, European drama, and acclaimed co-productions.',
     description:
-      'Discover RAI Cinema movies complete with official trailers, Italian directors, casts, and where to watch.',
+      'Discover RAI Cinema movies complete with official trailers, Italian directors, casts, and licensed streaming guides.',
   },
   {
     slug: 'constantin-film',
@@ -341,7 +341,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [2073],
     tagline: 'Japanese theatrical anime, suspense thrillers, and cultural adaptations.',
     description:
-      'Browse KADOKAWA movies with verified official trailers, Japanese casts, release years, and where to stream.',
+      'Browse KADOKAWA movies with verified official trailers, Japanese casts, release years, and licensed streaming availability.',
   },
   {
     slug: 'shochiku',
@@ -371,7 +371,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [147411, 20064],
     tagline: 'Major Korean theatrical blockbusters, crime thrillers, and emotional dramas.',
     description:
-      'Browse Lotte Entertainment movies complete with trailers, cast filmographies, ratings, and where to watch.',
+      'Browse Lotte Entertainment movies complete with trailers, cast filmographies, ratings, and licensed streaming guides.',
   },
   {
     slug: 'showbox',
@@ -401,7 +401,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [529],
     tagline: 'Cyberpunk sci-fi landmarks, sports anime features, and visionary animation.',
     description:
-      'Explore Production I.G anime films with official trailers, ratings, cast credits, and where to stream.',
+      'Explore Production I.G anime films with official trailers, ratings, cast credits, and licensed streaming guides.',
   },
   {
     slug: 'dharma-productions',
@@ -421,7 +421,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [1569],
     tagline: 'Iconic Hindi action spectacles, spy thrillers, and unforgettable romances.',
     description:
-      'Discover Yash Raj Films (YRF) movies with official trailers, casts, runtimes, and where to watch.',
+      'Discover Yash Raj Films (YRF) movies with official trailers, casts, runtimes, and licensed streaming availability.',
   },
 ];
 
@@ -484,8 +484,8 @@ export function buildStudioFaqs(input: {
         ]
       : []),
     {
-      question: `Where can I stream ${input.studio.name} movies online?`,
-      answer: `Streaming, rental, and digital purchase rights for ${input.studio.name} titles vary across the US, Europe, and Asia. Each movie page displays verified regional availability across Netflix, Prime Video, Disney+, Apple TV, Max, Sky, Rakuten TV, and more.`,
+      question: `Which licensed platforms offer ${input.studio.name} movies?`,
+      answer: `Licensed streaming, rental, and digital purchase rights for ${input.studio.name} titles vary across the US, Europe, and Asia. MovieFlix does not host full films—each movie page displays verified regional availability across Netflix, Prime Video, Disney+, Apple TV, Max, Sky, Rakuten TV, and more.`,
     },
   ];
 }

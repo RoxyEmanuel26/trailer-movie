@@ -2,14 +2,20 @@ import { cache } from 'react';
 import { PersonRepository } from '../repositories/PersonRepository';
 import { personPath } from '../public-routes';
 import { createMemoryCache } from '../memory-cache';
+import { prisma } from '../prisma';
 
-const TMDB_ID_SUFFIX = /-(\d+)$/;
-
-type PublicPersonLookupResult = {
-  person: NonNullable<Awaited<ReturnType<typeof PersonRepository.findPublicProfileBySlug>>>;
-  canonicalPath: string;
-  shouldRedirect: boolean;
-} | null;
+type PublicPersonLookupResult =
+  | {
+      person: NonNullable<Awaited<ReturnType<typeof PersonRepository.findPublicProfileBySlug>>>;
+      canonicalPath: string;
+      shouldRedirect: false;
+    }
+  | {
+      person: null;
+      canonicalPath: string;
+      shouldRedirect: true;
+    }
+  | null;
 
 const publicPersonCache = createMemoryCache<PublicPersonLookupResult>({
   maxEntries: 1500,
@@ -24,33 +30,20 @@ export class PersonService {
         return {
           person: canonicalPerson,
           canonicalPath: personPath(canonicalPerson.slug),
-          shouldRedirect: false,
+          shouldRedirect: false as const,
         };
       }
 
-      const legacyPerson = await PersonRepository.findPublicProfileById(routeParam);
-      if (legacyPerson) {
-        return {
-          person: legacyPerson,
-          canonicalPath: personPath(legacyPerson.slug),
-          shouldRedirect: true,
-        };
-      }
+      const canonicalSlug = await PersonRepository.resolveCanonicalSlug(routeParam, prisma, {
+        skipSlugCheck: true,
+      });
+      if (!canonicalSlug) return null;
 
-      const tmdbIdMatch = routeParam.match(TMDB_ID_SUFFIX);
-      const tmdbId = tmdbIdMatch ? Number(tmdbIdMatch[1]) : NaN;
-      if (Number.isSafeInteger(tmdbId) && tmdbId > 0) {
-        const renamedPerson = await PersonRepository.findPublicProfileByTmdbId(tmdbId);
-        if (renamedPerson) {
-          return {
-            person: renamedPerson,
-            canonicalPath: personPath(renamedPerson.slug),
-            shouldRedirect: true,
-          };
-        }
-      }
-
-      return null;
+      return {
+        person: null,
+        canonicalPath: personPath(canonicalSlug),
+        shouldRedirect: true as const,
+      };
     })
   );
 }

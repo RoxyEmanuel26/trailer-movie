@@ -64,7 +64,7 @@ export default async function OriginPage({ params, searchParams }: PageProps) {
       languageCodes: item.languageCodes,
     }),
     GenreService.listGenres(),
-    MovieService.getIndexableFacetGuides().catch(() => null),
+    MovieService.getCachedIndexableFacetGuides().catch(() => null),
   ]);
   if (isPageOutOfRange(currentPage, total, itemsPerPage)) notFound();
   const description = `Explore MovieFlix titles connected to ${item.label} through their production country or spoken language.`;

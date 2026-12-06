@@ -6,6 +6,7 @@ import { requireAdmin } from '@/lib/auth/utils';
 import { ImportManagerService } from '@/lib/services/ImportManagerService';
 
 export const GET = apiHandler(async (request: NextRequest) => {
+  await requireAdmin('read:imports');
   const { searchParams } = new URL(request.url);
   const input = ImportListSchema.parse(Object.fromEntries(searchParams.entries()));
   const result = await ImportManagerService.listJobs(input);

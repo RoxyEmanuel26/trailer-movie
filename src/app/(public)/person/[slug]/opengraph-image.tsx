@@ -1,20 +1,17 @@
-import { ImageResponse } from 'next/og';
 import { PersonService } from '@/lib/services/PersonService';
-import { absoluteUrl, siteConfig } from '@/lib/site-config';
+import { siteConfig } from '@/lib/site-config';
 import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
+import {
+  humanizeSlugFallback,
+  prefetchOgArtworkDataUri,
+  renderSafeOgImage,
+  sanitizeOgText,
+} from '@/lib/og-image';
 
 export const alt = 'Cast & Crew Filmography, Biography & Movie Trailers on MovieFlix';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 export const revalidate = 3600;
-
-function resolveAbsoluteImageUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith('/')) return absoluteUrl(trimmed);
-  return '';
-}
 
 export default async function PersonOpenGraphImage({
   params,
@@ -23,38 +20,53 @@ export default async function PersonOpenGraphImage({
 }) {
   const { slug } = await params;
 
-  let name = 'Cast & Crew Profile';
+  const defaultName = 'Cast & Crew Profile';
+  const defaultBio = 'Explore complete movie credits, official trailers, and licensed streaming guides on MovieFlix.';
+  let name = defaultName;
   let roleLabel = 'Filmography & Official Trailers';
-  let bioSnippet = 'Explore complete movie credits, official trailers, and streaming availability on MovieFlix.';
+  let bioSnippet = defaultBio;
   let headshotSrc = '';
+  let found = false;
+  let dbError = false;
+  let canonicalSlugKey = slug;
 
   try {
-    const result = await PersonService.getPublicProfile(slug);
-    if (result?.person) {
+    let result = await PersonService.getPublicProfile(slug);
+    if (result?.shouldRedirect) {
+      const targetSlug = result.canonicalPath.replace(/^\/person\//, '');
+      canonicalSlugKey = targetSlug;
+      result = await PersonService.getPublicProfile(targetSlug);
+    }
+    if (result && !result.shouldRedirect && result.person) {
+      found = true;
       const { person } = result;
-      name = person.name.length > 42 ? `${person.name.slice(0, 39).trimEnd()}...` : person.name;
+      canonicalSlugKey = person.slug;
+      name = sanitizeOgText(person.name, humanizeSlugFallback(person.slug, defaultName), 42);
       const movieIds = new Set((person.movies || []).map((m) => m.movie.id));
       const count = movieIds.size;
-      const dept = person.knownForDepartment || 'Cinema';
+      const dept = sanitizeOgText(person.knownForDepartment, 'Cinema', 24);
       roleLabel =
         count > 0
-          ? `${dept} · ${count} ${count === 1 ? 'Movie' : 'Movies'} on MovieFlix`
-          : `${dept} · Filmography & Biography`;
+          ? `${dept} / ${count} ${count === 1 ? 'Movie' : 'Movies'} on MovieFlix`
+          : `${dept} / Filmography & Biography`;
 
       if (person.biography?.trim()) {
-        const clean = person.biography.replace(/\s+/g, ' ').trim();
-        bioSnippet = clean.length > 135 ? `${clean.slice(0, 132).trimEnd()}...` : clean;
+        bioSnippet = sanitizeOgText(person.biography, defaultBio, 135);
       }
       if (person.headshotUrl) {
-        headshotSrc = resolveAbsoluteImageUrl(getTmdbImageUrl(person.headshotUrl, 342));
+        headshotSrc = await prefetchOgArtworkDataUri(getTmdbImageUrl(person.headshotUrl, 342));
       }
     }
   } catch {
-    // Fallback to branded card
+    dbError = true;
   }
 
-  return new ImageResponse(
-    (
+  const brandName = sanitizeOgText(siteConfig.name, 'MovieFlix');
+
+  const buildCard = (includeArtwork: boolean) => {
+    const useHeadshot = includeArtwork && Boolean(headshotSrc);
+
+    return (
       <div
         style={{
           width: '100%',
@@ -77,7 +89,7 @@ export default async function PersonOpenGraphImage({
             flexDirection: 'column',
             justifyContent: 'space-between',
             flex: 1,
-            paddingRight: headshotSrc ? '44px' : '0px',
+            paddingRight: useHeadshot ? '44px' : '0px',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', fontSize: 30, fontWeight: 700 }}>
@@ -94,7 +106,7 @@ export default async function PersonOpenGraphImage({
               <rect x="7" y="17.5" width="4" height="5" rx="1.25" fill="#fffaf5" />
               <rect x="7" y="27" width="4" height="5" rx="1.25" fill="#fffaf5" />
             </svg>
-            <span>{siteConfig.name}</span>
+            <span>{brandName}</span>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
@@ -152,7 +164,7 @@ export default async function PersonOpenGraphImage({
           </div>
         </div>
 
-        {headshotSrc ? (
+        {useHeadshot ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <img
               src={headshotSrc}
@@ -171,7 +183,11 @@ export default async function PersonOpenGraphImage({
           </div>
         ) : null}
       </div>
-    ),
-    size,
-  );
+    );
+  };
+
+  return renderSafeOgImage(() => buildCard(true), () => buildCard(false), size, {
+    cacheKey: found ? `og:person:${canonicalSlugKey}` : 'og:person:__fallback__',
+    cacheable: !dbError,
+  });
 }

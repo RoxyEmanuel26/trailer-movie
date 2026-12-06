@@ -8,6 +8,21 @@ import { NotFoundError, ValidationError } from '../errors';
 
 export type CreateImportBatchInput = { startDate: string; endDate: string; country?: string };
 
+export function computeDailyDiscoveryWindow(
+  now = new Date(),
+  lookbackDays = 3,
+  lookaheadDays = 14,
+): { startDate: string; endDate: string } {
+  const safeLookback = Math.max(0, Math.min(90, Math.floor(lookbackDays)));
+  const safeLookahead = Math.max(0, Math.min(90, Math.floor(lookaheadDays)));
+  const start = new Date(now.getTime() - safeLookback * 86_400_000);
+  const end = new Date(now.getTime() + safeLookahead * 86_400_000);
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+}
+
 export class ImportBatchService {
   static async create(input: CreateImportBatchInput) {
     return prisma.importBatch.create({
@@ -18,6 +33,61 @@ export class ImportBatchService {
         nextRunAt: new Date(),
       },
     });
+  }
+
+  /**
+   * Idempotent batch creation for automated daily discovery: skips creating a duplicate
+   * if an active batch or a recently completed (<20h) batch with the exact same date range
+   * and country already exists.
+   */
+  static async createIfNotDuplicateToday(
+    input: CreateImportBatchInput,
+    db: DbClient = prisma,
+    now = new Date(),
+  ) {
+    const startDate = new Date(`${input.startDate}T00:00:00.000Z`);
+    const endDate = new Date(`${input.endDate}T00:00:00.000Z`);
+    const countryCode = input.country || null;
+    const recentCutoff = new Date(now.getTime() - 20 * 3_600_000);
+    const lockKey = `daily-import-batch:${input.startDate}:${input.endDate}:${countryCode ?? 'ALL'}`;
+
+    const run = async (client: DbClient) => {
+      const existing = await client.importBatch.findFirst({
+        where: {
+          startDate,
+          endDate,
+          countryCode,
+          OR: [
+            { status: { in: [ImportBatchStatus.PENDING, ImportBatchStatus.RUNNING, ImportBatchStatus.IMPORTING] } },
+            { status: ImportBatchStatus.COMPLETED, createdAt: { gte: recentCutoff } },
+          ],
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      if (existing) {
+        return { batch: existing, created: false as const };
+      }
+
+      const batch = await client.importBatch.create({
+        data: {
+          startDate,
+          endDate,
+          countryCode,
+          nextRunAt: now,
+        },
+      });
+      return { batch, created: true as const };
+    };
+
+    if ('$transaction' in db && typeof db.$transaction === 'function') {
+      return db.$transaction(async (tx: Prisma.TransactionClient) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+        return run(tx);
+      });
+    }
+
+    return run(db);
   }
 
   static async list() {
@@ -178,6 +248,11 @@ export class ImportBatchService {
             WHERE id IN (
               SELECT id FROM "import_batches"
               WHERE status = 'PENDING'
+                AND (
+                  "nextRunAt" IS NULL
+                  OR "nextRunAt" <= CURRENT_TIMESTAMP
+                  OR "errorMessage" IS NULL
+                )
               ORDER BY "nextRunAt" ASC NULLS FIRST, "createdAt" ASC LIMIT 1 FOR UPDATE SKIP LOCKED
             ) RETURNING id
           `

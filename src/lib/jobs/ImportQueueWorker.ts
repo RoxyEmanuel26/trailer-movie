@@ -4,12 +4,14 @@ import { PersonImportPipeline } from './pipelines/PersonImportPipeline';
 import { ImportBatchService } from '@/lib/services/ImportBatchService';
 import { ImportQualityService } from '@/lib/services/ImportQualityService';
 import { logger } from '@/lib/logger';
-import { getImportThroughput, runBounded } from './throughput';
+import { getImportThroughput, runBounded, type ImportThroughput } from './throughput';
 import { prisma } from '@/lib/prisma';
 import { moviePath } from '@/lib/public-routes';
 
 export type ImportWorkerSummary = {
   claimed: number;
+  movieClaimed?: number;
+  personClaimed?: number;
   completed: number;
   skipped: number;
   partial: number;
@@ -43,7 +45,7 @@ export class ImportQueueWorker {
     return this.discoveryState;
   }
 
-  async processNextBatch(): Promise<ImportWorkerSummary> {
+  async processNextBatch(options?: { throughput?: Partial<ImportThroughput> }): Promise<ImportWorkerSummary> {
     const empty: ImportWorkerSummary = {
       claimed: 0, completed: 0, skipped: 0, partial: 0, failed: 0, deferred: 0, remaining: 0,
       readyRemaining: 0, busy: false,
@@ -68,7 +70,27 @@ export class ImportQueueWorker {
     this.isProcessing = true;
 
     try {
-      const throughput = getImportThroughput();
+      const baseThroughput = getImportThroughput();
+      const movieBatchSize = Math.max(
+        0,
+        Math.min(20, Math.floor(options?.throughput?.movieBatchSize ?? baseThroughput.movieBatchSize)),
+      );
+      const personBatchSize = Math.max(
+        0,
+        Math.min(40, Math.floor(options?.throughput?.personBatchSize ?? baseThroughput.personBatchSize)),
+      );
+      const throughput: ImportThroughput = {
+        movieBatchSize,
+        personBatchSize,
+        movieConcurrency: Math.max(
+          1,
+          Math.min(Math.max(1, movieBatchSize), 10, Math.floor(options?.throughput?.movieConcurrency ?? baseThroughput.movieConcurrency)),
+        ),
+        personConcurrency: Math.max(
+          1,
+          Math.min(Math.max(1, personBatchSize), 20, Math.floor(options?.throughput?.personConcurrency ?? baseThroughput.personConcurrency)),
+        ),
+      };
       const now = Date.now();
       if (now - this.lastRecoveryAt >= 60_000) {
         await Promise.all([
@@ -79,8 +101,8 @@ export class ImportQueueWorker {
         this.lastRecoveryAt = now;
       }
       const [movieJobs, personJobs] = await Promise.all([
-        ImportRepository.claimJobs('Movie', throughput.movieBatchSize),
-        ImportRepository.claimJobs('Person', throughput.personBatchSize),
+        throughput.movieBatchSize > 0 ? ImportRepository.claimJobs('Movie', throughput.movieBatchSize) : Promise.resolve([]),
+        throughput.personBatchSize > 0 ? ImportRepository.claimJobs('Person', throughput.personBatchSize) : Promise.resolve([]),
       ]);
       const jobs = [...movieJobs, ...personJobs];
       const discoveryCooldownMs = jobs.length === 0 ? 200 : 5_000;
@@ -103,11 +125,13 @@ export class ImportQueueWorker {
       }
 
       const states = await ImportRepository.findStatuses(jobs.map((job) => job.id));
-      const completedJobIds = new Set(
-        states.filter((job) => job?.status === 'COMPLETED').map((job) => job.id),
+      const publishableJobIds = new Set(
+        states
+          .filter((job) => job?.status === 'COMPLETED' || job?.status === 'PARTIAL')
+          .map((job) => job.id),
       );
       const completedMovieTmdbIds = movieJobs
-        .filter((job) => completedJobIds.has(job.id))
+        .filter((job) => publishableJobIds.has(job.id))
         .map((job) => job.tmdbId);
       let completedMoviePaths: string[] = [];
       if (completedMovieTmdbIds.length > 0) {
@@ -154,6 +178,8 @@ export class ImportQueueWorker {
 
       return {
         claimed: jobs.length,
+        movieClaimed: movieJobs.length,
+        personClaimed: personJobs.length,
         completed: states.filter((job) => job?.status === 'COMPLETED').length,
         skipped: states.filter((job) => job?.status === 'SKIPPED').length,
         partial: states.filter((job) => job?.status === 'PARTIAL').length,
@@ -179,4 +205,14 @@ export class ImportQueueWorker {
   }
 }
 
-export const importQueueWorker = new ImportQueueWorker();
+const WORKER_SINGLETON_KEY = '__movieflixImportQueueWorker';
+
+function getGlobalImportQueueWorker(): ImportQueueWorker {
+  const g = globalThis as typeof globalThis & { [WORKER_SINGLETON_KEY]?: ImportQueueWorker };
+  if (!g[WORKER_SINGLETON_KEY]) {
+    g[WORKER_SINGLETON_KEY] = new ImportQueueWorker();
+  }
+  return g[WORKER_SINGLETON_KEY];
+}
+
+export const importQueueWorker = getGlobalImportQueueWorker();

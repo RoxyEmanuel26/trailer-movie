@@ -225,7 +225,7 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
       >
         <div className="nav-dropdown-surface">
           <div className="flex items-center justify-between px-3 pb-2 pt-1">
-            <p className="nav-dropdown-label">Where to watch</p>
+            <p className="nav-dropdown-label">Licensed Streaming Services</p>
             <Link
               href="/streaming"
               prefetch={false}

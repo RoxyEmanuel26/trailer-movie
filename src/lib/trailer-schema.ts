@@ -37,6 +37,7 @@ export function trailerSchema(input: {
     name,
     description: input.description,
     thumbnailUrl: input.thumbnailUrl || `https://i.ytimg.com/vi/${input.videoId}/hqdefault.jpg`,
+    contentUrl: `https://www.youtube.com/watch?v=${input.videoId}`,
     embedUrl: `https://www.youtube.com/embed/${input.videoId}`,
     ...(typeof input.isFamilyFriendly === 'boolean' ? { isFamilyFriendly: input.isFamilyFriendly } : {}),
     ...(input.inLanguage?.trim() ? { inLanguage: input.inLanguage.trim() } : {}),

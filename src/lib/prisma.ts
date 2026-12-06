@@ -12,7 +12,6 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
-const rawConnectionString = process.env.DATABASE_URL || '';
 const driver = process.env.DATABASE_DRIVER || 'neon';
 
 if (driver !== 'neon' && driver !== 'pg') {
@@ -29,7 +28,10 @@ export function getEffectiveDatabaseUrl(inputUrl?: string): string {
     // loopback to the public domain 'nano-1.nurahost.com' fails with timeout because
     // Docker containers cannot loop back to their own host's public IP (hairpin NAT blocked).
     // In that environment, route to the internal container Docker network instead.
-    if (process.platform === 'linux' && url.hostname === 'nano-1.nurahost.com') {
+    if (
+      process.platform === 'linux' &&
+      (url.hostname === 'nano-1.nurahost.com' || url.hostname === 'nano-1.nura.host')
+    ) {
       const internalHost = process.env.INTERNAL_DB_HOST || '461b710f-642a-4ea8-af0a-668edcfa5d6a.pterodactyl_nw';
       url.hostname = internalHost;
       return url.toString();
@@ -54,10 +56,18 @@ function postgresAdapter() {
     console.warn('WARNING: PostgreSQL connection is unencrypted. Credentials and data may be exposed in transit.');
   }
 
-  const configuredMax = Number(process.env.DB_POOL_MAX);
-  const max = Number.isSafeInteger(configuredMax) && configuredMax > 0 && configuredMax <= 20
+  const rawPoolMax = process.env.DB_POOL_MAX?.trim();
+  const configuredMax = rawPoolMax ? Number(rawPoolMax) : NaN;
+  const max = Number.isSafeInteger(configuredMax) && configuredMax > 0 && configuredMax <= 24
     ? configuredMax
-    : process.env.IMPORT_EXECUTION_MODE === 'local' ? 12 : 1;
+    : process.env.IMPORT_EXECUTION_MODE === 'local' ? 12 : 6;
+
+  const rawStmtTimeout = process.env.DB_STATEMENT_TIMEOUT_MS?.trim();
+  const configuredStmtTimeout = rawStmtTimeout ? Number(rawStmtTimeout) : NaN;
+  const statementTimeout =
+    Number.isSafeInteger(configuredStmtTimeout) && configuredStmtTimeout >= 0 && configuredStmtTimeout <= 120_000
+      ? configuredStmtTimeout
+      : 30_000;
 
   return new PrismaPg({
     connectionString,
@@ -65,7 +75,10 @@ function postgresAdapter() {
     // Public reads can fall back to a catalog snapshot; do not hold a request
     // for 30 seconds merely waiting for a pool slot under import load.
     connectionTimeoutMillis: databaseConnectionTimeout(process.env.DB_CONNECTION_TIMEOUT_MS),
-    idleTimeoutMillis: 10_000,
+    idleTimeoutMillis: 15_000,
+    ...(statementTimeout > 0 ? { statement_timeout: statementTimeout } : {}),
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
   });
 }
 

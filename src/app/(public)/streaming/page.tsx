@@ -26,9 +26,9 @@ export default async function StreamingHubPage() {
 
   return (
     <CatalogHub
-      eyebrow="Where to watch"
+      eyebrow="Licensed streaming"
       title="Movies by streaming service"
-      description="Explore MovieFlix titles available across major subscription streaming platforms, free ad-supported services, and digital storefronts. Regional lineups vary by territory—open any film to compare availability in your country."
+      description="Explore MovieFlix titles available across major licensed subscription streaming platforms, ad-supported services, and digital storefronts. Regional lineups vary by territory—open any film to compare availability in your country."
       path="/streaming"
       items={items}
     />

@@ -19,11 +19,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const result = await MovieService.getPublicMovie(slug);
   if (!result) notFound();
-  const { movie, canonicalPath } = result;
+  if (result.shouldRedirect) {
+    permanentRedirect(`/embed${result.canonicalPath}`);
+  }
+  const { movie } = result;
   const year = movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null;
   return {
     title: `${movie.title}${year ? ` (${year})` : ''} — Official Trailer Embed`,
-    alternates: { canonical: absoluteUrl(canonicalPath) },
     robots: { index: false, follow: false },
   };
 }
@@ -62,6 +64,7 @@ export default async function EmbedMovieCardPage({ params }: PageProps) {
               movieTitle={movie.title}
               backdropUrl={movie.backdropUrl || movie.posterUrl}
               className="rounded-xl"
+              compact
             />
           ) : movie.backdropUrl || movie.posterUrl ? (
             <Image
@@ -88,7 +91,7 @@ export default async function EmbedMovieCardPage({ params }: PageProps) {
               className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#e25b38] hover:underline"
             >
               <MovieFlixMark className="h-4 w-4" />
-              <span>{siteConfig.name}</span>
+              <span>{siteConfig.name} · Official Trailer</span>
             </a>
 
             <h1 className="mt-1.5 line-clamp-2 text-lg font-semibold leading-snug tracking-tight text-white">

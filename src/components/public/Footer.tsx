@@ -5,7 +5,7 @@ import { MovieService } from '@/lib/services/MovieService';
 
 export async function Footer() {
   const currentYear = new Date().getUTCFullYear();
-  const facetGuides = await MovieService.getIndexableFacetGuides().catch(() => null);
+  const facetGuides = await MovieService.getCachedIndexableFacetGuides().catch(() => null);
   const latestActionYear = facetGuides?.genreYear
     .filter((entry) => entry.genreSlug === 'action')
     .sort((a, b) => b.year - a.year)[0]?.year;
@@ -21,8 +21,13 @@ export async function Footer() {
             <MovieFlixLogo markClassName="h-8 w-8" wordmarkClassName="text-lg" />
           </Link>
           <p className="text-sm text-muted-foreground">
-            MovieFlix brings trailers, stories, cast, ratings, and official viewing options together
-            in one focused discovery experience.
+            MovieFlix is an independent movie database &amp; official trailer guide. We do not host,
+            upload, or stream full-length movies—official trailers play via YouTube and viewing links
+            point exclusively to licensed services.
+          </p>
+          <p className="text-xs leading-5 text-muted-foreground/80">
+            Movie metadata &amp; artwork provided via the TMDB API (not endorsed or certified by TMDB).
+            Licensed streaming availability data by JustWatch.
           </p>
         </div>
 
@@ -301,6 +306,9 @@ export async function Footer() {
       <div className="mx-auto mt-9 flex max-w-[90rem] flex-col items-start justify-between gap-3 border-t px-4 pt-7 text-xs text-muted-foreground sm:px-6 md:mt-12 md:flex-row md:items-center md:pt-8 lg:px-8">
         <p>© {currentYear} MovieFlix. All rights reserved.</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Link href="/dmca" className="flex min-h-8 items-center hover:text-foreground">
+            DMCA &amp; Rights Notice
+          </Link>
           <a href="/feed.xml" className="flex min-h-8 items-center hover:text-foreground">
             RSS
           </a>

@@ -572,7 +572,10 @@ export class SyncService {
       const quality = usesLegacyQualityGate
         ? await ImportQualityService.evaluateLegacy(savedMovie.id)
         : await ImportQualityService.evaluate(savedMovie.id);
-      if (quality.ready && !isLocalImportMode()) {
+      const isBatchAutoImportActive = Boolean(
+        (globalThis as { __movieflixDailyAutoImportActive?: boolean }).__movieflixDailyAutoImportActive,
+      );
+      if (quality.ready && !isLocalImportMode() && !isBatchAutoImportActive) {
         void submitIndexNowUrls([moviePath(savedMovie.slug)]).catch(() => undefined);
       }
       return { movieId: savedMovie.id, tmdbId, quality, partialIssues };

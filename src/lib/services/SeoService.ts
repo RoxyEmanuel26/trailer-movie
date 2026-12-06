@@ -8,6 +8,7 @@ import { cache } from 'react';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { HOMEPAGE_CATALOG_TAG } from '../homepage-cache';
 import { MovieRepository } from '../repositories/MovieRepository';
+import { MovieService } from './MovieService';
 import { PersonRepository } from '../repositories/PersonRepository';
 import { ORIGIN_CATALOG, POPULAR_CATALOG } from '../public-catalog';
 import { STREAMING_CATALOG } from '../streaming-catalog';
@@ -15,7 +16,7 @@ import { STUDIO_CATALOG } from '../studio-catalog';
 import { THEME_CATALOG } from '../theme-catalog';
 import { moviePath, moviesLikePath, personPath } from '../public-routes';
 import { absoluteUrl, isValidContactEmail, normalizeMetaDescription, siteConfig } from '../site-config';
-import type { SitemapEntry, SitemapImage } from '../sitemap-xml';
+import { escapeXml, type SitemapEntry, type SitemapImage } from '../sitemap-xml';
 import { getTmdbImageUrl } from '../tmdb-image-loader';
 import { catalogMetadataCanonical, paginatedMetadataTitle, socialImage } from '../seo-metadata';
 import { formatTrailerTitle, trailerSchema } from '../trailer-schema';
@@ -387,28 +388,24 @@ export class SeoService {
    * Generate Sitemap Data
    */
   static async generateSitemapData() {
-    // Stage sitemap queries in bounded steps so core sitemap rebuilds never starve
+    // Stage sitemap queries sequentially so core sitemap rebuilds never starve
     // a small PostgreSQL connection pool while public traffic is browsing.
-    const [{ genres, collections }, years, homepageLastModified, overrides] = await Promise.all([
-      SeoRepository.getCoreSitemapData(),
-      MovieRepository.listPublishedReleaseYearStats(),
+    const { genres, collections } = await SeoRepository.getCoreSitemapData();
+    const years = await MovieService.listPublishedReleaseYearStats();
+    const [homepageLastModified, overrides] = await Promise.all([
       SeoRepository.getHomepageLastModified(),
       SeoRepository.listSitemapOverrides(),
     ]);
-    const originCountMap = await MovieRepository.countOriginGroups(ORIGIN_CATALOG);
-    const streamingCountMap = await MovieRepository.countStreamingGroups(STREAMING_CATALOG);
-    const studioCountMap = await MovieRepository.countStudioGroups(STUDIO_CATALOG);
-    const themeCountMap = await MovieRepository.countThemeGroups(THEME_CATALOG);
-    const upcomingYears = await MovieRepository.listUpcomingReleaseYears();
-    const facetGuides = await MovieRepository.listIndexableFacetGuides({
-      platforms: STREAMING_CATALOG.map(({ slug, tmdbIds }) => ({ slug, tmdbIds })),
-      origins: ORIGIN_CATALOG.map(({ slug, countryCodes, languageCodes }) => ({
-        slug,
-        countryCodes,
-        languageCodes,
-      })),
-      minCount: MIN_INDEXABLE_GUIDE_MOVIES,
+    const originCountMap = await MovieService.countOriginGroups(ORIGIN_CATALOG);
+    // Strict mode: throw on transient DB error so generateSitemapWithFallback preserves
+    // the previous healthy `v6-core.xml` snapshot instead of overwriting it with empty guides.
+    const streamingCountMap = await MovieService.countStreamingGroups(STREAMING_CATALOG, {
+      throwOnFailure: true,
     });
+    const studioCountMap = await MovieService.countStudioGroups(STUDIO_CATALOG);
+    const themeCountMap = await MovieService.countThemeGroups(THEME_CATALOG);
+    const upcomingYears = await MovieService.listUpcomingReleaseYears();
+    const facetGuides = (await MovieService.getIndexableFacetGuides({ throwOnFailure: true }))!;
     const originCounts = ORIGIN_CATALOG.map((item) => ({ item, total: originCountMap.get(item.slug) || 0 }));
     const streamingCounts = STREAMING_CATALOG.map((item) => ({ item, total: streamingCountMap.get(item.slug) || 0 }));
     const studioCounts = STUDIO_CATALOG.map((item) => ({ item, total: studioCountMap.get(item.slug) || 0 }));
@@ -545,9 +542,16 @@ export class SeoService {
       ...genres.map((genre) => [`Genre:${genre.id}`, `/genre/${genre.slug}`] as const),
       ...collections.map((collection) => [`Collection:${collection.id}`, `/collection/${collection.slug}`] as const),
     ]);
+    const pageIdToPath: Record<string, string> = {
+      home: '/',
+      'movies-under-90-minutes': '/movies/under-90-minutes',
+      'movies-under-2-hours': '/movies/under-2-hours',
+    };
     const excludedUrls = new Set(overrides.flatMap((override) => {
       let path = override.routePath || entityPaths.get(`${override.seoableType}:${override.seoableId}`);
-      if (!path && override.seoableType === 'Page') path = override.seoableId === 'home' ? '/' : `/${override.seoableId.replace(/^\//, '')}`;
+      if (!path && override.seoableType === 'Page') {
+        path = pageIdToPath[override.seoableId] ?? `/${override.seoableId.replace(/^\//, '')}`;
+      }
       if (!path && override.seoableType === 'OriginCatalog') path = `/origin/${override.seoableId}`;
       if (!path && override.seoableType === 'StreamingCatalog') path = `/streaming/${override.seoableId}`;
       if (!path && override.seoableType === 'StudioCatalog') path = `/studio/${override.seoableId}`;
@@ -684,16 +688,6 @@ export class SeoService {
   }
 
   /**
-   * Generate Robots.txt
-   */
-  static generateRobotsTxt() {
-    return `User-agent: *
-Allow: /
-
-Sitemap: ${absoluteUrl('/sitemap.xml')}`;
-  }
-
-  /**
    * Generate RSS Feed XML
    */
   static async generateRssFeed() {
@@ -710,14 +704,14 @@ Sitemap: ${absoluteUrl('/sitemap.xml')}`;
         .map((m) => {
           const year = m.releaseDate ? new Date(m.releaseDate).getUTCFullYear() : null;
           const itemTitle = year ? `${m.title} (${year})` : m.title;
-          const itemUrl = absoluteUrl(moviePath(m.slug));
+          const itemUrl = escapeXml(absoluteUrl(moviePath(m.slug)));
           const poster = m.posterUrl ? getTmdbImageUrl(m.posterUrl, 500) : null;
           const pubDate = (m.releaseDate && m.releaseDate > m.createdAt ? m.releaseDate : m.createdAt).toUTCString();
           const categories = (m.genres || [])
             .map((g) => `<category><![CDATA[${escapeCdata(g.genre.name)}]]></category>`)
             .join('');
           const mediaTag = poster
-            ? `<media:thumbnail url="${poster.replace(/&/g, '&amp;')}" width="500" />`
+            ? `<media:thumbnail url="${escapeXml(poster)}" width="500" />`
             : '';
 
           return `
@@ -725,7 +719,7 @@ Sitemap: ${absoluteUrl('/sitemap.xml')}`;
         <title><![CDATA[${escapeCdata(itemTitle)}]]></title>
         <link>${itemUrl}</link>
         <guid isPermaLink="true">${itemUrl}</guid>
-        <pubDate>${pubDate}</pubDate>
+        <pubDate>${escapeXml(pubDate)}</pubDate>
         <description><![CDATA[${escapeCdata(m.synopsis || `Watch the official trailer for ${itemTitle} on MovieFlix.`)}]]></description>
         ${categories}
         ${mediaTag}
@@ -736,12 +730,12 @@ Sitemap: ${absoluteUrl('/sitemap.xml')}`;
       return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
   <channel>
-    <title>${siteConfig.name} — Latest Movies &amp; Official Trailers</title>
-    <link>${siteConfig.url}</link>
-    <atom:link href="${feedUrl}" rel="self" type="application/rss+xml" />
-    <description>${siteConfig.description}</description>
+    <title>${escapeXml(siteConfig.name)} — Latest Movies &amp; Official Trailers</title>
+    <link>${escapeXml(siteConfig.url)}</link>
+    <atom:link href="${escapeXml(feedUrl)}" rel="self" type="application/rss+xml" />
+    <description>${escapeXml(siteConfig.description)}</description>
     <language>en</language>
-    <lastBuildDate>${lastBuildDate}</lastBuildDate>${items}
+    <lastBuildDate>${escapeXml(lastBuildDate)}</lastBuildDate>${items}
   </channel>
 </rss>`;
     });

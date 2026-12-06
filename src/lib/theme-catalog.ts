@@ -32,7 +32,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['christmas'],
     tagline: 'Cozy holiday classics, festive comedies, and winter family favorites.',
     description:
-      'Browse the best Christmas and holiday movies with official trailers, runtimes, ratings, and where to stream this festive season.',
+      'Browse the best Christmas and holiday movies with official trailers, runtimes, ratings, and licensed streaming guides this festive season.',
   },
   {
     slug: 'coming-of-age',
@@ -54,7 +54,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['dark comedy'],
     tagline: 'Razor-sharp satire, wicked twists, and pitch-black laughs.',
     description:
-      'Discover top dark comedy movies with trailers, cast credits, audience scores, and where to watch.',
+      'Discover top dark comedy movies with trailers, cast credits, audience scores, and licensed streaming availability.',
   },
   {
     slug: 'sports',
@@ -100,7 +100,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['time travel'],
     tagline: 'Paradoxes, time loops, and mind-bending journeys across eras.',
     description:
-      'Discover the best time travel movies with verified official trailers, synopses, ratings, and where to stream.',
+      'Discover the best time travel movies with verified official trailers, synopses, ratings, and licensed streaming guides.',
   },
   {
     slug: 'plot-twist',
@@ -122,7 +122,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['dystopia'],
     tagline: 'Authoritarian futures, rebel uprisings, and high-stakes survival worlds.',
     description:
-      'Browse top dystopian sci-fi movies complete with official trailers, runtimes, ratings, and where to watch.',
+      'Browse top dystopian sci-fi movies complete with official trailers, runtimes, ratings, and licensed streaming availability.',
   },
   {
     slug: 'cyberpunk',
@@ -177,7 +177,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['murder mystery', 'detective'],
     tagline: 'Clever detectives, locked-room puzzles, and gripping whodunit thrillers.',
     description:
-      'Explore murder mystery and detective movies complete with official trailers, casts, ratings, and where to watch.',
+      'Explore murder mystery and detective movies complete with official trailers, casts, ratings, and licensed streaming guides.',
   },
   {
     slug: 'conspiracy',
@@ -212,7 +212,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['psychological thriller'],
     tagline: 'Unreliable narrators, slow-burn dread, and razor-edge mind games.',
     description:
-      'Explore top psychological thriller movies with trailers, cast credits, audience scores, and where to stream.',
+      'Explore top psychological thriller movies with trailers, cast credits, audience scores, and licensed streaming availability.',
   },
   {
     slug: 'serial-killer',
@@ -234,7 +234,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['slasher'],
     tagline: 'Masked killers, final girls, and relentless late-night horror thrills.',
     description:
-      'Browse classic and modern slasher horror movies with official trailers, runtimes, ratings, and where to watch.',
+      'Browse classic and modern slasher horror movies with official trailers, runtimes, ratings, and licensed streaming options.',
   },
   {
     slug: 'ghost',
@@ -278,7 +278,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['vampire'],
     tagline: 'Gothic horror, midnight action, and modern blood-soaked thrillers.',
     description:
-      'Discover vampire movies complete with official trailers, audience scores, casts, and where to watch.',
+      'Discover vampire movies complete with official trailers, audience scores, casts, and licensed streaming guides.',
   },
   {
     slug: 'folk-horror',
@@ -324,7 +324,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['based on novel or book'],
     tagline: 'Acclaimed literary adaptations, bestselling thrillers, and epic sagas.',
     description:
-      'Explore the best movie adaptations based on novels and books complete with trailers, cast lists, and where to stream.',
+      'Explore the best movie adaptations based on novels and books complete with trailers, cast lists, and licensed streaming availability.',
   },
   {
     slug: 'true-crime',
@@ -359,7 +359,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['heist', 'bank robbery'],
     tagline: 'Mastermind crews, impossible vaults, and high-stakes double crosses.',
     description:
-      'Explore top heist and bank robbery movies with official trailers, cast lists, ratings, and where to watch.',
+      'Explore top heist and bank robbery movies with official trailers, cast lists, ratings, and licensed streaming availability.',
   },
   {
     slug: 'revenge',
@@ -381,7 +381,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['survival'],
     tagline: 'Extreme nature, disaster escapes, and edge-of-your-seat endurance.',
     description:
-      'Discover gripping survival movies with official trailers, runtimes, ratings, and where to stream.',
+      'Discover gripping survival movies with official trailers, runtimes, ratings, and licensed streaming guides.',
   },
   {
     slug: 'martial-arts',
@@ -425,7 +425,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['prison'],
     tagline: 'Daring breakouts, gritty dramas, and tense survival behind bars.',
     description:
-      'Browse prison and escape movies with verified trailers, audience scores, and where to watch.',
+      'Browse prison and escape movies with verified trailers, audience scores, and licensed streaming availability.',
   },
   {
     slug: 'kaiju',

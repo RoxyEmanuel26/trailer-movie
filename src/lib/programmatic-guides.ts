@@ -160,8 +160,8 @@ export function buildGenreYearGuide(
     });
   }
   faqs.push({
-    question: `Where can I watch ${year} ${genre.name.toLowerCase()} movies online?`,
-    answer: `Each ${year} ${genre.name.toLowerCase()} movie page on MovieFlix displays regional subscription streaming, digital rental, and purchase providers alongside its official trailer.`,
+    question: `Which official streaming platforms carry ${year} ${genre.name.toLowerCase()} movies?`,
+    answer: `Each ${year} ${genre.name.toLowerCase()} movie page on MovieFlix displays licensed regional subscription streaming, digital rental, and purchase providers alongside its official YouTube trailer preview.`,
   });
 
   return {

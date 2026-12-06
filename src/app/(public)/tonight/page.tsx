@@ -17,9 +17,9 @@ export const dynamic = 'force-dynamic';
 
 const TONIGHT_FAQS: MovieFaqItem[] = [
   {
-    question: 'How does the MovieFlix What to Watch Tonight picker work?',
+    question: 'How does the MovieFlix Movie Night Picker work?',
     answer:
-      'Pick your mood, region (US, European, or Asian cinema), streaming service, and max runtime—then swipe through 15 curated movies with instant trailer previews. Every pick you like goes into your shortlist or personal Watchlist with zero signup required.',
+      'Pick your mood, region (US, European, or Asian cinema), official streaming service, and max runtime—then swipe through 15 curated movies with instant YouTube trailer previews. Every pick you like goes into your shortlist or personal Watchlist with zero signup required.',
   },
   {
     question: 'How do couples or friends match on a movie from separate phones?',
@@ -46,9 +46,9 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
   return SeoService.generateMetadata('Page', 'tonight', {
     title: roomCode
       ? `Join Movie Night Room ${roomCode} — Swipe & Match Trailers`
-      : 'What to Watch Tonight? Free Movie Picker & Couple Swipe Matcher',
+      : 'Movie Night Picker & Couple Trailer Swipe Matcher',
     description:
-      'Decide what movie to watch tonight in 30 seconds. Filter by mood, Netflix, Prime Video, Disney+, US, European & Asian cinema—or swipe live with your partner or friends to match.',
+      'Decide your next movie night pick in 30 seconds. Filter official trailers by mood, Netflix, Prime Video, Disney+, US, European & Asian cinema—or swipe live with friends to match.',
     useRouteOpenGraphImage: true,
     path: '/tonight',
     indexable: !roomCode,

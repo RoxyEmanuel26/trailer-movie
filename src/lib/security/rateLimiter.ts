@@ -62,6 +62,7 @@ function normalizeRateLimitScope(path: string): string {
   if (!clean || clean === 'unknown') return 'default';
   if (clean.startsWith('/api/analytics/events')) return 'analytics-events';
   if (clean.startsWith('/api/analytics/consent')) return 'analytics-consent';
+  if (clean.startsWith('/api/admin/imports/auto-sync')) return 'admin-imports-autosync';
   if (clean.startsWith('/api/admin/imports')) return 'admin-imports';
   if (clean.startsWith('/api/admin')) return 'admin';
   if (clean.startsWith('/api/public/search') || clean.startsWith('/api/search')) return 'search';

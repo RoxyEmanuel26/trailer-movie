@@ -151,8 +151,8 @@ export function buildMoviesLikeGuideContent(
 
   const metaTitle =
     source.title.length <= 28
-      ? `${count} Best Movies Like ${titleWithYear} — Trailers & Where to Watch`
-      : `Best Movies Like ${source.title} — Ranked & Where to Watch`;
+      ? `${count} Best Movies Like ${titleWithYear} — Official Trailers & Streaming Guide`
+      : `Best Movies Like ${source.title} — Ranked & Streaming Guide`;
 
   const heading = `Movies Like ${source.title}`;
   const metaDescription = topHighlightText

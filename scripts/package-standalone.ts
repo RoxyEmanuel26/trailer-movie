@@ -119,28 +119,63 @@ async function main() {
     ? path.join(ROOT, '.env.production.local')
     : path.join(ROOT, '.env');
 
+  const upsertEnvVar = (envText: string, key: string, value: string, overwrite = true) => {
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const anchoredRe = new RegExp(`^[ \\t]*${escapedKey}=.*$`, 'm');
+    const line = `${key}="${value}"`;
+    if (anchoredRe.test(envText)) {
+      return overwrite ? envText.replace(anchoredRe, line) : envText;
+    }
+    const sep = envText.endsWith('\n') ? '' : '\n';
+    return `${envText}${sep}${line}\n`;
+  };
+
+  const stripEnvVar = (envText: string, key: string) => {
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return envText.replace(new RegExp(`^[ \\t]*${escapedKey}=.*(?:\\r?\\n)?`, 'gm'), '');
+  };
+
+  const resolveReleaseSha = () => {
+    try {
+      return execSync('git rev-parse --short=12 HEAD', { cwd: ROOT, encoding: 'utf8' }).trim();
+    } catch {
+      return '';
+    }
+  };
+
   if (fs.existsSync(envSource)) {
-    let rawEnv = fs.readFileSync(envSource, 'utf8');
-    rawEnv = rawEnv.replace(
-      /@nano-1\.(nura\.host|nurahost\.com):5112/g,
-      '@461b710f-642a-4ea8-af0a-668edcfa5d6a.pterodactyl_nw:5112'
-    );
-    rawEnv = rawEnv.replace(/^DB_POOL_MAX="?\d+"?/m, 'DB_POOL_MAX="12"');
-    if (!rawEnv.includes('DB_CONNECTION_TIMEOUT_MS=')) {
-      rawEnv += '\nDB_CONNECTION_TIMEOUT_MS="20000"\n';
+    let rawEnv = fs.readFileSync(envSource, 'utf8').replace(/\r\n/g, '\n');
+    const internalDbHost =
+      process.env.INTERNAL_DB_HOST?.trim() || '461b710f-642a-4ea8-af0a-668edcfa5d6a.pterodactyl_nw';
+    rawEnv = rawEnv.replace(/@nano-1\.(nura\.host|nurahost\.com):5112/g, `@${internalDbHost}:5112`);
+
+    // Strip non-runtime high-privilege/CLI-only credentials before packaging deploy artifact.
+    for (const nonRuntimeKey of [
+      'DIRECT_DATABASE_URL',
+      'ADMIN_PASSWORD',
+      'ADMIN_EMAIL',
+      'CRON_SECRET',
+      'DEEPSEEK_API_KEY',
+      'TAVILY_API_KEY',
+      'SERPER_API_KEY',
+    ]) {
+      rawEnv = stripEnvVar(rawEnv, nonRuntimeKey);
     }
-    if (!rawEnv.includes('GOOGLE_SITE_VERIFICATION=')) {
-      rawEnv += '\nGOOGLE_SITE_VERIFICATION="v2Cbd4dYoP-RAJi4ThQSTcrnAX6WlN_xEIIF8dhzjV8"\n';
+
+    rawEnv = upsertEnvVar(rawEnv, 'DB_POOL_MAX', '20', true);
+    rawEnv = upsertEnvVar(rawEnv, 'DB_CONNECTION_TIMEOUT_MS', '20000', true);
+    rawEnv = upsertEnvVar(rawEnv, 'DB_STATEMENT_TIMEOUT_MS', '20000', true);
+    rawEnv = upsertEnvVar(rawEnv, 'SEO_INDEXING_ENABLED', 'true', false);
+    rawEnv = upsertEnvVar(rawEnv, 'ENABLE_AUTO_SEO_MAINTENANCE', 'true', false);
+    rawEnv = upsertEnvVar(rawEnv, 'ENABLE_AUTO_DAILY_IMPORT', 'true', false);
+    rawEnv = upsertEnvVar(rawEnv, 'AUTO_IMPORT_HOUR_UTC', '20', false);
+    rawEnv = upsertEnvVar(rawEnv, 'AUTO_IMPORT_LOOKBACK_DAYS', '3', false);
+    rawEnv = upsertEnvVar(rawEnv, 'AUTO_IMPORT_LOOKAHEAD_DAYS', '14', false);
+    const releaseSha = resolveReleaseSha();
+    if (releaseSha) {
+      rawEnv = upsertEnvVar(rawEnv, 'APP_RELEASE_SHA', releaseSha, true);
     }
-    if (!rawEnv.includes('SEO_INDEXING_ENABLED=')) {
-      rawEnv += '\nSEO_INDEXING_ENABLED="true"\n';
-    }
-    if (!rawEnv.includes('INDEXNOW_KEY=')) {
-      rawEnv += '\nINDEXNOW_KEY="014b76f401bfd193126b9e04845499de"\n';
-    }
-    if (!rawEnv.includes('ENABLE_AUTO_SEO_MAINTENANCE=')) {
-      rawEnv += '\nENABLE_AUTO_SEO_MAINTENANCE="true"\n';
-    }
+
     fs.writeFileSync(path.join(STAGING_DIR, '.env.production.local'), rawEnv, 'utf8');
     fs.writeFileSync(path.join(STAGING_DIR, '.env'), rawEnv, 'utf8');
   }
@@ -161,9 +196,18 @@ else
   ENV_FILE=""
 fi
 
+# Tighten permissions after Windows tar extraction (0666 -> 0600 on secrets, +x on launcher)
+chmod 600 "$ROOT/.env.production.local" "$ROOT/.env" 2>/dev/null || true
+chmod +x "$ROOT/start.sh" 2>/dev/null || true
+
 export NODE_ENV=production
 export HOSTNAME=0.0.0.0
 export PORT="\${SERVER_PORT:-\${PORT:-5060}}"
+export UV_THREADPOOL_SIZE="\${UV_THREADPOOL_SIZE:-2}"
+export RAYON_NUM_THREADS="\${RAYON_NUM_THREADS:-1}"
+export VIPS_CONCURRENCY="\${VIPS_CONCURRENCY:-1}"
+export MALLOC_ARENA_MAX="\${MALLOC_ARENA_MAX:-2}"
+export NODE_OPTIONS="\${NODE_OPTIONS:---max-old-space-size=1536}"
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 export COREPACK_ENABLE_AUTO_PIN=0
 
@@ -259,10 +303,14 @@ if [ -s "$ROOT/.next/.movieflix-file-manifest" ] && command -v node >/dev/null 2
   ' 2>/dev/null || true
 fi
 
-# Prune obsolete sitemap snapshot versions (!= v5-*) and orphaned .tmp files
-for SM_DIR in "$ROOT/.cache/sitemaps" "$ROOT/shared/sitemaps"; do
-  if [ -d "$SM_DIR" ]; then
-    find "$SM_DIR" -maxdepth 1 -type f -name '*.xml' ! -name 'v5-*' -delete 2>/dev/null || true
+# Prune obsolete sitemap snapshot versions (!= v6-*) and orphaned .tmp files
+CUSTOM_SM_DIR=""
+if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
+  CUSTOM_SM_DIR="$(awk -F= '/^[[:space:]]*SITEMAP_CACHE_DIR=/{val=$2; gsub(/^[[:space:]"]*|[[:space:]"\\r]*$/, "", val); print val; exit}' "$ENV_FILE" 2>/dev/null || true)"
+fi
+for SM_DIR in "$CUSTOM_SM_DIR" "$ROOT/.cache/sitemaps" "$ROOT/shared/sitemaps"; do
+  if [ -n "$SM_DIR" ] && [ -d "$SM_DIR" ]; then
+    find "$SM_DIR" -maxdepth 1 -type f -name '*.xml' ! -name 'v6-*' -delete 2>/dev/null || true
     find "$SM_DIR" -maxdepth 2 -type f -name '*.tmp' -delete 2>/dev/null || true
   fi
 done
@@ -292,10 +340,11 @@ elif [ -d "$ROOT/node_modules/eslint" ] || [ -d "$ROOT/node_modules/typescript" 
 elif ! node -e '
   const fs = require("fs");
   const pkg = JSON.parse(fs.readFileSync("./package.json", "utf8"));
-  for (const name of ["next", "better-auth"]) {
+  for (const name of ["next", "better-auth", "@prisma/client", "pg", "sharp"]) {
     const expected = String(pkg.dependencies?.[name] || "").replace(/^[^0-9]*/, "");
+    if (!expected) continue;
     const installed = JSON.parse(fs.readFileSync("./node_modules/" + name + "/package.json", "utf8")).version;
-    if (expected && installed !== expected) process.exit(1);
+    if (installed !== expected) process.exit(1);
   }
 ' >/dev/null 2>&1; then
   NEEDS_INSTALL=1

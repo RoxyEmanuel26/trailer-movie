@@ -200,30 +200,35 @@ export class HomepageRepository {
   static async getPublicDiscoveryData(db: DbClient = prisma) {
     const movieWhere = { status: 'PUBLISHED' as const, deletedAt: null };
 
-    const [hero, totalMovies, trailersAvailable, genres] = await Promise.all([
-      db.movie.findFirst({
-        where: {
-          ...movieWhere,
-          backdropUrl: { not: null },
-          youtubeTrailerId: { not: null },
-        },
-        orderBy: [{ popularity: 'desc' }, { voteCount: 'desc' }],
-        select: homepageMovieSelect,
-      }),
-      db.movie.count({ where: movieWhere }),
-      db.movie.count({ where: { ...movieWhere, youtubeTrailerId: { not: null } } }),
-      db.genre.findMany({
-        orderBy: { movies: { _count: 'desc' } },
-        take: 12,
-        include: {
-          _count: {
-            select: {
-              movies: { where: { movie: movieWhere } },
+    const [hero, totalMovies, trailersAvailable, genres] = await runBoundedQueries(
+      [
+        () =>
+          db.movie.findFirst({
+            where: {
+              ...movieWhere,
+              backdropUrl: { not: null },
+              youtubeTrailerId: { not: null },
             },
-          },
-        },
-      }),
-    ]);
+            orderBy: [{ popularity: 'desc' }, { voteCount: 'desc' }],
+            select: homepageMovieSelect,
+          }),
+        () => db.movie.count({ where: movieWhere }),
+        () => db.movie.count({ where: { ...movieWhere, youtubeTrailerId: { not: null } } }),
+        () =>
+          db.genre.findMany({
+            orderBy: { movies: { _count: 'desc' } },
+            take: 12,
+            include: {
+              _count: {
+                select: {
+                  movies: { where: { movie: movieWhere } },
+                },
+              },
+            },
+          }),
+      ] as const,
+      2,
+    );
 
     return { hero, totalMovies, trailersAvailable, genres };
   }

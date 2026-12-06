@@ -8,7 +8,7 @@ export function publicMovieSlug(slug: string) {
 }
 
 export function moviePath(slug: string) {
-  return `/watch/${encodeURIComponent(publicMovieSlug(slug))}`;
+  return `/movie/${encodeURIComponent(publicMovieSlug(slug))}`;
 }
 
 export function moviesLikePath(slug: string) {

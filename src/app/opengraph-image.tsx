@@ -1,35 +1,38 @@
-import { ImageResponse } from 'next/og';
-import { absoluteUrl, siteConfig } from '@/lib/site-config';
+import { siteConfig } from '@/lib/site-config';
 import { HomepageService } from '@/lib/services/HomepageService';
 import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
+import { prefetchOgArtworkDataUri, renderSafeOgImage, sanitizeOgText } from '@/lib/og-image';
 
-export const alt = 'MovieFlix — discover movies, trailers, cast and where to watch';
+export const alt = 'MovieFlix - official movie trailers, cast & licensed streaming guide';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 export const revalidate = 300;
 
-function resolveAbsoluteImageUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith('/')) return absoluteUrl(trimmed);
-  return '';
-}
-
 export default async function OpenGraphImage() {
-  let heroTitle = 'Discover movies, trailers and where to watch.';
+  const defaultHeroTitle = 'Official movie trailers, cast & streaming guides.';
+  let heroTitle = defaultHeroTitle;
   let heroImage = '';
+  let dbUnavailable = false;
   try {
     const homepage = await HomepageService.getSmartHomepageData();
-    heroTitle = homepage.hero ? `Discover ${homepage.hero.title} and what to watch next.` : heroTitle;
-    heroImage = homepage.heroBackdrop
-      ? resolveAbsoluteImageUrl(getTmdbImageUrl(homepage.heroBackdrop, 1280))
-      : '';
+    if (homepage.availability === 'unavailable') {
+      dbUnavailable = true;
+    } else {
+      const safeTitle = homepage.hero?.title ? sanitizeOgText(homepage.hero.title, '', 42) : '';
+      if (safeTitle) {
+        heroTitle = sanitizeOgText(`Explore ${safeTitle} trailer, cast & guide.`, defaultHeroTitle, 78);
+      }
+      heroImage = homepage.heroBackdrop
+        ? await prefetchOgArtworkDataUri(getTmdbImageUrl(homepage.heroBackdrop, 780))
+        : '';
+    }
   } catch {
-    // The branded fallback remains valid while the catalog database is unavailable.
+    dbUnavailable = true;
   }
 
-  return new ImageResponse(
+  const brandName = sanitizeOgText(siteConfig.name, 'MovieFlix');
+
+  const buildCard = (includeArtwork: boolean) => (
     <div
       style={{
         width: '100%',
@@ -39,9 +42,10 @@ export default async function OpenGraphImage() {
         justifyContent: 'space-between',
         padding: '72px',
         backgroundColor: '#0d0e0c',
-        backgroundImage: heroImage
-          ? `linear-gradient(90deg, rgba(13,14,12,.98) 0%, rgba(13,14,12,.78) 52%, rgba(13,14,12,.35) 100%), url(${heroImage})`
-          : 'linear-gradient(135deg, #0d0e0c 0%, #24211d 100%)',
+        backgroundImage:
+          includeArtwork && heroImage
+            ? `linear-gradient(90deg, rgba(13,14,12,.98) 0%, rgba(13,14,12,.78) 52%, rgba(13,14,12,.35) 100%), url(${heroImage})`
+            : 'linear-gradient(135deg, #0d0e0c 0%, #24211d 100%)',
         backgroundSize: 'cover',
         backgroundPosition: 'center',
         color: '#f8f4ec',
@@ -56,17 +60,21 @@ export default async function OpenGraphImage() {
           <rect x="7" y="17.5" width="4" height="5" rx="1.25" fill="#fffaf5" />
           <rect x="7" y="27" width="4" height="5" rx="1.25" fill="#fffaf5" />
         </svg>
-        {siteConfig.name}
+        {brandName}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', maxWidth: 980 }}>
         <div style={{ fontSize: 76, lineHeight: 1.02, letterSpacing: '-3px', fontWeight: 700 }}>
           {heroTitle}
         </div>
         <div style={{ fontSize: 29, lineHeight: 1.4, color: '#b9b6ad' }}>
-          Explore stories, cast, crew, ratings and viewing information from one curated catalog.
+          Explore stories, cast, crew, ratings and licensed viewing guides from one curated catalog.
         </div>
       </div>
-    </div>,
-    size
+    </div>
   );
+
+  return renderSafeOgImage(() => buildCard(true), () => buildCard(false), size, {
+    cacheKey: 'og:home',
+    cacheable: !dbUnavailable,
+  });
 }

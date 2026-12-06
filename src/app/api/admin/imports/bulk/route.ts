@@ -4,10 +4,15 @@ import { successResponse } from '@/lib/api/response';
 import { requireAdmin } from '@/lib/auth/utils';
 import { ImportBatchSchema } from '@/lib/api/schemas';
 import { ImportBatchService } from '@/lib/services/ImportBatchService';
+import { DailyAutoImportService } from '@/lib/services/DailyAutoImportService';
 
 export const GET = apiHandler(async () => {
   await requireAdmin('read:imports');
-  return successResponse({ batches: await ImportBatchService.list() });
+  const [batches, autoSync] = await Promise.all([
+    ImportBatchService.list(),
+    DailyAutoImportService.getStatus().catch(() => null),
+  ]);
+  return successResponse({ batches, autoSync });
 });
 
 export const POST = apiHandler(async (request: NextRequest) => {

@@ -13,8 +13,17 @@ import { getImportThroughput, runBounded } from '../src/lib/jobs/throughput';
 import { ImportRepository, shouldRefreshExistingMovie } from '../src/lib/repositories/ImportRepository';
 import { ImportJobStatus } from '@prisma/client';
 import { safeUpsertCompany, safeUpsertKeyword } from '../src/lib/services/import-service';
-import { ImportBatchService } from '../src/lib/services/ImportBatchService';
+import { ImportBatchService, computeDailyDiscoveryWindow } from '../src/lib/services/ImportBatchService';
 import { drainImportQueue } from '../src/lib/jobs/drain-import-queue';
+import {
+  DailyAutoImportService,
+  GENTLE_SERVER_THROUGHPUT,
+  computeNextScheduledRunIso,
+  computeScheduleSlotDate,
+  getAutoImportConfig,
+  isDailyAutoImportDue,
+  type AutoImportPersistedState,
+} from '../src/lib/services/DailyAutoImportService';
 
 const completeMovie = {
   title: 'Complete movie',
@@ -637,4 +646,228 @@ test('enqueueNewlyReleasedDrafts prioritizes tmdb_not_released movies and resets
   assert.match(capturedSql, /\["tmdb_not_released"\]/);
   assert.equal(createCalls.length, 1);
   assert.equal(updateCalls.length, 1);
+});
+
+test('computeDailyDiscoveryWindow and createIfNotDuplicateToday are deterministic and idempotent', async () => {
+  const now = new Date('2026-12-06T20:05:00.000Z');
+  assert.deepEqual(computeDailyDiscoveryWindow(now, 3, 14), {
+    startDate: '2026-12-03',
+    endDate: '2026-12-20',
+  });
+
+  let createdCount = 0;
+  const fakeBatch = { id: 'batch-daily-1' };
+  const dbExisting = {
+    importBatch: {
+      findFirst: async () => fakeBatch,
+      create: async () => {
+        createdCount += 1;
+        return { id: 'batch-should-not-be-created' };
+      },
+    },
+  } as unknown as NonNullable<Parameters<typeof ImportBatchService.createIfNotDuplicateToday>[1]>;
+
+  const dup = await ImportBatchService.createIfNotDuplicateToday(
+    { startDate: '2026-12-03', endDate: '2026-12-20' },
+    dbExisting,
+    now,
+  );
+  assert.equal(dup.created, false);
+  assert.equal(createdCount, 0);
+
+  const dbEmpty = {
+    importBatch: {
+      findFirst: async () => null,
+      create: async () => {
+        createdCount += 1;
+        return { id: 'batch-new-1' };
+      },
+    },
+  } as unknown as NonNullable<Parameters<typeof ImportBatchService.createIfNotDuplicateToday>[1]>;
+
+  const fresh = await ImportBatchService.createIfNotDuplicateToday(
+    { startDate: '2026-12-03', endDate: '2026-12-20' },
+    dbEmpty,
+    now,
+  );
+  assert.equal(fresh.created, true);
+  assert.equal(createdCount, 1);
+});
+
+test('DailyAutoImportService schedule slots survive restarts and catch up after downtime', () => {
+  const cfg = getAutoImportConfig({
+    ENABLE_AUTO_DAILY_IMPORT: 'true',
+    AUTO_IMPORT_HOUR_UTC: '20',
+    AUTO_IMPORT_LOOKBACK_DAYS: '3',
+    AUTO_IMPORT_LOOKAHEAD_DAYS: '14',
+  });
+  assert.equal(cfg.enabled, true);
+  assert.equal(cfg.hourUtc, 20);
+
+  // 19:59 UTC (02:59 WIB) belongs to previous slot `2026-12-05`
+  const beforeSlot = new Date('2026-12-06T19:59:00.000Z');
+  assert.equal(computeScheduleSlotDate(20, beforeSlot), '2026-12-05');
+
+  const alreadyRanYesterday: AutoImportPersistedState = {
+    lastDailyDate: '2026-12-05',
+    lastRunAt: '2026-12-05T20:01:00.000Z',
+    lastCompletedAt: '2026-12-05T20:05:00.000Z',
+    lastMode: 'daily',
+    lastError: null,
+    lastSummary: null,
+  };
+  assert.equal(isDailyAutoImportDue(alreadyRanYesterday, 20, beforeSlot), false);
+  assert.equal(computeNextScheduledRunIso(alreadyRanYesterday, 20, beforeSlot), '2026-12-06T20:00:00.000Z');
+
+  // 20:00 UTC (03:00 WIB) opens new slot `2026-12-06`
+  const atSlot = new Date('2026-12-06T20:00:00.000Z');
+  assert.equal(computeScheduleSlotDate(20, atSlot), '2026-12-06');
+  assert.equal(isDailyAutoImportDue(alreadyRanYesterday, 20, atSlot), true);
+
+  // Even after downtime until 01:00 UTC next morning (08:00 WIB), slot is still `2026-12-06` -> catches up once
+  const afterDowntime = new Date('2026-12-07T01:00:00.000Z');
+  assert.equal(computeScheduleSlotDate(20, afterDowntime), '2026-12-06');
+  assert.equal(isDailyAutoImportDue(alreadyRanYesterday, 20, afterDowntime), true);
+
+  const afterCatchUp: AutoImportPersistedState = { ...alreadyRanYesterday, lastDailyDate: '2026-12-06' };
+  assert.equal(isDailyAutoImportDue(afterCatchUp, 20, afterDowntime), false);
+  assert.equal(computeNextScheduledRunIso(afterCatchUp, 20, afterDowntime), '2026-12-07T20:00:00.000Z');
+});
+
+test('DailyAutoImportService enforces gentle throughput, idle drain fast-exit, singleflight lock, and SEO cascade', async () => {
+  // 1. Drain mode exits cleanly when idle without touching discovery or SEO
+  let seoCalled = 0;
+  const idleSummary = await DailyAutoImportService.runCycle({
+    mode: 'drain',
+    deps: {
+      now: () => new Date('2026-12-06T21:00:00.000Z'),
+      pause: async () => undefined,
+      measureEventLoopLagMs: async () => 5,
+      readState: async () => null,
+      writeState: async () => undefined,
+      recoverQueues: async () => undefined,
+      getWorkerState: async () => ({ remaining: 0, ready: 0 }),
+      getDiscoveryState: async () => ({ remaining: 0, ready: 0, nextRunAt: null }),
+      runSeoMaintenance: async () => {
+        seoCalled += 1;
+        throw new Error('should not run SEO on idle drain');
+      },
+    },
+  });
+  assert.equal(idleSummary.skipped, true);
+  assert.equal(idleSummary.reason, 'idle');
+  assert.equal(seoCalled, 0);
+
+  // 2. Daily mode runs discovery + draft refresh + gentle throughput + SEO cascade + persists state + rejects concurrent overlap
+  const seenThroughputs: Array<{ movieConcurrency: number; personConcurrency: number; movieBatchSize: number }> = [];
+  let persistedState: AutoImportPersistedState | null = null;
+  let submittedIndexNowUrls: string[] = [];
+  let revalidatedPaths: string[] = [];
+  let cleanupCalled = 0;
+  let batchCallCount = 0;
+
+  let releaseFirstBatch!: () => void;
+  const firstBatchGate = new Promise<void>((resolve) => {
+    releaseFirstBatch = resolve;
+  });
+
+  const dailyPromise = DailyAutoImportService.runCycle({
+    mode: 'daily',
+    config: {
+      enabled: true,
+      hourUtc: 20,
+      lookbackDays: 3,
+      lookaheadDays: 14,
+      maxMoviesPerRun: 25,
+      maxPersonsPerRun: 40,
+      interBatchDelayMs: 1,
+    },
+    deps: {
+      now: () => new Date('2026-12-06T20:05:00.000Z'),
+      pause: async () => undefined,
+      measureEventLoopLagMs: async () => 5,
+      readState: async () => null,
+      writeState: async (state) => {
+        persistedState = state;
+      },
+      recoverQueues: async () => undefined,
+      createDailyBatch: async () => ({ created: true }),
+      enqueueNewlyReleasedDrafts: async () => ({ candidates: 12, queued: 4 }),
+      processBatch: async (throughput) => {
+        seenThroughputs.push({
+          movieConcurrency: throughput.movieConcurrency,
+          personConcurrency: throughput.personConcurrency,
+          movieBatchSize: throughput.movieBatchSize,
+        });
+        batchCallCount += 1;
+        if (batchCallCount === 1) {
+          await firstBatchGate;
+          return {
+            claimed: 5, completed: 5, skipped: 0, partial: 0, failed: 0, deferred: 0,
+            remaining: 0, readyRemaining: 0, busy: false,
+            discoveryProcessed: true, discoveryRemaining: 0, discoveryReady: 0,
+            nextDiscoveryAt: null, qualityProcessed: 0, qualityUnpublished: 0,
+            completedMoviePaths: ['/movie/new-hit-2026-999999'],
+          };
+        }
+        return {
+          claimed: 0, completed: 0, skipped: 0, partial: 0, failed: 0, deferred: 0,
+          remaining: 0, readyRemaining: 0, busy: false,
+          discoveryProcessed: false, discoveryRemaining: 0, discoveryReady: 0,
+          nextDiscoveryAt: null, qualityProcessed: 0, qualityUnpublished: 0,
+          completedMoviePaths: [],
+        };
+      },
+      runSeoMaintenance: async () => ({
+        mode: 'apply',
+        executedAt: '2026-12-06T20:06:00.000Z',
+        upcoming: { scannedDrafts: 10, qualifyingCount: 2, promotedCount: 2, promotedPaths: ['/movie/upcoming-gem-888'], topTitles: [] },
+        franchises: { qualifyingCount: 1, updatedCount: 1, updatedPaths: ['/collection/epic-saga-777'], topTitles: [] },
+        indexNow: { submitted: 0, ok: false },
+        sitemapRefreshTriggered: true,
+      }),
+      revalidateCatalog: (paths, refreshSitemaps) => {
+        revalidatedPaths = paths;
+        return { revalidatedCount: paths.length + 10, sitemapTriggered: refreshSitemaps };
+      },
+      submitIndexNow: async (urls) => {
+        submittedIndexNowUrls = urls;
+        return { submitted: urls.length, ok: true };
+      },
+      cleanupCompletedJobs: async () => {
+        cleanupCalled += 1;
+      },
+    },
+  });
+
+  // Wait one microtask tick so dailyPromise acquires inFlightRun, then fire an overlapping call
+  await new Promise((r) => setTimeout(r, 10));
+  const overlap = await DailyAutoImportService.runCycle({ mode: 'manual' });
+  assert.equal(overlap.skipped, true);
+  assert.equal(overlap.reason, 'already_running');
+
+  releaseFirstBatch();
+  const dailyResult = await dailyPromise;
+
+  assert.equal(dailyResult.skipped, false);
+  assert.equal(dailyResult.batchCreated, true);
+  assert.equal(dailyResult.releasedDraftsQueued, 4);
+  assert.equal(dailyResult.completed, 5);
+  assert.equal(dailyResult.publishedMovieCount, 1);
+  assert.equal(dailyResult.seo.ran, true);
+  assert.equal(dailyResult.seo.upcomingPromoted, 2);
+  assert.equal(dailyResult.seo.franchisesActivated, 1);
+  assert.equal(dailyResult.seo.sitemapRefreshTriggered, true);
+  assert.equal(dailyResult.seo.indexNowOk, true);
+  assert.equal(cleanupCalled, 1);
+  assert.ok(seenThroughputs.length >= 1);
+  for (const t of seenThroughputs) {
+    assert.ok(t.movieConcurrency <= GENTLE_SERVER_THROUGHPUT.movieConcurrency);
+    assert.ok(t.personConcurrency <= GENTLE_SERVER_THROUGHPUT.personConcurrency);
+  }
+  assert.ok(revalidatedPaths.includes('/movie/new-hit-2026-999999'));
+  assert.ok(revalidatedPaths.includes('/movie/upcoming-gem-888'));
+  assert.ok(revalidatedPaths.includes('/collection/epic-saga-777'));
+  assert.ok(submittedIndexNowUrls.some((u) => u.endsWith('/movie/new-hit-2026-999999')));
+  assert.equal((persistedState as AutoImportPersistedState | null)?.lastDailyDate, '2026-12-06');
 });

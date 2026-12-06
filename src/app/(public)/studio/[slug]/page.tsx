@@ -36,7 +36,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
 
   return SeoService.generateMetadata('StudioCatalog', studio.slug, {
-    title: `Best ${studio.name} Movies — Official Trailers, Cast & Where to Watch${page > 1 ? ` — Page ${page}` : ''}`,
+    title: `Best ${studio.name} Movies — Official Trailers, Cast & Streaming Guide${page > 1 ? ` — Page ${page}` : ''}`,
     description: studio.description,
     path: pagePath(`/studio/${studio.slug}`, page),
     indexable: total >= 3,

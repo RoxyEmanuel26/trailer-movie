@@ -46,21 +46,11 @@ const nextConfig: NextConfig = {
   },
   poweredByHeader: false,
   async headers() {
-    const baseCsp = `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://s.ytimg.com; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://image.tmdb.org https://i.ytimg.com; font-src 'self' data:; connect-src 'self'${sentryConnectOrigin ? ` ${sentryConnectOrigin}` : ''}`;
+    const baseCsp = `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://s.ytimg.com; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://image.tmdb.org https://i.ytimg.com; font-src 'self' data:; connect-src 'self'${sentryConnectOrigin ? ` ${sentryConnectOrigin}` : ''}`;
+    // Cache headers for OG PNGs are emitted dynamically by `src/lib/og-image.ts`
+    // so 403 Origin Gate responses and degraded DB fallbacks never leak `public, max-age=3600`.
     const ogImageHeaders = [
       { key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' },
-      {
-        key: 'Cache-Control',
-        value: 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400',
-      },
-      {
-        key: 'CDN-Cache-Control',
-        value: 'public, max-age=3600, stale-while-revalidate=86400',
-      },
-      {
-        key: 'Cloudflare-CDN-Cache-Control',
-        value: 'public, max-age=3600, stale-while-revalidate=86400',
-      },
     ];
 
     return [
@@ -94,7 +84,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: '/((?!embed/).*)',
+        source: '/((?!embed(?:/|$)).*)',
         headers: [
           {
             key: 'X-Frame-Options',
@@ -102,7 +92,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Content-Security-Policy',
-            value: baseCsp,
+            value: `${baseCsp}; frame-ancestors 'none'`,
           },
         ],
       },

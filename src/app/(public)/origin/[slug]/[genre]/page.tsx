@@ -100,7 +100,7 @@ export default async function OriginGenrePage({ params, searchParams }: PageProp
       genreSlug: genre.slug,
     }),
     GenreService.listGenres(),
-    MovieService.getIndexableFacetGuides().catch(() => null),
+    MovieService.getCachedIndexableFacetGuides().catch(() => null),
   ]);
   if (total < MIN_VISIBLE_GUIDE_MOVIES || isPageOutOfRange(currentPage, total, itemsPerPage)) {
     notFound();

@@ -11,7 +11,7 @@ function describeReleaseYear(year: number, count: number, currentYear: number): 
     return `Preview ${formattedCount} upcoming ${year} theatrical and streaming titles with official trailers, early cast lineups, and release schedules.`;
   }
   if (year === currentYear) {
-    return `Watch official trailers for ${formattedCount} new ${year} movie releases, complete with cast credits, ratings, and where-to-watch availability.`;
+    return `Preview official trailers for ${formattedCount} new ${year} movie releases, complete with cast credits, ratings, and licensed streaming availability.`;
   }
   if (year === currentYear - 1) {
     return `Catch up on ${formattedCount} recent ${year} films across action, drama, horror, animation, and international cinema with verified streaming links.`;
@@ -26,7 +26,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'years', {
     title: 'Movies by Release Year — Trailers & Guide',
     description:
-      'Browse published movies and official trailers by release year on MovieFlix. Compare cast, genres, ratings, and where to stream or rent titles from every cinema era.',
+      'Browse published movies and official trailers by release year on MovieFlix. Compare cast, genres, ratings, and licensed streaming or digital rental options from every cinema era.',
     path: '/years',
   });
 }

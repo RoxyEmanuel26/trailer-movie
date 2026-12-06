@@ -155,20 +155,34 @@ export class ImportRepository {
     const lookbackStart = new Date(now.getTime() - lookbackDays * 24 * 60 * 60_000);
 
     const rows = await db.$queryRaw<Array<{ tmdbId: number }>>(Prisma.sql`
-      SELECT "tmdbId"
-      FROM "movies"
-      WHERE "status" = 'DRAFT'
-        AND "deletedAt" IS NULL
-        AND "tmdbId" IS NOT NULL
-        AND "releaseDate" IS NOT NULL
-        AND "releaseDate" <= ${now}
-        AND "releaseDate" >= ${lookbackStart}
-        AND ("productionStatus" IS NULL OR LOWER("productionStatus") <> 'released')
-        AND ("tmdbSyncedAt" IS NULL OR "tmdbSyncedAt" < ${staleBefore})
+      SELECT m."tmdbId"
+      FROM "movies" m
+      WHERE m."status" = 'DRAFT'
+        AND m."deletedAt" IS NULL
+        AND m."tmdbId" IS NOT NULL
+        AND m."releaseDate" IS NOT NULL
+        AND m."releaseDate" <= ${now}
+        AND m."releaseDate" >= ${lookbackStart}
+        AND (
+          m."productionStatus" IS NULL
+          OR LOWER(m."productionStatus") NOT IN ('released', 'canceled', 'cancelled', 'rumored')
+        )
+        AND (m."tmdbSyncedAt" IS NULL OR m."tmdbSyncedAt" < ${staleBefore})
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "import_jobs" j
+          WHERE j."entityType" = 'Movie'
+            AND j."tmdbId" = m."tmdbId"
+            AND (
+              j."status" IN ('PENDING', 'IN_PROGRESS')
+              OR (j."status" IN ('FAILED', 'SKIPPED') AND j."errorCode" IN ('TMDB_404', 'NON_RETRYABLE'))
+            )
+        )
       ORDER BY
-        CASE WHEN "importQualityIssues"::text = '["tmdb_not_released"]' THEN 0 ELSE 1 END ASC,
-        "popularity" DESC NULLS LAST,
-        "releaseDate" DESC
+        CASE WHEN m."importQualityIssues"::text = '["tmdb_not_released"]' THEN 0 ELSE 1 END ASC,
+        m."tmdbSyncedAt" ASC NULLS FIRST,
+        m."popularity" DESC NULLS LAST,
+        m."releaseDate" DESC
       LIMIT ${safeLimit}
     `);
 

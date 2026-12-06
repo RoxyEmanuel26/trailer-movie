@@ -32,13 +32,16 @@ export async function proxy(request: NextRequest) {
       headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' },
     });
   }
-  const requestId = request.headers.get('x-request-id') || crypto.randomUUID();
+  const rawRequestId = request.headers.get('x-request-id') || '';
+  const requestId = /^[a-zA-Z0-9._-]{8,64}$/.test(rawRequestId) ? rawRequestId : crypto.randomUUID();
   const requestHost = (request.headers.get('host') || '').split(':')[0].toLowerCase();
   const canonicalHost = new URL(siteConfig.url).hostname.toLowerCase();
   const redirectBase = process.env.NODE_ENV === 'production' ? siteConfig.url : request.url;
 
   if (process.env.NODE_ENV === 'production' && requestHost === 'movieflix.site' && canonicalHost === 'www.movieflix.site') {
-    const canonical = new URL(`${pathname}${request.nextUrl.search}`, siteConfig.url);
+    const canonical = new URL(siteConfig.url);
+    canonical.pathname = `/${pathname.replace(/^\/+/, '')}`;
+    canonical.search = request.nextUrl.search;
     const redirectResponse = NextResponse.redirect(canonical, 308);
     redirectResponse.headers.set('Cache-Control', 'no-store');
     return redirectResponse;
@@ -58,7 +61,58 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  const movieParam = pathname.startsWith('/watch/') ? pathname.slice('/watch/'.length) : '';
+  if (pathname.startsWith('/embed/watch/')) {
+    const rawSlugPart = pathname.slice('/embed/watch/'.length).replace(/\/$/, '');
+    if (rawSlugPart && !rawSlugPart.includes('/')) {
+      let decodedSlugPart = rawSlugPart;
+      try {
+        decodedSlugPart = decodeURIComponent(rawSlugPart);
+      } catch {
+        // Keep raw segment if malformed percent-encoding
+      }
+      if (decodedSlugPart !== '.' && decodedSlugPart !== '..' && !decodedSlugPart.includes('/')) {
+        let targetSlug = decodedSlugPart;
+        if (legacyIdPattern.test(decodedSlugPart)) {
+          try {
+            const canonicalSlug = await MovieRepository.resolveCanonicalSlug(decodedSlugPart);
+            if (canonicalSlug) targetSlug = canonicalSlug;
+          } catch {
+            // Fall back to direct slug migration if DB is momentarily unavailable
+          }
+        }
+        return NextResponse.redirect(
+          new URL(`/embed/movie/${encodeURIComponent(targetSlug)}`, redirectBase),
+          308,
+        );
+      }
+    }
+  }
+
+  if (pathname.startsWith('/watch/')) {
+    const rawWatchParam = pathname.slice('/watch/'.length).replace(/\/$/, '');
+    if (rawWatchParam && !rawWatchParam.includes('/')) {
+      let decodedWatchParam = rawWatchParam;
+      try {
+        decodedWatchParam = decodeURIComponent(rawWatchParam);
+      } catch {
+        // Keep raw segment if malformed percent-encoding
+      }
+      if (decodedWatchParam !== '.' && decodedWatchParam !== '..' && !decodedWatchParam.includes('/')) {
+        let targetPath = moviePath(decodedWatchParam);
+        if (legacyIdPattern.test(decodedWatchParam)) {
+          try {
+            const canonicalSlug = await MovieRepository.resolveCanonicalSlug(decodedWatchParam);
+            if (canonicalSlug) targetPath = moviePath(canonicalSlug);
+          } catch {
+            // Fall back to direct slug migration if DB is momentarily unavailable
+          }
+        }
+        return NextResponse.redirect(new URL(targetPath, redirectBase), 308);
+      }
+    }
+  }
+
+  const movieParam = pathname.startsWith('/movie/') ? pathname.slice('/movie/'.length) : '';
   if (/^-\d+$/.test(movieParam)) {
     return NextResponse.redirect(new URL(moviePath(movieParam), redirectBase), 308);
   }

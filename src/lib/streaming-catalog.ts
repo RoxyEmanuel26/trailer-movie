@@ -111,17 +111,17 @@ export const STREAMING_CATALOG: StreamingCatalogItem[] = [
     slug: 'tubi',
     label: 'Tubi',
     tmdbIds: [73],
-    accessLabel: 'Free ad-supported streaming',
-    tagline: 'Thousands of cult classics, action thrillers, and genre gems free with ads on Tubi.',
+    accessLabel: 'Ad-supported legal streaming',
+    tagline: 'Thousands of cult classics, action thrillers, and genre gems on Tubi’s licensed ad-supported catalog.',
     description:
-      'Explore movies streaming free with ads on Tubi, complete with trailers, cast and crew information, genres, and release years.',
+      'Explore movies on Tubi’s licensed ad-supported streaming platform, complete with official trailers, cast and crew information, genres, and release years.',
   },
   {
     slug: 'plex',
     label: 'Plex',
     tmdbIds: [538],
-    accessLabel: 'Free ad-supported & on-demand',
-    tagline: 'Free ad-supported movies, independent cinema, and global catalog picks on Plex.',
+    accessLabel: 'Ad-supported & on-demand',
+    tagline: 'Ad-supported licensed movies, independent cinema, and global catalog picks on Plex.',
     description:
       'Browse movies available on Plex with official trailers, cast credits, audience scores, and genre tags.',
   },
@@ -156,10 +156,10 @@ export const STREAMING_CATALOG: StreamingCatalogItem[] = [
     slug: 'fandango-at-home',
     label: 'Fandango at Home',
     tmdbIds: [7, 332],
-    accessLabel: 'Digital rental, purchase & free with ads',
-    tagline: 'New theatrical digital premieres, 4K library rentals, and free ad-supported films in the US.',
+    accessLabel: 'Digital rental, purchase & ad-supported',
+    tagline: 'New theatrical digital premieres, 4K library rentals, and licensed ad-supported films in the US.',
     description:
-      'Discover movies available to rent, buy, or watch free with ads on Fandango at Home (formerly Vudu), complete with trailers, cast credits, and ratings.',
+      'Discover movies available to rent, buy, or stream with ads on Fandango at Home (formerly Vudu), complete with official trailers, cast credits, and ratings.',
   },
   {
     slug: 'sky',
@@ -174,7 +174,7 @@ export const STREAMING_CATALOG: StreamingCatalogItem[] = [
     slug: 'rakuten-tv',
     label: 'Rakuten TV',
     tmdbIds: [35],
-    accessLabel: 'European VOD & free streaming',
+    accessLabel: 'European VOD & ad-supported streaming',
     tagline: 'Major Hollywood blockbusters, European cinema, and on-demand rentals across the UK, Spain, Germany, France, and Italy.',
     description:
       'Explore movies available to stream or rent on Rakuten TV across Europe, featuring official trailers, runtime, audience scores, and cast credits.',
@@ -192,17 +192,17 @@ export const STREAMING_CATALOG: StreamingCatalogItem[] = [
     slug: 'hoopla',
     label: 'Hoopla',
     tmdbIds: [212],
-    accessLabel: 'Free library streaming (US & Canada)',
+    accessLabel: 'Public library streaming (US & Canada)',
     tagline: 'Ad-free critically acclaimed films, indies, and classics streamable with a public library card on Hoopla.',
     description:
-      'Browse movies available to stream free on Hoopla across North America, complete with official trailers, ratings, cast, and genre guides.',
+      'Browse licensed movies available with a public library card on Hoopla across North America, complete with official trailers, ratings, cast, and genre guides.',
   },
   {
     slug: 'mx-player',
     label: 'Amazon MX Player',
     tmdbIds: [1898],
-    accessLabel: 'Free ad-supported streaming (India & Asia)',
-    tagline: 'Indian blockbusters, regional Asian cinema, and dubbed international favorites free with ads on Amazon MX Player.',
+    accessLabel: 'Ad-supported streaming (India & Asia)',
+    tagline: 'Indian blockbusters, regional Asian cinema, and dubbed international favorites on Amazon MX Player.',
     description:
       'Explore movies streaming on Amazon MX Player, complete with official trailers, cast profiles, ratings, and release guides.',
   },
@@ -210,7 +210,7 @@ export const STREAMING_CATALOG: StreamingCatalogItem[] = [
     slug: 'youtube',
     label: 'YouTube Movies',
     tmdbIds: [192, 188],
-    accessLabel: 'Digital rental, purchase & free',
+    accessLabel: 'Digital rental, purchase & ad-supported',
     tagline: 'On-demand digital rentals, purchases, and official features on YouTube.',
     description:
       'Browse movies available on YouTube Movies and YouTube Premium with official trailers, cast lists, ratings, and release facts.',

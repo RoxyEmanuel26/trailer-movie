@@ -17,8 +17,8 @@ export function paginatedMetadataTitle(title: string, path: string) {
 
 /**
  * Builds a SERP-friendly movie page title (before `| MovieFlix` template suffix)
- * so high-CTR intent keywords ("Trailer", "Where to Watch") stay visible without
- * getting truncated on long movie titles.
+ * emphasizing informational catalog & official trailer intent while avoiding
+ * piracy-associated "Watch Online / Where to Watch" phrasing.
  */
 export function buildWatchMetaTitle(
   rawTitle: string,
@@ -31,15 +31,15 @@ export function buildWatchMetaTitle(
     if (title.length <= 26) {
       return `${title}${yearPart} Official Trailer, Release Date & Cast`;
     }
-    return `${title}${yearPart} Trailer & Release Date`;
+    return `${title}${yearPart} Official Trailer & Release Date`;
   }
   if (title.length <= 24) {
-    return `${title}${yearPart} Trailer, Cast & Where to Watch`;
+    return `${title}${yearPart} Official Trailer, Cast & Streaming Guide`;
   }
   if (title.length <= 38) {
-    return `${title}${yearPart} Trailer & Where to Watch`;
+    return `${title}${yearPart} Official Trailer & Cast`;
   }
-  return `${title}${yearPart} — Trailer & Cast`;
+  return `${title}${yearPart} — Trailer & Info`;
 }
 
 /**

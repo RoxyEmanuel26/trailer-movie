@@ -19,7 +19,7 @@ async function main() {
   );
   if (summary.upcoming.topTitles.length > 0) {
     for (const item of summary.upcoming.topTitles.slice(0, 10)) {
-      console.log(`      * ${item.title} (${item.releaseDate || 'TBA'}) -> /watch/${item.slug}`);
+      console.log(`      * ${item.title} (${item.releaseDate || 'TBA'}) -> /movie/${item.slug}`);
     }
   }
   console.log(

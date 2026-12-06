@@ -94,10 +94,25 @@ function ensureTurbopackExternalLinks() {
     'pino-2e79642258e38174',
   ]);
 
+  const collectJsFiles = (dirPath, depth = 0) => {
+    const out = [];
+    if (depth > 2) return out;
+    try {
+      for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+        const full = path.join(dirPath, entry.name);
+        if (entry.isDirectory()) {
+          out.push(...collectJsFiles(full, depth + 1));
+        } else if (entry.isFile() && entry.name.endsWith('.js')) {
+          out.push(full);
+        }
+      }
+    } catch {}
+    return out;
+  };
+
   try {
-    for (const file of fs.readdirSync(chunksDir)) {
-      if (!file.endsWith('.js')) continue;
-      const content = fs.readFileSync(path.join(chunksDir, file), 'utf8');
+    for (const filePath of collectJsFiles(chunksDir)) {
+      const content = fs.readFileSync(filePath, 'utf8');
       let match;
       while ((match = scanRe.exec(content)) !== null) {
         hashedNames.add(match[0]);
@@ -109,11 +124,10 @@ function ensureTurbopackExternalLinks() {
     const parsed = TURBOPACK_HASH_RE.exec(hashedName);
     if (!parsed) continue;
     const basePkg = parsed[1];
-    const targetDir =
-      pnpmPackageMap.get(basePkg) ||
-      (fs.existsSync(path.join(dir, 'node_modules', basePkg))
-        ? path.join(dir, 'node_modules', basePkg)
-        : null);
+    const directPkgDir = path.join(dir, 'node_modules', basePkg);
+    const targetDir = fs.existsSync(directPkgDir)
+      ? directPkgDir
+      : pnpmPackageMap.get(basePkg) || null;
     if (!targetDir || !fs.existsSync(targetDir)) continue;
 
     const linkPath = path.join(nextNodeModules, hashedName);
@@ -172,6 +186,7 @@ Module._resolveFilename = function (request, parent, isMain, options) {
 const NON_CACHEABLE_PREFIXES = [
   '/api',
   '/admin',
+  '/embed',
   '/login',
   '/search',
   '/tonight',
@@ -189,7 +204,7 @@ const NON_CACHEABLE_PREFIXES = [
 ];
 
 const LONG_TTL_PREFIXES = [
-  '/watch/',
+  '/movie/',
   '/movies-like/',
   '/collection/',
   '/person/',
@@ -242,7 +257,7 @@ function installPublicCacheHeaderHook() {
       if (req && code === 200 && (req.method === 'GET' || req.method === 'HEAD')) {
         const rawUrl = req.url || '/';
         const qIndex = rawUrl.indexOf('?');
-        const pathname = qIndex >= 0 ? rawUrl.slice(0, qIndex) : rawUrl;
+        const pathname = (qIndex >= 0 ? rawUrl.slice(0, qIndex) : rawUrl).replace(/\/{2,}/g, '/');
         const search = qIndex >= 0 ? rawUrl.slice(qIndex + 1) : '';
         const isRsc =
           req.headers['rsc'] === '1' ||
@@ -253,8 +268,9 @@ function installPublicCacheHeaderHook() {
         const hasAuthCookie =
           cookieHeader.includes('trailer-movie.session_token') ||
           cookieHeader.includes('better-auth.session_token');
+        const hasAuthHeader = Boolean(req.headers['authorization']);
 
-        if (!isRsc && !hasAuthCookie) {
+        if (!isRsc && !hasAuthCookie && !hasAuthHeader) {
           const policy = getPublicCachePolicy(pathname);
           if (policy) {
             const hdrArgIndex =
@@ -295,7 +311,8 @@ function installPublicCacheHeaderHook() {
             const contentType = getHdr('content-type').toLowerCase();
             const robotsTag = getHdr('x-robots-tag').toLowerCase();
             const setCookie = getHdr('set-cookie');
-            if (contentType.startsWith('text/html') && !robotsTag.includes('noindex') && !setCookie) {
+            const isDegraded = getHdr('x-movieflix-degraded') === '1';
+            if (contentType.startsWith('text/html') && !robotsTag.includes('noindex') && !setCookie && !isDegraded) {
               setHdr('Cache-Control', policy.browserAndEdge);
               setHdr('CDN-Cache-Control', policy.cdnOnly);
               setHdr('Cloudflare-CDN-Cache-Control', policy.cdnOnly);
@@ -393,6 +410,7 @@ function scheduleSitemapWarmup(port) {
   const FORCE_COOLDOWN_MS = 10 * 60_000;
   let warmupRunning = false;
   let pendingForceRefresh = false;
+  let bootRetryScheduled = false;
   let debounceTimer = null;
   let cooldownTimer = null;
   let lastForceRebuildAt = 0;
@@ -427,7 +445,14 @@ function scheduleSitemapWarmup(port) {
       const locMatches = shardEntries.length > 0
         ? shardEntries
         : [...indexXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => ({ loc: m[1].replace(/&amp;/g, '&'), lastmod: null }));
-      const movieShards = locMatches.filter((entry) => entry.loc.includes('/sitemaps/movies-'));
+      const MOVIE_SHARD_PATH_RE = /^\/sitemaps\/movies-\d+$/;
+      const movieShards = locMatches.filter((entry) => {
+        try {
+          return MOVIE_SHARD_PATH_RE.test(new URL(entry.loc).pathname);
+        } catch {
+          return false;
+        }
+      });
       const newestMovieShard = movieShards[movieShards.length - 1]?.loc || '';
       const recentCutoffMs = Date.now() - 6 * 3600 * 1000;
 
@@ -440,7 +465,7 @@ function scheduleSitemapWarmup(port) {
           const parsed = new URL(entry.loc);
           const lastModMs = entry.lastmod ? Date.parse(entry.lastmod) : NaN;
           const modifiedRecently =
-            parsed.pathname.startsWith('/sitemaps/movies-') &&
+            MOVIE_SHARD_PATH_RE.test(parsed.pathname) &&
             Number.isFinite(lastModMs) &&
             lastModMs >= recentCutoffMs;
           // Force-refresh /sitemaps/core, the newest movie shard, and any movie shard
@@ -472,6 +497,12 @@ function scheduleSitemapWarmup(port) {
       );
     } catch (err) {
       console.warn('[MovieFlix] Background sitemap warmup skipped:', err && err.message ? err.message : err);
+      if (!forceRefresh && !bootRetryScheduled) {
+        bootRetryScheduled = true;
+        setTimeout(() => {
+          void runWarmup(false);
+        }, 45_000).unref();
+      }
     } finally {
       warmupRunning = false;
       if (pendingForceRefresh) {
@@ -502,6 +533,7 @@ function scheduleSitemapWarmup(port) {
       '/genres',
       '/streaming',
       '/popular',
+      '/llms.txt',
       '/feed.xml',
     ];
     for (const p of corePaths) {
@@ -535,6 +567,7 @@ function scheduleSitemapWarmup(port) {
           res.on('data', (chunk) => {
             if (body.length < 4096) body += chunk;
           });
+          res.on('error', () => {});
           res.on('end', () => {
             try {
               const data = JSON.parse(body);
@@ -547,18 +580,125 @@ function scheduleSitemapWarmup(port) {
           });
         },
       );
+      req.on('timeout', () => req.destroy());
       req.on('error', () => {});
       req.write(JSON.stringify({ dryRun: false, submitIndexNow: true }));
       req.end();
     } catch {}
   };
 
+  const callInternalAutoImport = (method, payload, timeoutMs) =>
+    new Promise((resolve, reject) => {
+      const bodyStr = payload ? JSON.stringify(payload) : null;
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port,
+          path: '/api/internal/auto-import',
+          method,
+          headers: {
+            Host: hostHeader,
+            Authorization: `Bearer ${revalidationSecret}`,
+            ...(originToken ? { 'x-movieflix-origin-token': originToken } : {}),
+            ...(bodyStr
+              ? {
+                  'Content-Type': 'application/json',
+                  'Content-Length': Buffer.byteLength(bodyStr),
+                }
+              : {}),
+          },
+          timeout: timeoutMs,
+        },
+        (res) => {
+          let raw = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => {
+            if (raw.length < 262_144) raw += chunk;
+          });
+          res.on('error', reject);
+          res.on('end', () => {
+            try {
+              resolve({ statusCode: res.statusCode || 0, data: JSON.parse(raw) });
+            } catch {
+              resolve({ statusCode: res.statusCode || 0, data: null });
+            }
+          });
+        },
+      );
+      req.on('error', reject);
+      req.on('timeout', () => req.destroy(new Error(`Timeout calling ${method} /api/internal/auto-import`)));
+      if (bodyStr) req.write(bodyStr);
+      req.end();
+    });
+
+  let autoImportTickBusy = false;
+  let lastDrainCheckAt = 0;
+
+  const runAutoImportSchedulerTick = async () => {
+    if (process.env.ENABLE_AUTO_DAILY_IMPORT !== 'true' || !revalidationSecret) return;
+    if (autoImportTickBusy) return;
+    autoImportTickBusy = true;
+    try {
+      const statusRes = await callInternalAutoImport('GET', null, 15_000);
+      if (statusRes.statusCode !== 200 || !statusRes.data) return;
+      const status = statusRes.data;
+      if (!status.enabled || status.inProgress) return;
+
+      if (status.dailyDue) {
+        console.log(
+          `[MovieFlix] Starting scheduled daily TMDB auto-import & SEO sync (slot=${status.currentSlotDate})...`,
+        );
+        const runRes = await callInternalAutoImport('POST', { mode: 'daily' }, 25 * 60_000);
+        lastDrainCheckAt = Date.now();
+        const s = runRes.data;
+        if (s && !s.skipped) {
+          console.log(
+            `[MovieFlix] Daily auto-import finished: batchCreated=${s.batchCreated}, draftsQueued=${s.releasedDraftsQueued}, completed=${s.completed}, published=${s.publishedMovieCount}, upcoming=${s.seo?.upcomingPromoted ?? 0}, franchises=${s.seo?.franchisesActivated ?? 0}, indexNow=${s.seo?.indexNowSubmitted ?? 0}, remaining=${s.remainingJobs}`,
+          );
+        }
+        return;
+      }
+
+      // Gently drain any queued manual batches or remaining daily items every 30 minutes
+      if (Date.now() - lastDrainCheckAt >= 30 * 60_000) {
+        lastDrainCheckAt = Date.now();
+        const drainRes = await callInternalAutoImport('POST', { mode: 'drain' }, 25 * 60_000);
+        const s = drainRes.data;
+        if (s && !s.skipped) {
+          console.log(
+            `[MovieFlix] Auto-worker drain finished: completed=${s.completed}, published=${s.publishedMovieCount}, indexNow=${s.seo?.indexNowSubmitted ?? 0}, remaining=${s.remainingJobs}`,
+          );
+        }
+      }
+    } catch (err) {
+      console.warn(
+        '[MovieFlix] Auto-import scheduler tick deferred:',
+        err && err.message ? err.message : err,
+      );
+    } finally {
+      autoImportTickBusy = false;
+    }
+  };
+
   setTimeout(() => {
-    void warmCoreHubs().then(() => runWarmup(false));
+    // Warm sitemap index & /sitemaps/core FIRST so public-data snapshots
+    // (`indexable-facet-guides.json`, `streaming-group-counts.json`) exist on disk
+    // before warming hub pages and `/llms.txt`.
+    void runWarmup(false).finally(() => warmCoreHubs());
     setInterval(() => {
       void runWarmup(true);
     }, 4 * 3600 * 1000).unref();
-    if (process.env.ENABLE_AUTO_SEO_MAINTENANCE === 'true') {
+
+    if (process.env.ENABLE_AUTO_DAILY_IMPORT === 'true' && revalidationSecret) {
+      // Wait 3 minutes after boot so core hubs & initial sitemap warmup finish first,
+      // then check daily slot & pending manual queue every 15 minutes (restart-proof).
+      setTimeout(() => {
+        void runAutoImportSchedulerTick();
+        setInterval(() => {
+          void runAutoImportSchedulerTick();
+        }, 15 * 60_000).unref();
+      }, 180_000).unref();
+    } else if (process.env.ENABLE_AUTO_SEO_MAINTENANCE === 'true') {
       setInterval(() => {
         runDailySeoMaintenanceIfEnabled();
       }, 24 * 3600 * 1000).unref();
@@ -567,7 +707,7 @@ function scheduleSitemapWarmup(port) {
 }
 
 // 5. Periodic Async Disk Housekeeper (prevents cache bloat on small VPS/Pterodactyl disks)
-const ACTIVE_SITEMAP_PREFIX = 'v5-';
+const ACTIVE_SITEMAP_PREFIX = 'v6-';
 
 async function collectFilesRecursive(rootDir, maxDepth = 4, depth = 0, out = []) {
   if (depth > maxDepth) return out;
@@ -656,6 +796,26 @@ async function runDiskHousekeeping() {
     }
   }
 
+  const pruneEmptyDirs = async (rootDir, depth = 0) => {
+    if (depth > 3) return;
+    let entries;
+    try {
+      entries = await fsp.readdir(rootDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        const sub = path.join(rootDir, entry.name);
+        await pruneEmptyDirs(sub, depth + 1);
+        try {
+          const remaining = await fsp.readdir(sub);
+          if (remaining.length === 0) await fsp.rmdir(sub);
+        } catch {}
+      }
+    }
+  };
+
   // 3. Prune any stale .next/cache/images entries older than 24 hours
   const imageCacheDir = path.join(dir, '.next', 'cache', 'images');
   const imageCutoffMs = now - 24 * 3600 * 1000;
@@ -664,8 +824,10 @@ async function runDiskHousekeeping() {
       await unlinkSafe(file.path, file.size);
     }
   }
+  await pruneEmptyDirs(fetchCacheDir);
+  await pruneEmptyDirs(imageCacheDir);
 
-  // 4. Prune obsolete sitemap snapshot versions (!= v4-*) and orphaned .tmp files
+  // 4. Prune obsolete sitemap snapshot versions (!= v6-*) and orphaned .tmp files
   const tmpCutoffMs = now - 30 * 60 * 1000;
   const sitemapDirs = Array.from(
     new Set(
@@ -736,6 +898,13 @@ process.env.PORT = String(port);
 process.env.HOSTNAME = hostname;
 
 const { startServer } = require('next/dist/server/lib/start-server');
+
+const shutdown = (signal) => {
+  console.log(`[MovieFlix] Received ${signal}, shutting down cleanly...`);
+  process.exit(0);
+};
+process.once('SIGTERM', () => shutdown('SIGTERM'));
+process.once('SIGINT', () => shutdown('SIGINT'));
 
 startServer({
   dir,

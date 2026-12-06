@@ -1,15 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
+import { runBoundedQueries } from '../bounded-queries';
 
 export class AnalyticsRepository {
   static async getOverviewMetrics(db: any = prisma) {
-    const [moviesCount, publishedCount, collectionsCount, genresCount] = await Promise.all([
-      db.movie.count({ where: { deletedAt: null } }),
-      db.movie.count({ where: { status: 'PUBLISHED', deletedAt: null } }),
-      db.collection.count(),
-      db.genre.count(),
-    ]);
+    const [moviesCount, publishedCount, collectionsCount, genresCount] = await runBoundedQueries(
+      [
+        (): Promise<number> => db.movie.count({ where: { deletedAt: null } }),
+        (): Promise<number> => db.movie.count({ where: { status: 'PUBLISHED', deletedAt: null } }),
+        (): Promise<number> => db.collection.count(),
+        (): Promise<number> => db.genre.count(),
+      ] as const,
+      2,
+    );
 
     const pageViews = await db.dailyMetrics.aggregate({
       where: { metric: 'page_view' },
@@ -205,6 +209,7 @@ export class AnalyticsRepository {
       SELECT LOWER(metadata->>'query') as query, COUNT(*)::int as count
       FROM "analytics_events"
       WHERE "eventName" = 'search' 
+        AND "createdAt" >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '30 days'
         AND metadata->>'query' IS NOT NULL
         AND TRIM(metadata->>'query') <> ''
       GROUP BY LOWER(metadata->>'query')
@@ -219,6 +224,7 @@ export class AnalyticsRepository {
       SELECT LOWER(metadata->>'query') as query, COUNT(*)::int as count
       FROM "analytics_events"
       WHERE "eventName" = 'search' 
+        AND "createdAt" >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '30 days'
         AND metadata->>'query' IS NOT NULL
         AND TRIM(metadata->>'query') <> ''
         AND metadata->>'resultsCount' ~ '^[0-9]+$'
@@ -231,29 +237,36 @@ export class AnalyticsRepository {
   }
 
   static async getSeoObservability(db: any = prisma) {
-    const [vitals, published, ready, topPages] = await Promise.all([
-      db.$queryRaw<Array<{ name: string; p75: number; samples: number }>>`
-        SELECT metadata->>'name' AS name,
-          percentile_cont(0.75) WITHIN GROUP (ORDER BY (metadata->>'value')::double precision) AS p75,
-          COUNT(*)::int AS samples
-        FROM "analytics_events"
-        WHERE "eventName" = 'web_vital'
-          AND metadata->>'name' IN ('LCP', 'INP', 'CLS')
-          AND metadata->>'value' ~ '^[0-9]+(\\.[0-9]+)?$'
-          AND "createdAt" >= NOW() - INTERVAL '28 days'
-        GROUP BY metadata->>'name'
-      `,
-      db.movie.count({ where: { status: 'PUBLISHED', deletedAt: null } }),
-      db.movie.count({ where: { status: 'PUBLISHED', deletedAt: null, importQualityStatus: 'READY' } }),
-      db.$queryRaw<Array<{ path: string; views: number }>>`
-        SELECT metadata->>'path' AS path, COUNT(*)::int AS views
-        FROM "analytics_events"
-        WHERE "eventName" = 'page_view' AND metadata->>'path' IS NOT NULL
-        GROUP BY metadata->>'path'
-        ORDER BY views DESC
-        LIMIT 8
-      `,
-    ]);
+    const [vitals, published, ready, topPages] = await runBoundedQueries(
+      [
+        (): Promise<Array<{ name: string; p75: number; samples: number }>> =>
+          db.$queryRaw`
+            SELECT metadata->>'name' AS name,
+              percentile_cont(0.75) WITHIN GROUP (ORDER BY (metadata->>'value')::double precision) AS p75,
+              COUNT(*)::int AS samples
+            FROM "analytics_events"
+            WHERE "eventName" = 'web_vital'
+              AND metadata->>'name' IN ('LCP', 'INP', 'CLS')
+              AND metadata->>'value' ~ '^[0-9]+(\\.[0-9]+)?$'
+              AND "createdAt" >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '28 days'
+            GROUP BY metadata->>'name'
+          `,
+        (): Promise<number> => db.movie.count({ where: { status: 'PUBLISHED', deletedAt: null } }),
+        (): Promise<number> => db.movie.count({ where: { status: 'PUBLISHED', deletedAt: null, importQualityStatus: 'READY' } }),
+        (): Promise<Array<{ path: string; views: number }>> =>
+          db.$queryRaw`
+            SELECT metadata->>'path' AS path, COUNT(*)::int AS views
+            FROM "analytics_events"
+            WHERE "eventName" = 'page_view'
+              AND "createdAt" >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '30 days'
+              AND metadata->>'path' IS NOT NULL
+            GROUP BY metadata->>'path'
+            ORDER BY views DESC
+            LIMIT 8
+          `,
+      ] as const,
+      2,
+    );
     return {
       vitals,
       qualityReadyPercent: published ? Math.round((ready / published) * 1000) / 10 : 100,

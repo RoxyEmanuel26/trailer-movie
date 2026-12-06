@@ -17,7 +17,7 @@ export const siteConfig = {
     );
   },
   description:
-    'Explore movies, trailers, cast, ratings, and where to watch—all in one thoughtfully organized MovieFlix guide.',
+    'MovieFlix is an independent movie database & official trailer guide—explore YouTube trailers, cast, ratings, and licensed streaming options.',
   get googleVerification() {
     return process.env.GOOGLE_SITE_VERIFICATION?.trim() || '';
   },

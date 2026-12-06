@@ -173,8 +173,8 @@ export function getDirectWatchUrl(providerName: string, movieTitle: string): str
     return `https://viaplay.com/search?query=${titleEnc}`;
   }
 
-  // Fallback: Smart Google Search that targets the watch page on that platform
-  return `https://www.google.com/search?q=${encodeURIComponent(`watch "${movieTitle}" on ${providerName}`)}`;
+  // Fallback: Official provider search query without piracy phrasing
+  return `https://www.google.com/search?q=${encodeURIComponent(`"${movieTitle}" ${providerName} official streaming`)}`;
 }
 
 const POPULAR_WEIGHTS: Record<string, number> = {
@@ -308,9 +308,9 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
   if (allProviders.length === 0) {
     return (
       <div className="rounded-2xl border bg-card/50 p-4">
-        <h3 className="mb-1 text-sm font-semibold text-muted-foreground">Available on</h3>
+        <h3 className="mb-1 text-sm font-semibold text-muted-foreground">Official Streaming &amp; Rental Options</h3>
         <p className="text-xs text-muted-foreground/70">
-          Streaming availability is not listed for this movie.
+          Licensed streaming availability is not listed for this title yet. MovieFlix does not host full movies.
         </p>
       </div>
     );
@@ -341,8 +341,8 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
       {/* Header */}
       <div className="flex items-start justify-between gap-3 px-4 pb-3 pt-4">
         <div>
-          <h3 id="watch-providers-heading" className="text-base font-bold tracking-tight text-foreground">Available on</h3>
-          <p className="mt-1 text-xs leading-4 text-muted-foreground">Check streaming, rental and purchase options</p>
+          <h3 id="watch-providers-heading" className="text-base font-bold tracking-tight text-foreground">Official Streaming &amp; Rental Options</h3>
+          <p className="mt-1 text-xs leading-4 text-muted-foreground">Licensed third-party subscription, rental &amp; purchase platforms</p>
         </div>
         <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-semibold text-primary">
           {allProviders.length} {allProviders.length === 1 ? 'service' : 'services'}
@@ -472,7 +472,7 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t bg-muted/20 px-4 py-3 text-[10px] leading-4 text-muted-foreground">
-        <span>Availability varies by region</span>
+        <span>Licensed services only · MovieFlix does not host full movies</span>
         <span className="opacity-70">Data by JustWatch</span>
       </div>
     </section>

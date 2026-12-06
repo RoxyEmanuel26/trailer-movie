@@ -102,7 +102,7 @@ export default async function GenreYearPage({ params, searchParams }: PageProps)
       releaseYear: year,
     }),
     GenreService.listGenres(),
-    MovieService.getIndexableFacetGuides().catch(() => null),
+    MovieService.getCachedIndexableFacetGuides().catch(() => null),
   ]);
   if (total < MIN_VISIBLE_GUIDE_MOVIES || isPageOutOfRange(currentPage, total, itemsPerPage)) {
     notFound();

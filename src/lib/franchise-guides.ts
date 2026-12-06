@@ -96,15 +96,15 @@ export function buildFranchiseWatchGuide(input: {
         : '';
 
   const fallbackDescription =
-    `Complete watch order for all ${count} ${franchiseName} movies${yearRange ? ` (${yearRange})` : ''}.${firstBit}${latestBit}${runtimeBit} Watch official trailers, ratings, and where to stream on MovieFlix.`;
+    `Complete release order for all ${count} ${franchiseName} movies${yearRange ? ` (${yearRange})` : ''}.${firstBit}${latestBit}${runtimeBit} Preview official trailers, ratings, and licensed streaming guides on MovieFlix.`;
 
   const metaDescription = input.description?.trim()
-    ? `${input.description.trim()} Watch all ${count} ${franchiseName} movies in release order with official trailers and streaming guides.`
+    ? `${input.description.trim()} Explore all ${count} ${franchiseName} movies in release order with official trailers and licensed streaming guides.`
     : fallbackDescription;
 
   const intro = input.description?.trim()
     ? input.description.trim()
-    : `Follow the complete chronological release order for all ${count} published ${franchiseName} films${yearRange ? ` spanning ${yearRange}` : ''}.${runtimeBit} Open any entry below to watch its official trailer, check cast credits, and find regional streaming platforms.`;
+    : `Follow the complete chronological release order for all ${count} published ${franchiseName} films${yearRange ? ` spanning ${yearRange}` : ''}.${runtimeBit} Open any entry below to preview its official trailer, check cast credits, and compare regional licensed streaming platforms.`;
 
   const faqs: MovieFaqItem[] = [];
   if (chronologicallySorted.length > 0) {
@@ -116,15 +116,15 @@ export function buildFranchiseWatchGuide(input: {
       })
       .join(', ');
     faqs.push({
-      question: `How do you watch all ${franchiseName} movies in order?`,
-      answer: `Watch the ${count} ${franchiseName} movies in release order starting from the first installment: ${orderList}${chronologicallySorted.length > 12 ? `, plus ${chronologicallySorted.length - 12} more entries listed above` : ''}.`,
+      question: `What is the chronological release order for ${franchiseName} movies?`,
+      answer: `The ${count} ${franchiseName} movies follow this release order starting from the first installment: ${orderList}${chronologicallySorted.length > 12 ? `, plus ${chronologicallySorted.length - 12} more entries listed above` : ''}.`,
     });
   }
 
   if (marathonLabel) {
     faqs.push({
-      question: `How long does it take to watch all ${franchiseName} movies?`,
-      answer: `Watching the ${count} listed ${franchiseName} films back-to-back takes approximately ${marathonLabel} (${totalRuntimeMinutes.toLocaleString('en-US')} minutes total) based on verified runtimes.`,
+      question: `What is the total runtime of the ${franchiseName} film series?`,
+      answer: `The combined runtime across all ${count} listed ${franchiseName} films is approximately ${marathonLabel} (${totalRuntimeMinutes.toLocaleString('en-US')} minutes total) based on verified runtimes.`,
     });
   }
 

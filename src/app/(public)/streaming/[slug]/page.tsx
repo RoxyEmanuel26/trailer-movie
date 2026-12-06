@@ -63,7 +63,7 @@ export default async function StreamingPlatformPage({ params, searchParams }: Pa
       providerTmdbIds: item.tmdbIds,
     }),
     GenreService.listGenres(),
-    MovieService.getIndexableFacetGuides().catch(() => null),
+    MovieService.getCachedIndexableFacetGuides().catch(() => null),
   ]);
   if (isPageOutOfRange(currentPage, total, itemsPerPage)) notFound();
 

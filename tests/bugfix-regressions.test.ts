@@ -26,6 +26,16 @@ import { STUDIO_CATALOG, buildStudioFaqs, getStudioBySlug, matchMovieStudios } f
 import { THEME_CATALOG, buildThemeFaqs, getThemeBySlug, matchMovieThemes } from '../src/lib/theme-catalog';
 import { buildMovieEmbedSnippet } from '../src/lib/embed-snippet';
 import { coreIndexNowPaths } from '../src/lib/indexnow';
+import {
+  MAX_CONCURRENT_OG_RENDERS,
+  humanizeSlugFallback,
+  runWithOgRenderConcurrencyLimit,
+  sanitizeOgText,
+} from '../src/lib/og-image';
+import {
+  MAX_CONCURRENT_CATALOG_QUERIES,
+  runBoundedCatalogQuery,
+} from '../src/lib/repositories/MovieRepository';
 import { isAllowedRevalidationPath } from '../src/lib/revalidation';
 import { SITEMAP_SNAPSHOT_VERSION } from '../src/lib/sitemap-cache';
 import { pruneStaleSitemapSnapshots } from '../src/lib/sitemap-cache-prune';
@@ -520,7 +530,7 @@ test('Phase 2 SEO: upcoming countdown, watch SERP title, and upcoming FAQ work a
   );
   assert.equal(
     buildWatchMetaTitle('Inception', 2010, { isUpcoming: false }),
-    'Inception (2010) Trailer, Cast & Where to Watch',
+    'Inception (2010) Official Trailer, Cast & Streaming Guide',
   );
 
   const aeo = buildMovieQuickFactsAndFaq({
@@ -667,8 +677,8 @@ test('Phase 3 Backlink Engine & Headers: embed snippet escapes HTML attributes a
     title: 'Inception "Dream" <script>',
     year: 2010,
   });
-  assert.equal(snippet.embedUrl, 'https://www.movieflix.site/embed/watch/inception-27205');
-  assert.equal(snippet.watchUrl, 'https://www.movieflix.site/watch/inception-27205');
+  assert.equal(snippet.embedUrl, 'https://www.movieflix.site/embed/movie/inception-27205');
+  assert.equal(snippet.watchUrl, 'https://www.movieflix.site/movie/inception-27205');
   assert.equal(snippet.html.includes('<script>'), false);
   assert.match(snippet.html, /&quot;Dream&quot; &lt;script&gt;/);
 
@@ -678,7 +688,7 @@ test('Phase 3 Backlink Engine & Headers: embed snippet escapes HTML attributes a
   assert.equal(isAllowedRevalidationPath('/movies-like/inception-27205'), true);
 
   const nextConfigSrc = readFileSync(path.resolve('next.config.ts'), 'utf8');
-  assert.match(nextConfigSrc, /\/\(\(\?!embed\/\)\.\*\)/);
+  assert.match(nextConfigSrc, /\/\(\(\?!embed\(\?:\/\|\$\)\)\.\*\)/);
   assert.match(nextConfigSrc, /frame-ancestors \*/);
   assert.match(nextConfigSrc, /\/opengraph-image:suffix\(-\[a-z0-9\]\+\)\?/);
   assert.match(nextConfigSrc, /\/:path\*\/opengraph-image:suffix\(-\[a-z0-9\]\+\)\?/);
@@ -686,7 +696,7 @@ test('Phase 3 Backlink Engine & Headers: embed snippet escapes HTML attributes a
 
 test('Phase 3 Audit Regressions: dynamic OG deferral, proxy pagination hubs, single title suffix & core IndexNow paths', () => {
   const ogRouteFiles = [
-    'src/app/(public)/watch/[slug]/page.tsx',
+    'src/app/(public)/movie/[slug]/page.tsx',
     'src/app/(public)/movies-like/[slug]/page.tsx',
     'src/app/(public)/collection/[slug]/page.tsx',
     'src/app/(public)/person/[slug]/page.tsx',
@@ -724,6 +734,7 @@ test('Phase 3 Audit Regressions: dynamic OG deferral, proxy pagination hubs, sin
   ]) {
     assert.equal(paginatedRegex.test(p), true, `Expected paginatedPublicPath to match ${p}`);
   }
+  assert.equal(paginatedRegex.test('/movie/inception-27205'), false);
   assert.equal(paginatedRegex.test('/watch/inception-27205'), false);
 
   const corePathnames = coreIndexNowPaths().map((url) => new URL(url).pathname);
@@ -740,7 +751,7 @@ test('Phase 3 Audit Regressions: dynamic OG deferral, proxy pagination hubs, sin
 
   const tonightSrc = readFileSync(path.resolve('src/app/(public)/tonight/page.tsx'), 'utf8');
   assert.doesNotMatch(tonightSrc, /\|\s*\$\{siteConfig\.name\}/);
-  const embedSrc = readFileSync(path.resolve('src/app/embed/watch/[slug]/page.tsx'), 'utf8');
+  const embedSrc = readFileSync(path.resolve('src/app/embed/movie/[slug]/page.tsx'), 'utf8');
   assert.doesNotMatch(embedSrc, /\|\s*\$\{siteConfig\.name\}/);
 
   const maintainSrc = readFileSync(path.resolve('src/app/api/internal/seo-maintain/route.ts'), 'utf8');
@@ -749,4 +760,349 @@ test('Phase 3 Audit Regressions: dynamic OG deferral, proxy pagination hubs, sin
 
   const schemaSrc = readFileSync(path.resolve('prisma/schema.prisma'), 'utf8');
   assert.match(schemaSrc, /@@index\(\[companyId\]\)/);
+});
+
+test('Anti-DMCA False-Positive Hardening: /movie/ route, zero WatchAction, clean copy, YouTube trailer labels & /dmca notice', () => {
+  const moviePageSrc = readFileSync(path.resolve('src/app/(public)/movie/[slug]/page.tsx'), 'utf8');
+  assert.doesNotMatch(moviePageSrc, /WatchAction/, 'Movie page must never emit WatchAction pointing to movieflix.site');
+  assert.match(moviePageSrc, /Official Trailer Preview Only/);
+  assert.match(moviePageSrc, /does not host, upload, or stream full-length movies/);
+
+  const playerSrc = readFileSync(path.resolve('src/components/public/YouTubePlayer.tsx'), 'utf8');
+  assert.match(playerSrc, /Official Trailer Preview · YouTube/);
+  assert.match(playerSrc, /Play Official Trailer/);
+  assert.match(playerSrc, /Open trailer on YouTube/);
+
+  const footerSrc = readFileSync(path.resolve('src/components/public/Footer.tsx'), 'utf8');
+  assert.match(footerSrc, /do not host,\s*upload, or stream full-length movies/i);
+  assert.match(footerSrc, /TMDB API/);
+  assert.match(footerSrc, /JustWatch/);
+
+  const dmcaSrc = readFileSync(path.resolve('src/app/(public)/[info]/page.tsx'), 'utf8');
+  assert.match(dmcaSrc, /Notice to Rights Holders & Anti-Piracy Agencies/);
+  assert.match(dmcaSrc, /DigiGuardians/);
+  assert.match(dmcaSrc, /17 U\.S\.C\. § 512\(c\)\(3\)/);
+  assert.match(dmcaSrc, /17 U\.S\.C\. § 512\(g\)/);
+
+  const proxySrc = readFileSync(path.resolve('src/proxy.ts'), 'utf8');
+  assert.match(proxySrc, /pathname\.startsWith\('\/embed\/watch\/'\)/);
+  assert.match(proxySrc, /pathname\.startsWith\('\/watch\/'\)/);
+  assert.match(proxySrc, /pathname\.startsWith\('\/movie\/'\)/);
+
+  const aeo = buildMovieQuickFactsAndFaq({
+    title: 'Do You Love Me',
+    year: 2026,
+    releaseDate: new Date('2026-06-01T00:00:00.000Z'),
+    runtimeMinutes: 80,
+    ageRating: null,
+    mpaaRating: null,
+    voteAverage: 7.5,
+    voteCount: 50,
+    genres: ['Documentary'],
+    directors: ['Lana Daher'],
+    cast: [],
+    countries: ['Lebanon'],
+    languages: ['Arabic'],
+    hasActiveTrailer: true,
+    providerNames: ['MUBI'],
+  });
+  for (const faq of aeo.faqs) {
+    assert.doesNotMatch(faq.question, /watch .* online/i, 'FAQ must not emit "watch <title> online" piracy trigger');
+  }
+  assert.ok(
+    aeo.faqs.some((f) => /does not host or stream full-length movies/i.test(f.answer)),
+    'Streaming FAQ must state non-hosting disclaimer',
+  );
+
+  const tonightSrc = readFileSync(path.resolve('src/app/(public)/tonight/page.tsx'), 'utf8');
+  assert.doesNotMatch(tonightSrc, /Free Movie/i, '/tonight must not use "Free Movie" piracy trigger');
+
+  assert.equal(SITEMAP_SNAPSHOT_VERSION, 'v6');
+});
+
+test('OG Image Hardening: sanitizeOgText eliminates opentype.js lookupType 5 substFormat 3 scripts and all 7 OG routes use renderSafeOgImage', () => {
+  assert.equal(sanitizeOgText('Timothée Chalamet — Bāhubali: Amélie’s Journey · HD'), "Timothee Chalamet - Bahubali: Amelie's Journey / HD");
+  assert.equal(sanitizeOgText('هل تحبني', 'Do You Love Me'), 'Do You Love Me');
+  assert.equal(sanitizeOgText('बाहुबली 🎬', 'Bahubali'), 'Bahubali');
+  assert.equal(sanitizeOgText('องค์บาก · தமிழ்', 'Fallback Title'), 'Fallback Title');
+  assert.equal(sanitizeOgText('Mix العربي Title — 2026', 'Fallback'), 'Mix Title - 2026');
+  assert.match(sanitizeOgText('Dune: Part Two (2024) ★ ▶ 🎬', 'Dune'), /^[\x20-\x7E]+$/);
+  assert.equal(sanitizeOgText('A very long movie title that must be cleanly truncated', 'Fallback', 20), 'A very long movie...');
+
+  assert.equal(humanizeSlugFallback('arjun-reddy-470044', 'Discover Movies'), 'Arjun Reddy');
+  assert.equal(humanizeSlugFallback('-1599383', 'Discover Movies'), 'Discover Movies');
+
+  const allOgRoutes = [
+    'src/app/opengraph-image.tsx',
+    'src/app/(public)/movie/[slug]/opengraph-image.tsx',
+    'src/app/(public)/movies-like/[slug]/opengraph-image.tsx',
+    'src/app/(public)/collection/[slug]/opengraph-image.tsx',
+    'src/app/(public)/person/[slug]/opengraph-image.tsx',
+    'src/app/(public)/upcoming/opengraph-image.tsx',
+    'src/app/(public)/tonight/opengraph-image.tsx',
+  ];
+  for (const relPath of allOgRoutes) {
+    const src = readFileSync(path.resolve(relPath), 'utf8');
+    assert.match(src, /renderSafeOgImage/, `${relPath} must render via buffered renderSafeOgImage`);
+    assert.match(src, /sanitizeOgText/, `${relPath} must sanitize dynamic text via sanitizeOgText`);
+    assert.doesNotMatch(src, /new ImageResponse\(/, `${relPath} must not stream unbuffered ImageResponse directly`);
+  }
+
+  const serverSrc = readFileSync(path.resolve('server.js'), 'utf8');
+  assert.match(serverSrc, /bootRetryScheduled/);
+});
+
+test('DB Pool, SWR Facet Snapshot & CPU/OG Concurrency Hardening: preserveOnGlobalClear, OG semaphore, bounded findBySlug & thread caps', async () => {
+  // 1. Slow site-wide aggregate caches survive routine clearAllPublicMemoryCaches()
+  const slowCache = createMemoryCache<string>({
+    maxEntries: 2,
+    ttlMs: 60_000,
+    preserveOnGlobalClear: true,
+  });
+  const normalCache = createMemoryCache<string>({
+    maxEntries: 2,
+    ttlMs: 60_000,
+  });
+  slowCache.set('facet', 'warm-value');
+  normalCache.set('movie', 'evicted-value');
+  clearAllPublicMemoryCaches();
+  assert.equal(slowCache.get('facet'), 'warm-value');
+  assert.equal(normalCache.get('movie'), undefined);
+
+  // 2. Global OG render semaphore caps simultaneous CPU-heavy renders at MAX_CONCURRENT_OG_RENDERS
+  let active = 0;
+  let peak = 0;
+  await Promise.all(
+    Array.from({ length: 8 }, () =>
+      runWithOgRenderConcurrencyLimit(async () => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((r) => setTimeout(r, 15));
+        active -= 1;
+      }),
+    ),
+  );
+  assert.ok(peak <= MAX_CONCURRENT_OG_RENDERS, `Expected OG concurrency peak <= ${MAX_CONCURRENT_OG_RENDERS}, got ${peak}`);
+  assert.equal(peak, MAX_CONCURRENT_OG_RENDERS);
+
+  // 3. Footer and all public HTML pages use non-blocking getCachedIndexableFacetGuides()
+  const nonBlockingFacetCallers = [
+    'src/components/public/Footer.tsx',
+    'src/app/(public)/movie/[slug]/page.tsx',
+    'src/app/(public)/genre/[slug]/page.tsx',
+    'src/app/(public)/genre/[slug]/[year]/page.tsx',
+    'src/app/(public)/origin/[slug]/page.tsx',
+    'src/app/(public)/origin/[slug]/[genre]/page.tsx',
+    'src/app/(public)/streaming/[slug]/page.tsx',
+    'src/app/(public)/streaming/[slug]/[genre]/page.tsx',
+    'src/app/(public)/year/[year]/page.tsx',
+    'src/app/llms.txt/route.ts',
+  ];
+  for (const relPath of nonBlockingFacetCallers) {
+    const src = readFileSync(path.resolve(relPath), 'utf8');
+    assert.match(src, /getCachedIndexableFacetGuides\(/, `${relPath} must use non-blocking getCachedIndexableFacetGuides()`);
+    assert.doesNotMatch(src, /MovieService\.getIndexableFacetGuides\(/, `${relPath} must not block HTTP response on getIndexableFacetGuides()`);
+  }
+
+  // 4. pg.Pool configures statement_timeout & keepAlive
+  const prismaSrc = readFileSync(path.resolve('src/lib/prisma.ts'), 'utf8');
+  assert.match(prismaSrc, /statement_timeout/);
+  assert.match(prismaSrc, /keepAlive:\s*true/);
+  assert.match(prismaSrc, /keepAliveInitialDelayMillis/);
+
+  // 5. MovieRepository.findBySlug loads core row first & streaming/facet aggregates run per-platform sequentially
+  const movieRepoSrc = readFileSync(path.resolve('src/lib/repositories/MovieRepository.ts'), 'utf8');
+  assert.match(movieRepoSrc, /db\.movieGenre\.findMany/);
+  assert.match(movieRepoSrc, /db\.movieWatchProviderLink\.findMany/);
+  assert.match(movieRepoSrc, /set_config\('jit',\s*'off',\s*true\)/);
+  assert.match(movieRepoSrc, /set_config\('work_mem',\s*\$\{`\$\{workMemMb\}MB`\},\s*true\)/);
+  assert.match(movieRepoSrc, /WITH provider_movies AS \(/);
+  assert.doesNotMatch(movieRepoSrc, /distinct_provider_movies AS MATERIALIZED/);
+
+  // 5b. MovieService backs both facet guides & streaming group counts with SWR disk snapshots
+  const movieServiceSrc = readFileSync(path.resolve('src/lib/services/MovieService.ts'), 'utf8');
+  assert.match(movieServiceSrc, /FACET_GUIDES_SNAPSHOT_KEY = 'indexable-facet-guides'/);
+  assert.match(movieServiceSrc, /STREAMING_COUNTS_SNAPSHOT_KEY = 'streaming-group-counts'/);
+
+  // 5c. searchPublicCards & catalogStatsQuery avoid correlated OR EXISTS SubPlans (57014 timeouts)
+  // and bound concurrent heavy catalog scans so 128 MB shared_buffers never thrashes disk I/O
+  assert.match(movieRepoSrc, /origin_ids AS MATERIALIZED/);
+  assert.match(movieRepoSrc, /buildFastPublicCardOrderBy/);
+  const statsQuerySrc = readFileSync(path.resolve('src/lib/catalog-stats-query.ts'), 'utf8');
+  assert.match(statsQuerySrc, /eligible AS MATERIALIZED/);
+  assert.doesNotMatch(statsQuerySrc, /NOT MATERIALIZED/);
+
+  let activeCatalog = 0;
+  let peakCatalog = 0;
+  await Promise.all(
+    Array.from({ length: 10 }, () =>
+      runBoundedCatalogQuery(async () => {
+        activeCatalog += 1;
+        peakCatalog = Math.max(peakCatalog, activeCatalog);
+        await new Promise((r) => setTimeout(r, 15));
+        activeCatalog -= 1;
+      }),
+    ),
+  );
+  assert.ok(
+    peakCatalog <= MAX_CONCURRENT_CATALOG_QUERIES,
+    `Expected catalog query peak <= ${MAX_CONCURRENT_CATALOG_QUERIES}, got ${peakCatalog}`,
+  );
+  assert.equal(peakCatalog, MAX_CONCURRENT_CATALOG_QUERIES);
+
+  // 5d. PersonRepository & sitemap-data optimize 2.95M movie_people scans and back counts with SWR disk snapshots
+  const personRepoSrc = readFileSync(path.resolve('src/lib/repositories/PersonRepository.ts'), 'utf8');
+  assert.match(personRepoSrc, /headshot_people AS MATERIALIZED/);
+  assert.match(personRepoSrc, /runReadOnlyCatalogTransaction/);
+  assert.match(personRepoSrc, /timeoutSec:\s*90/);
+  assert.match(personRepoSrc, /workMemMb:\s*32/);
+
+  const sitemapDataSrc = readFileSync(path.resolve('src/lib/sitemap-data.ts'), 'utf8');
+  assert.match(sitemapDataSrc, /sitemap-person-count/);
+  assert.match(sitemapDataSrc, /sitemap-movies-like-count/);
+
+  // 6. start.sh & package-standalone.ts cap native threads and heap memory for 150% CPU container
+  for (const relPath of ['start.sh', 'scripts/package-standalone.ts']) {
+    const src = readFileSync(path.resolve(relPath), 'utf8');
+    assert.match(src, /RAYON_NUM_THREADS/);
+    assert.match(src, /UV_THREADPOOL_SIZE/);
+    assert.match(src, /VIPS_CONCURRENCY/);
+    assert.match(src, /max-old-space-size=1536/);
+  }
+});
+
+test('Daily Auto-Import & SEO Sync Wiring: server scheduler, locked internal/admin endpoints, packaging flags & Admin UI', () => {
+  const serverSrc = readFileSync(path.resolve('server.js'), 'utf8');
+  assert.match(serverSrc, /runAutoImportSchedulerTick/);
+  assert.match(serverSrc, /\/api\/internal\/auto-import/);
+  assert.match(serverSrc, /ENABLE_AUTO_DAILY_IMPORT/);
+
+  const internalRouteSrc = readFileSync(path.resolve('src/app/api/internal/auto-import/route.ts'), 'utf8');
+  assert.match(internalRouteSrc, /hasValidRevalidationSecret\(request\)/);
+  assert.match(internalRouteSrc, /DailyAutoImportService\.runCycle/);
+
+  const adminRouteSrc = readFileSync(path.resolve('src/app/api/admin/imports/auto-sync/route.ts'), 'utf8');
+  assert.match(adminRouteSrc, /requireAdmin\('read:imports'\)/);
+  assert.match(adminRouteSrc, /requireAdmin\('write:imports'\)/);
+
+  const packSrc = readFileSync(path.resolve('scripts/package-standalone.ts'), 'utf8');
+  assert.match(packSrc, /upsertEnvVar\(rawEnv,\s*'ENABLE_AUTO_DAILY_IMPORT',\s*'true'/);
+  assert.match(packSrc, /upsertEnvVar\(rawEnv,\s*'AUTO_IMPORT_HOUR_UTC',\s*'20'/);
+  assert.match(packSrc, /upsertEnvVar\(rawEnv,\s*'DB_STATEMENT_TIMEOUT_MS',\s*'20000'/);
+  assert.match(packSrc, /'DIRECT_DATABASE_URL'/);
+
+  const bulkPanelSrc = readFileSync(path.resolve('src/components/admin/imports/BulkImportPanel.tsx'), 'utf8');
+  assert.match(bulkPanelSrc, /Automatic Daily Import/);
+  assert.match(bulkPanelSrc, /Run Daily Sync Now/);
+  assert.match(bulkPanelSrc, /QUEUED FOR AUTO-WORKER/);
+  assert.match(bulkPanelSrc, /timeZone:\s*'Asia\/Jakarta'/);
+});
+
+test('Deep Forensic Audit Regressions: P0 state round-trip, security auth/redirect, XML feed, SQL dedup & UTC, OG SSRF, shard regex, anti-DMCA', async () => {
+  // 1. P0-1: Disk snapshot round-trip for DailyAutoImportService survives reviveDates without resetting state
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const os = await import('node:os');
+  const tmpCacheDir = mkdtempSync(path.join(os.tmpdir(), 'mf-auto-import-state-'));
+  const prevCacheDir = process.env.SITEMAP_CACHE_DIR;
+  process.env.SITEMAP_CACHE_DIR = tmpCacheDir;
+  try {
+    const { writePublicSnapshot } = await import('../src/lib/public-catalog-snapshot');
+    const {
+      AUTO_IMPORT_STATE_SNAPSHOT_KEY,
+      DailyAutoImportService,
+      isDailyAutoImportDue,
+    } = await import('../src/lib/services/DailyAutoImportService');
+
+    const now = new Date('2026-12-06T20:30:00.000Z');
+    await writePublicSnapshot(AUTO_IMPORT_STATE_SNAPSHOT_KEY, {
+      lastDailyDate: '2026-12-06',
+      lastRunAt: '2026-12-06T20:05:00.000Z',
+      lastCompletedAt: '2026-12-06T20:10:00.000Z',
+      lastMode: 'daily',
+      lastError: null,
+      nextRetryAfterAt: null,
+      lastSummary: null,
+    });
+    const loaded = await DailyAutoImportService.readState();
+    assert.equal(loaded.lastDailyDate, '2026-12-06');
+    assert.equal(typeof loaded.lastRunAt, 'string');
+    assert.equal(loaded.lastRunAt, '2026-12-06T20:05:00.000Z');
+    assert.equal(isDailyAutoImportDue(loaded, 20, now), false);
+
+    // First-boot daytime wait (not inside 03:00-05:00 WIB window -> waits for schedule)
+    const daytimeUtc = new Date('2026-12-06T10:00:00.000Z'); // 17:00 WIB
+    assert.equal(isDailyAutoImportDue(null, 20, daytimeUtc), false);
+    const insideWindowUtc = new Date('2026-12-06T20:30:00.000Z'); // 03:30 WIB
+    assert.equal(isDailyAutoImportDue(null, 20, insideWindowUtc), true);
+
+    // Pre-flight TMDB token guard aborts cleanly without mutating queues
+    const missingTokenRes = await DailyAutoImportService.runCycle({
+      mode: 'daily',
+      deps: {
+        hasTmdbToken: () => false,
+        readState: async () => null,
+        writeState: async () => {},
+      },
+    });
+    assert.equal(missingTokenRes.skipped, true);
+    assert.equal(missingTokenRes.reason, 'missing_tmdb_token');
+  } finally {
+    if (prevCacheDir === undefined) delete process.env.SITEMAP_CACHE_DIR;
+    else process.env.SITEMAP_CACHE_DIR = prevCacheDir;
+    rmSync(tmpCacheDir, { recursive: true, force: true });
+  }
+
+  // 2. P0-2 & P0-3: Admin imports GET routes enforce requireAdmin & proxy.ts prevents apex //evil.com Open Redirect
+  const importsListRoute = readFileSync(path.resolve('src/app/api/admin/imports/route.ts'), 'utf8');
+  assert.match(importsListRoute, /export const GET[\s\S]*?await requireAdmin\('read:imports'\)/);
+  const importsItemRoute = readFileSync(path.resolve('src/app/api/admin/imports/[id]/route.ts'), 'utf8');
+  assert.match(importsItemRoute, /export const GET[\s\S]*?await requireAdmin\('read:imports'\)/);
+
+  const proxySrc = readFileSync(path.resolve('src/proxy.ts'), 'utf8');
+  assert.match(proxySrc, /canonical\.pathname = `\/\$\{pathname\.replace\(\/\^\\\/\+\/, ''\)\}`/);
+  assert.match(proxySrc, /decodedWatchParam !== '\.\.'/);
+
+  // 3. P0-4: RSS /feed.xml escapes siteConfig.description (& -> &amp;) and all URLs
+  const seoServiceSrc = readFileSync(path.resolve('src/lib/services/SeoService.ts'), 'utf8');
+  assert.match(seoServiceSrc, /<description>\$\{escapeXml\(siteConfig\.description\)\}<\/description>/);
+
+  // 4. P0-5 & P0-6: Multi-country single-branch SQL uses SELECT DISTINCT, and fast CTE emits explicit UTC Z timestamps
+  const { catalogStatsQuery } = await import('../src/lib/catalog-stats-query');
+  const usSql = catalogStatsQuery({ countryCodes: ['US', 'CA'] });
+  assert.match(usSql.strings.join(' '), /SELECT DISTINCT sub\."movieId"/);
+  const movieRepoSrc = readFileSync(path.resolve('src/lib/repositories/MovieRepository.ts'), 'utf8');
+  assert.match(movieRepoSrc, /to_char\(m\."releaseDate", 'YYYY-MM-DD"T"HH24:MI:SS\.MS"Z"'\)/);
+  assert.match(movieRepoSrc, /ORDER BY \$\{fastOrderClauses\.outer\}/);
+
+  // 5. H3: isTransientDatabaseError recognizes PostgreSQL 57014 & Prisma meta errors
+  const { isTransientDatabaseError } = await import('../src/lib/database-errors');
+  assert.equal(
+    isTransientDatabaseError({
+      code: 'P2039',
+      meta: { driverAdapterError: { message: 'canceling statement due to statement timeout', code: '57014' } },
+    }),
+    true,
+  );
+
+  // 6. OG hardening: concurrency=1 & strict HTTPS CDN allowlist rejects SSRF/CSS injection
+  const { resolveOgImageUrl } = await import('../src/lib/og-image');
+  assert.equal(MAX_CONCURRENT_OG_RENDERS, 1);
+  assert.equal(resolveOgImageUrl('https://image.tmdb.org/t/p/w780/abc.jpg'), 'https://image.tmdb.org/t/p/w780/abc.jpg');
+  assert.equal(resolveOgImageUrl('http://169.254.169.254/latest/meta-data/'), '');
+  assert.equal(resolveOgImageUrl('https://evil.example/img.jpg'), '');
+  assert.equal(resolveOgImageUrl('/relative/path.png'), '');
+  assert.equal(resolveOgImageUrl('https://image.tmdb.org/t/p/w780/a)b.jpg'), '');
+
+  // 7. Sitemap shard regex never misclassifies /sitemaps/movies-like-1 as a movie shard
+  const serverSrc = readFileSync(path.resolve('server.js'), 'utf8');
+  assert.match(serverSrc, /MOVIE_SHARD_PATH_RE = \/\^\\\/sitemaps\\\/movies-\\d\+\$\//);
+  assert.doesNotMatch(serverSrc, /entry\.loc\.includes\('\/sitemaps\/movies-'\)/);
+
+  // 8. Residual Anti-DMCA copy removed from BrowseNav, streaming-catalog & franchise-guides
+  const browseNavSrc = readFileSync(path.resolve('src/components/public/BrowseNav.tsx'), 'utf8');
+  assert.doesNotMatch(browseNavSrc, /Where to watch/i);
+  const streamingCatalogSrc = readFileSync(path.resolve('src/lib/streaming-catalog.ts'), 'utf8');
+  assert.doesNotMatch(streamingCatalogSrc, /free streaming/i);
+  const franchiseGuidesSrc = readFileSync(path.resolve('src/lib/franchise-guides.ts'), 'utf8');
+  assert.doesNotMatch(franchiseGuidesSrc, /Watch all \$\{count\}/i);
 });

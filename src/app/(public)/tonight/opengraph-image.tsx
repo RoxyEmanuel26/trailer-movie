@@ -1,12 +1,14 @@
-import { ImageResponse } from 'next/og';
 import { siteConfig } from '@/lib/site-config';
+import { renderSafeOgImage, sanitizeOgText } from '@/lib/og-image';
 
-export const alt = 'MovieFlix Tonight — What to Watch Tonight Movie Picker & Couple Matcher';
+export const alt = 'MovieFlix Tonight - Movie Night Picker & Couple Trailer Matcher';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
-export default function TonightOpenGraphImage() {
-  return new ImageResponse(
+export default async function TonightOpenGraphImage() {
+  const brandName = sanitizeOgText(siteConfig.name, 'MovieFlix');
+
+  const buildCard = () => (
     <div
       style={{
         width: '100%',
@@ -37,7 +39,7 @@ export default function TonightOpenGraphImage() {
             <rect x="7" y="17.5" width="4" height="5" rx="1.25" fill="#fffaf5" />
             <rect x="7" y="27" width="4" height="5" rx="1.25" fill="#fffaf5" />
           </svg>
-          {siteConfig.name}
+          {brandName}
         </div>
         <div
           style={{
@@ -51,13 +53,13 @@ export default function TonightOpenGraphImage() {
             fontWeight: 700,
           }}
         >
-          FREE · ZERO SIGNUP
+          ZERO SIGNUP / INSTANT MATCH
         </div>
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '22px', maxWidth: 1000 }}>
         <div style={{ fontSize: 74, lineHeight: 1.02, letterSpacing: '-3px', fontWeight: 700 }}>
-          Can&apos;t decide what to watch tonight?
+          Pick your next movie night in 30 seconds
         </div>
         <div style={{ fontSize: 30, lineHeight: 1.4, color: '#c4c0b6' }}>
           Swipe official trailers solo or match live with your partner &amp; friends across Netflix, Prime Video, Disney+, Sky, US, European &amp; Asian cinema.
@@ -72,10 +74,11 @@ export default function TonightOpenGraphImage() {
           Couple &amp; Friend Room Match
         </span>
         <span style={{ padding: '10px 20px', borderRadius: '12px', backgroundColor: 'rgba(255,255,255,0.08)' }}>
-          Instant Trailer Previews
+          Official YouTube Previews
         </span>
       </div>
-    </div>,
-    size,
+    </div>
   );
+
+  return renderSafeOgImage(buildCard, buildCard, size, 'og:tonight');
 }

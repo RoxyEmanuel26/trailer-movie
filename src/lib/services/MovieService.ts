@@ -12,7 +12,8 @@ import { moviePath, moviesLikePath, publicMovieSlug } from '../public-routes';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { HOMEPAGE_CATALOG_TAG } from '../homepage-cache';
 import { coreIndexNowPaths, submitIndexNowUrls } from '../indexnow';
-import { clearAllPublicMemoryCaches, createMemoryCache } from '../memory-cache';
+import { clearAllPublicMemoryCaches, createMemoryCache, stableCacheKey } from '../memory-cache';
+import { readPublicSnapshotWithAge, writePublicSnapshot } from '../public-catalog-snapshot';
 import { ImportQualityService } from './ImportQualityService';
 import { extractYouTubeId } from '../utils/youtube';
 import { ORIGIN_CATALOG } from '../public-catalog';
@@ -132,7 +133,7 @@ async function loadPublicCatalogPage(
     upcomingOnly: query.upcomingOnly,
     minRuntimeMinutes: query.minRuntimeMinutes,
     maxRuntimeMinutes: query.maxRuntimeMinutes,
-    ...(!query.upcomingOnly && query.latestReleasesOnly ? { releaseDateLte: new Date() } : {}),
+    latestReleasesOnly: !query.upcomingOnly && Boolean(query.latestReleasesOnly),
   });
 }
 
@@ -151,12 +152,12 @@ async function loadPublicTopRatedPage(
 
 const publicCatalogPageCache = createMemoryCache<{ total: number; data: PublicMovieCardRecord[] }>({
   maxEntries: 500,
-  ttlMs: 5 * 60_000,
+  ttlMs: 15 * 60_000,
 });
 
 const publicTopRatedPageCache = createMemoryCache<{ total: number; data: PublicMovieCardRecord[] }>({
   maxEntries: 100,
-  ttlMs: 5 * 60_000,
+  ttlMs: 15 * 60_000,
 });
 
 const publicRelatedMoviesCache = createMemoryCache<PublicMovieCardRecord[]>({
@@ -166,22 +167,26 @@ const publicRelatedMoviesCache = createMemoryCache<PublicMovieCardRecord[]>({
 
 const publicCatalogStatsCache = createMemoryCache<Awaited<ReturnType<typeof MovieRepository.getCatalogStats>>>({
   maxEntries: 300,
-  ttlMs: 10 * 60_000,
+  ttlMs: 60 * 60_000,
+  preserveOnGlobalClear: true,
 });
 
 const streamingGroupCountsCache = createMemoryCache<Map<string, number>>({
   maxEntries: 10,
-  ttlMs: 10 * 60_000,
+  ttlMs: 60 * 60_000,
+  preserveOnGlobalClear: true,
 });
 
 const studioGroupCountsCache = createMemoryCache<Map<string, number>>({
   maxEntries: 5,
   ttlMs: 60 * 60_000,
+  preserveOnGlobalClear: true,
 });
 
 const themeGroupCountsCache = createMemoryCache<Map<string, number>>({
   maxEntries: 5,
   ttlMs: 60 * 60_000,
+  preserveOnGlobalClear: true,
 });
 
 const publicSearchCache = createMemoryCache<{ data: PublicMovieCardRecord[]; total: number }>({
@@ -220,15 +225,27 @@ const dedupeSearchInRequest = cache(async (serializedParams: string) =>
   })
 );
 
-type PublicMovieLookupResult = {
-  movie: NonNullable<Awaited<ReturnType<typeof MovieRepository.findBySlug>>>;
-  canonicalPath: string;
-  shouldRedirect: boolean;
-} | null;
+type PublicMovieLookupResult =
+  | {
+      movie: NonNullable<Awaited<ReturnType<typeof MovieRepository.findBySlug>>>;
+      canonicalPath: string;
+      shouldRedirect: false;
+    }
+  | {
+      movie: null;
+      canonicalPath: string;
+      shouldRedirect: true;
+    }
+  | null;
 
 const publicMovieCache = createMemoryCache<PublicMovieLookupResult>({
   maxEntries: 1500,
   ttlMs: 30 * 60_000,
+});
+
+const tonightDeckPoolCache = createMemoryCache<TonightMovieCard[]>({
+  maxEntries: 120,
+  ttlMs: 3 * 60_000,
 });
 
 type SimilarMoviesGuideLookupResult = {
@@ -255,6 +272,7 @@ const popularHubCountsCache = createMemoryCache<Awaited<ReturnType<typeof MovieR
 const originGroupsCache = createMemoryCache<Map<string, number>>({
   maxEntries: 5,
   ttlMs: 60 * 60_000,
+  preserveOnGlobalClear: true,
 });
 
 const releaseYearsCache = createMemoryCache<number[]>({
@@ -272,10 +290,181 @@ const upcomingReleaseYearsCache = createMemoryCache<Awaited<ReturnType<typeof Mo
   ttlMs: 30 * 60_000,
 });
 
+const FACET_GUIDES_SNAPSHOT_KEY = 'indexable-facet-guides';
+const FACET_GUIDES_FRESH_TTL_MS = 6 * 60 * 60_000;
+const FACET_GUIDES_DISK_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+const FACET_GUIDES_FAILURE_BACKOFF_MS = 15 * 60_000;
+
+const STREAMING_COUNTS_SNAPSHOT_KEY = 'streaming-group-counts';
+const STREAMING_COUNTS_FRESH_TTL_MS = 6 * 60 * 60_000;
+const STREAMING_COUNTS_DISK_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+const STREAMING_COUNTS_FAILURE_BACKOFF_MS = 15 * 60_000;
+
 const indexableFacetGuidesCache = createMemoryCache<IndexableFacetGuides>({
   maxEntries: 2,
-  ttlMs: 60 * 60_000,
+  ttlMs: FACET_GUIDES_FRESH_TTL_MS,
+  preserveOnGlobalClear: true,
 });
+
+const MOVIE_SWR_STATE_KEY = '__movieflixMovieServiceSwrState';
+interface MovieServiceSwrState {
+  inFlightFacetGuidesRefresh: Promise<IndexableFacetGuides | null> | null;
+  lastFacetGuidesFailureAt: number;
+  inFlightStreamingCountsRefresh: Promise<Map<string, number> | null> | null;
+  lastStreamingCountsFailureAt: number;
+}
+
+function getMovieSwrState(): MovieServiceSwrState {
+  const g = globalThis as typeof globalThis & { [MOVIE_SWR_STATE_KEY]?: MovieServiceSwrState };
+  if (!g[MOVIE_SWR_STATE_KEY]) {
+    g[MOVIE_SWR_STATE_KEY] = {
+      inFlightFacetGuidesRefresh: null,
+      lastFacetGuidesFailureAt: 0,
+      inFlightStreamingCountsRefresh: null,
+      lastStreamingCountsFailureAt: 0,
+    };
+  }
+  return g[MOVIE_SWR_STATE_KEY]!;
+}
+
+function isValidCountRecord(value: unknown): value is Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  const entries = Object.entries(candidate);
+  if (entries.length === 0 || !entries.every(([, v]) => typeof v === 'number' && Number.isFinite(v))) {
+    return false;
+  }
+  // Ensure newly added streaming platforms trigger a fresh snapshot rebuild instead of
+  // silently reading 0 movies from an older pre-deploy disk snapshot.
+  return STREAMING_CATALOG.every((platform) => Object.prototype.hasOwnProperty.call(candidate, platform.slug));
+}
+
+function triggerStreamingCountsRefresh(
+  platforms: Array<{ slug: string; tmdbIds: number[] }>,
+  cacheKey: string,
+  persistCanonicalSnapshot: boolean,
+  throwOnFailure = false,
+): Promise<Map<string, number> | null> {
+  const swr = getMovieSwrState();
+  if (persistCanonicalSnapshot && swr.inFlightStreamingCountsRefresh && !throwOnFailure) {
+    return swr.inFlightStreamingCountsRefresh;
+  }
+  if (
+    persistCanonicalSnapshot &&
+    !throwOnFailure &&
+    swr.lastStreamingCountsFailureAt > 0 &&
+    Date.now() - swr.lastStreamingCountsFailureAt < STREAMING_COUNTS_FAILURE_BACKOFF_MS
+  ) {
+    return Promise.resolve(null);
+  }
+
+  const task = MovieRepository.countStreamingGroups(platforms)
+    .then(async (fresh) => {
+      if (persistCanonicalSnapshot) {
+        swr.lastStreamingCountsFailureAt = 0;
+        streamingGroupCountsCache.set(cacheKey, fresh, STREAMING_COUNTS_FRESH_TTL_MS);
+        const record = Object.fromEntries(fresh.entries());
+        await writePublicSnapshot(STREAMING_COUNTS_SNAPSHOT_KEY, record).catch(() => undefined);
+      }
+      return fresh;
+    })
+    .catch((err) => {
+      if (persistCanonicalSnapshot) {
+        swr.lastStreamingCountsFailureAt = Date.now();
+      }
+      if (throwOnFailure) throw err;
+      return null;
+    })
+    .finally(() => {
+      if (persistCanonicalSnapshot && swr.inFlightStreamingCountsRefresh === task) {
+        swr.inFlightStreamingCountsRefresh = null;
+      }
+    });
+
+  if (persistCanonicalSnapshot && !throwOnFailure) {
+    swr.inFlightStreamingCountsRefresh = task;
+  }
+  return task;
+}
+
+function isValidIndexableFacetGuides(value: unknown): value is IndexableFacetGuides {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  const validStreaming =
+    Array.isArray(candidate.streamingGenre) &&
+    candidate.streamingGenre.every(
+      (e) =>
+        Boolean(e) &&
+        typeof e === 'object' &&
+        typeof (e as Record<string, unknown>).streamingSlug === 'string' &&
+        typeof (e as Record<string, unknown>).genreSlug === 'string' &&
+        typeof (e as Record<string, unknown>).count === 'number',
+    );
+  const validGenreYear =
+    Array.isArray(candidate.genreYear) &&
+    candidate.genreYear.every(
+      (e) =>
+        Boolean(e) &&
+        typeof e === 'object' &&
+        typeof (e as Record<string, unknown>).genreSlug === 'string' &&
+        typeof (e as Record<string, unknown>).year === 'number' &&
+        typeof (e as Record<string, unknown>).count === 'number',
+    );
+  const validOriginGenre =
+    Array.isArray(candidate.originGenre) &&
+    candidate.originGenre.every(
+      (e) =>
+        Boolean(e) &&
+        typeof e === 'object' &&
+        typeof (e as Record<string, unknown>).originSlug === 'string' &&
+        typeof (e as Record<string, unknown>).genreSlug === 'string' &&
+        typeof (e as Record<string, unknown>).count === 'number',
+    );
+  return validStreaming && validGenreYear && validOriginGenre;
+}
+
+function triggerFacetGuidesRefresh(throwOnFailure = false): Promise<IndexableFacetGuides | null> {
+  const swr = getMovieSwrState();
+  if (swr.inFlightFacetGuidesRefresh && !throwOnFailure) return swr.inFlightFacetGuidesRefresh;
+  if (
+    !throwOnFailure &&
+    swr.lastFacetGuidesFailureAt > 0 &&
+    Date.now() - swr.lastFacetGuidesFailureAt < FACET_GUIDES_FAILURE_BACKOFF_MS
+  ) {
+    return Promise.resolve(null);
+  }
+
+  const task = MovieRepository.listIndexableFacetGuides({
+    platforms: STREAMING_CATALOG.map(({ slug, tmdbIds }) => ({ slug, tmdbIds })),
+    origins: ORIGIN_CATALOG.map(({ slug, countryCodes, languageCodes }) => ({
+      slug,
+      countryCodes,
+      languageCodes,
+    })),
+    minCount: MIN_INDEXABLE_GUIDE_MOVIES,
+  })
+    .then(async (fresh) => {
+      swr.lastFacetGuidesFailureAt = 0;
+      indexableFacetGuidesCache.set(FACET_GUIDES_SNAPSHOT_KEY, fresh, FACET_GUIDES_FRESH_TTL_MS);
+      await writePublicSnapshot(FACET_GUIDES_SNAPSHOT_KEY, fresh).catch(() => undefined);
+      return fresh;
+    })
+    .catch((err) => {
+      swr.lastFacetGuidesFailureAt = Date.now();
+      if (throwOnFailure) throw err;
+      return null;
+    })
+    .finally(() => {
+      if (swr.inFlightFacetGuidesRefresh === task) {
+        swr.inFlightFacetGuidesRefresh = null;
+      }
+    });
+
+  if (!throwOnFailure) {
+    swr.inFlightFacetGuidesRefresh = task;
+  }
+  return task;
+}
 
 function notifyPublicCatalogMutation(slug?: string, submitToIndexNow = false) {
   clearAllPublicMemoryCaches();
@@ -309,25 +498,59 @@ export class MovieService {
     origins: Array<{ slug: string; countryCodes: string[]; languageCodes: string[] }>,
   ) =>
     originGroupsCache.getOrLoad(
-      JSON.stringify(origins.map((o) => o.slug)),
+      stableCacheKey(origins),
       () => MovieRepository.countOriginGroups(origins),
     )
   );
 
   static countStreamingGroups = cache(async (
     platforms: Array<{ slug: string; tmdbIds: number[] }>,
-  ) =>
-    streamingGroupCountsCache.getOrLoad(
-      JSON.stringify(platforms.map((p) => p.slug)),
+    options?: { throwOnFailure?: boolean },
+  ) => {
+    const cacheKey = stableCacheKey(platforms);
+    const cached = streamingGroupCountsCache.get(cacheKey);
+    if (cached) return cached;
+
+    const canonicalKey = stableCacheKey(STREAMING_CATALOG.map(({ slug, tmdbIds }) => ({ slug, tmdbIds })));
+    const isCanonical = cacheKey === canonicalKey || stableCacheKey(platforms.map((p) => p.slug)) === stableCacheKey(STREAMING_CATALOG.map((p) => p.slug));
+    if (isCanonical) {
+      const snapshot = await readPublicSnapshotWithAge(
+        STREAMING_COUNTS_SNAPSHOT_KEY,
+        isValidCountRecord,
+        STREAMING_COUNTS_DISK_MAX_AGE_MS,
+      );
+      if (snapshot) {
+        const mapped = new Map<string, number>(Object.entries(snapshot.data));
+        const remainingMs = Math.max(60_000, STREAMING_COUNTS_FRESH_TTL_MS - snapshot.ageMs);
+        streamingGroupCountsCache.set(cacheKey, mapped, remainingMs);
+        if (snapshot.ageMs > STREAMING_COUNTS_FRESH_TTL_MS) {
+          void triggerStreamingCountsRefresh(platforms, cacheKey, true, false);
+        }
+        return mapped;
+      }
+      const loaded = await triggerStreamingCountsRefresh(
+        platforms,
+        cacheKey,
+        true,
+        Boolean(options?.throwOnFailure),
+      );
+      if (!loaded && options?.throwOnFailure) {
+        throw new Error('Failed to load streaming platform counts');
+      }
+      return loaded ?? new Map<string, number>();
+    }
+
+    return streamingGroupCountsCache.getOrLoad(
+      cacheKey,
       () => MovieRepository.countStreamingGroups(platforms),
-    )
-  );
+    );
+  });
 
   static countStudioGroups = cache(async (
     studios: Array<{ slug: string; tmdbIds: number[] }>,
   ) =>
     studioGroupCountsCache.getOrLoad(
-      JSON.stringify(studios.map((s) => s.slug)),
+      stableCacheKey(studios),
       () => MovieRepository.countStudioGroups(studios),
     )
   );
@@ -336,7 +559,7 @@ export class MovieService {
     themes: Array<{ slug: string; keywordTmdbIds: number[] }>,
   ) =>
     themeGroupCountsCache.getOrLoad(
-      JSON.stringify(themes.map((t) => t.slug)),
+      stableCacheKey(themes),
       () => MovieRepository.countThemeGroups(themes),
     )
   );
@@ -376,50 +599,54 @@ export class MovieService {
       take: 60,
     };
 
-    let rows = await MovieRepository.findTonightDeckCandidates({
-      ...baseParams,
-      minVoteCount: 50,
+    const poolCacheKey = stableCacheKey(baseParams);
+    const pool = await tonightDeckPoolCache.getOrLoad(poolCacheKey, async () => {
+      let rows = await MovieRepository.findTonightDeckCandidates({
+        ...baseParams,
+        minVoteCount: 50,
+      });
+
+      if (rows.length < 8) {
+        rows = await MovieRepository.findTonightDeckCandidates({
+          ...baseParams,
+          minVoteCount: 5,
+        });
+      }
+
+      if (rows.length < 5 && (baseParams.maxRuntimeMinutes || baseParams.minVoteAverage)) {
+        rows = await MovieRepository.findTonightDeckCandidates({
+          ...baseParams,
+          maxRuntimeMinutes: undefined,
+          minVoteAverage: undefined,
+          minVoteCount: 5,
+        });
+      }
+
+      return rows.map((movie) => {
+        const youtubeId =
+          extractYouTubeId(movie.trailers[0]?.sourceId || '') ||
+          extractYouTubeId(movie.youtubeTrailerId || '');
+        const providers = extractUniqueProviders(movie.watchProviderLinks).names.slice(0, 4);
+        return {
+          id: movie.id,
+          tmdbId: movie.tmdbId,
+          title: movie.title,
+          slug: movie.slug,
+          synopsis: movie.synopsis ? movie.synopsis.slice(0, 260) : null,
+          posterUrl: movie.posterUrl,
+          backdropUrl: movie.backdropUrl,
+          releaseYear: movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null,
+          runtimeMinutes: movie.runtimeMinutes,
+          voteAverage: movie.voteAverage,
+          youtubeTrailerId: youtubeId,
+          genres: movie.genres.map((g) => g.genre.name),
+          providers,
+        };
+      });
     });
 
-    if (rows.length < 8) {
-      rows = await MovieRepository.findTonightDeckCandidates({
-        ...baseParams,
-        minVoteCount: 5,
-      });
-    }
-
-    if (rows.length < 5 && (baseParams.maxRuntimeMinutes || baseParams.minVoteAverage)) {
-      rows = await MovieRepository.findTonightDeckCandidates({
-        ...baseParams,
-        maxRuntimeMinutes: undefined,
-        minVoteAverage: undefined,
-        minVoteCount: 5,
-      });
-    }
-
-    const mapped: TonightMovieCard[] = rows.map((movie) => {
-      const youtubeId =
-        extractYouTubeId(movie.trailers[0]?.sourceId || '') ||
-        extractYouTubeId(movie.youtubeTrailerId || '');
-      const providers = extractUniqueProviders(movie.watchProviderLinks).names.slice(0, 4);
-      return {
-        id: movie.id,
-        tmdbId: movie.tmdbId,
-        title: movie.title,
-        slug: movie.slug,
-        synopsis: movie.synopsis ? movie.synopsis.slice(0, 260) : null,
-        posterUrl: movie.posterUrl,
-        backdropUrl: movie.backdropUrl,
-        releaseYear: movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null,
-        runtimeMinutes: movie.runtimeMinutes,
-        voteAverage: movie.voteAverage,
-        youtubeTrailerId: youtubeId,
-        genres: movie.genres.map((g) => g.genre.name),
-        providers,
-      };
-    });
-
-    // Fisher-Yates shuffle the top pool so every movie-night deck feels fresh
+    const mapped = [...pool];
+    // Fisher-Yates shuffle the cached candidate pool so every movie-night deck feels fresh
     for (let i = mapped.length - 1; i > 0; i -= 1) {
       const j = Math.floor(Math.random() * (i + 1));
       [mapped[i], mapped[j]] = [mapped[j], mapped[i]];
@@ -433,19 +660,60 @@ export class MovieService {
     return MovieRepository.findPublicMoviesByTmdbIds(tmdbIds);
   }
 
-  static getIndexableFacetGuides = cache(async () =>
-    indexableFacetGuidesCache.getOrLoad('indexable-facet-guides', () =>
-      MovieRepository.listIndexableFacetGuides({
-        platforms: STREAMING_CATALOG.map(({ slug, tmdbIds }) => ({ slug, tmdbIds })),
-        origins: ORIGIN_CATALOG.map(({ slug, countryCodes, languageCodes }) => ({
-          slug,
-          countryCodes,
-          languageCodes,
-        })),
-        minCount: MIN_INDEXABLE_GUIDE_MOVIES,
-      }),
-    )
-  );
+  /**
+   * Non-blocking read of indexable facet guides from memory or disk snapshot only.
+   * Ideal for site-wide components (like Footer) so no public page load ever blocks
+   * waiting on multi-million-row PostgreSQL facet aggregations.
+   */
+  static getCachedIndexableFacetGuides = cache(async (): Promise<IndexableFacetGuides | null> => {
+    const cached = indexableFacetGuidesCache.get(FACET_GUIDES_SNAPSHOT_KEY);
+    if (cached) return cached;
+
+    const snapshot = await readPublicSnapshotWithAge(
+      FACET_GUIDES_SNAPSHOT_KEY,
+      isValidIndexableFacetGuides,
+      FACET_GUIDES_DISK_MAX_AGE_MS,
+    );
+    if (snapshot) {
+      const remainingMs = Math.max(60_000, FACET_GUIDES_FRESH_TTL_MS - snapshot.ageMs);
+      indexableFacetGuidesCache.set(FACET_GUIDES_SNAPSHOT_KEY, snapshot.data, remainingMs);
+      if (snapshot.ageMs > FACET_GUIDES_FRESH_TTL_MS) {
+        void triggerFacetGuidesRefresh();
+      }
+      return snapshot.data;
+    }
+
+    // Warm snapshot asynchronously in the background without blocking this HTTP request.
+    void triggerFacetGuidesRefresh();
+    return null;
+  });
+
+  static getIndexableFacetGuides = cache(async (
+    options?: { throwOnFailure?: boolean },
+  ): Promise<IndexableFacetGuides | null> => {
+    const cached = indexableFacetGuidesCache.get(FACET_GUIDES_SNAPSHOT_KEY);
+    if (cached) return cached;
+
+    const snapshot = await readPublicSnapshotWithAge(
+      FACET_GUIDES_SNAPSHOT_KEY,
+      isValidIndexableFacetGuides,
+      FACET_GUIDES_DISK_MAX_AGE_MS,
+    );
+    if (snapshot) {
+      const remainingMs = Math.max(60_000, FACET_GUIDES_FRESH_TTL_MS - snapshot.ageMs);
+      indexableFacetGuidesCache.set(FACET_GUIDES_SNAPSHOT_KEY, snapshot.data, remainingMs);
+      if (snapshot.ageMs > FACET_GUIDES_FRESH_TTL_MS) {
+        void triggerFacetGuidesRefresh(false);
+      }
+      return snapshot.data;
+    }
+
+    const fresh = await triggerFacetGuidesRefresh(Boolean(options?.throwOnFailure));
+    if (!fresh && options?.throwOnFailure) {
+      throw new Error('Failed to load indexable facet guides');
+    }
+    return fresh;
+  });
 
   static getMovie = cache(async (id: string) => {
     const movie = await MovieRepository.findById(id);
@@ -456,7 +724,7 @@ export class MovieService {
   });
 
   static getBySlug = cache(async (slug: string) => {
-    const movie = await MovieRepository.findBySlug(slug);
+    const movie = await MovieRepository.findBySlug(slug, prisma, { publicOnly: true });
     if (!movie || movie.status !== 'PUBLISHED') {
       throw new NotFoundError(`Movie with slug ${slug} not found`);
     }
@@ -465,24 +733,40 @@ export class MovieService {
 
   static getPublicMovie = cache(async (routeParam: string) =>
     publicMovieCache.getOrLoad(routeParam, async () => {
-      const directMovie = await MovieRepository.findBySlug(routeParam);
+      const directMovie = await MovieRepository.findBySlug(routeParam, prisma, { publicOnly: true });
       if (directMovie) {
-        if (directMovie.status !== 'PUBLISHED') return null;
+        if (publicMovieSlug(directMovie.slug) !== routeParam) {
+          return {
+            movie: null,
+            canonicalPath: moviePath(directMovie.slug),
+            shouldRedirect: true as const,
+          };
+        }
         return {
           movie: directMovie,
           canonicalPath: moviePath(directMovie.slug),
-          shouldRedirect: publicMovieSlug(directMovie.slug) !== routeParam,
+          shouldRedirect: false as const,
         };
       }
 
-      const canonicalSlug = await MovieRepository.resolveCanonicalSlug(routeParam);
+      const canonicalSlug = await MovieRepository.resolveCanonicalSlug(routeParam, prisma, {
+        skipSlugCheck: true,
+        publicOnly: true,
+      });
       if (!canonicalSlug) return null;
+      if (publicMovieSlug(canonicalSlug) !== routeParam) {
+        return {
+          movie: null,
+          canonicalPath: moviePath(canonicalSlug),
+          shouldRedirect: true as const,
+        };
+      }
       try {
         const movie = await this.getBySlug(canonicalSlug);
         return {
           movie,
           canonicalPath: moviePath(movie.slug),
-          shouldRedirect: publicMovieSlug(movie.slug) !== routeParam,
+          shouldRedirect: false as const,
         };
       } catch (error) {
         if (error instanceof NotFoundError) return null;
@@ -497,7 +781,7 @@ export class MovieService {
   }
 
   static async getPublicCatalogPage(query: PublicCatalogPageQuery) {
-    return dedupeCatalogPageInRequest(JSON.stringify(query));
+    return dedupeCatalogPageInRequest(stableCacheKey(query));
   }
 
   static async getPublicTopRatedPage(page: number, itemsPerPage = 24) {
@@ -698,7 +982,7 @@ export class MovieService {
     const skip = params.skip || 0;
     const take = Math.min(Number(params.take) || 24, 48);
     return dedupeSearchInRequest(
-      JSON.stringify({
+      stableCacheKey({
         ...params,
         skip,
         take,
@@ -713,7 +997,7 @@ export class MovieService {
   }
 
   static async getCatalogStats(filters: Parameters<typeof MovieRepository.getCatalogStats>[0]) {
-    const key = JSON.stringify(filters);
+    const key = stableCacheKey(filters);
     return publicCatalogStatsCache.getOrLoad(key, () => MovieRepository.getCatalogStats(filters));
   }
 

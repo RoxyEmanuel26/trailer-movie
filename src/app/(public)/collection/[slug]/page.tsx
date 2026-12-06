@@ -72,12 +72,13 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
       totalMovies: total,
       page,
     });
+    const sort = parseSortMode(query.sort);
     return SeoService.generateMetadata('Collection', collection.id, {
       title: guide.metaTitle,
       description: guide.metaDescription,
       useRouteOpenGraphImage: true,
       path: pagePath(`/collection/${collection.slug}`, page),
-      indexable: guide.indexable,
+      indexable: guide.indexable && sort === 'order',
     });
   } catch (error) {
     if (error instanceof NotFoundError) notFound();

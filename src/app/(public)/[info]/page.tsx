@@ -99,22 +99,30 @@ const pages = {
     ],
   },
   dmca: {
-    eyebrow: 'Rights & attribution',
-    title: 'DMCA and content notices',
+    eyebrow: 'Rights, Compliance & Anti-Piracy Verification',
+    title: 'DMCA and Copyright Compliance Notice',
     intro:
-      'MovieFlix is a discovery catalog. It does not host feature films and embeds or links to externally hosted trailers and provider pages.',
+      'MovieFlix is a strictly legal, informational movie database and official trailer guide (similar to IMDb, TMDB, and JustWatch). We do NOT host, upload, store, transcode, or link to unauthorized full-length movies or pirated streams.',
     sections: [
       [
-        'Submitting a notice',
-        'A rights holder can send a notice identifying the protected work, the exact MovieFlix URL, contact information, and a good-faith statement that the use is not authorized.',
+        'Notice to Rights Holders & Anti-Piracy Agencies',
+        'If you represent a film studio, distributor, or automated anti-piracy enforcement vendor (such as DigiGuardians, MUSO, Corsearch, MarkMonitor, or Link-Busters), please note that MovieFlix contains ZERO pirated media or unauthorized playback links. Every movie page on www.movieflix.site displays only: (1) factual film metadata and promotional artwork sourced via the official TMDB API, (2) official promotional trailer embeds served directly from YouTube (governed by YouTube Terms of Service and Content ID—disabling embedding or removing a trailer on YouTube removes it from MovieFlix automatically), and (3) outbound links exclusively to licensed subscription, rental, and purchase services powered by JustWatch (Netflix, Apple TV, Prime Video, Disney+, Google Play, etc.). To add www.movieflix.site to your authorized informational/directory whitelist, please contact us directly below.',
       ],
       [
-        'What happens next',
-        'We review complete notices, restrict disputed material when appropriate, and may contact the affected source or account owner for clarification.',
+        'Submitting a DMCA Notice (17 U.S.C. § 512(c)(3))',
+        'If you are a copyright owner or authorized agent and still believe specific metadata, promotional artwork, or an embedded trailer on a particular page should be restricted (for example, an unreleased festival title), please email our designated contact with: (1) identification of the copyrighted work, (2) the exact MovieFlix URL(s) in question, (3) your name, organization, and verifiable contact details, (4) a good-faith statement that the disputed material is not authorized, and (5) a statement under penalty of perjury that your notice is accurate and you are authorized to act on behalf of the rights holder.',
       ],
       [
-        'Metadata attribution',
-        'Catalog data, artwork, trailer playback, and viewing destinations remain subject to the rights and terms of their respective owners. Required source acknowledgements are listed on the About page.',
+        'Expedited Review & Removal SLA',
+        'We review complete rights notices promptly—typically within 24 to 48 business hours—and will restrict or unpublish legitimately disputed pages or trailers upon verification while documenting the request for compliance records.',
+      ],
+      [
+        'False-Positive Notices & Counter-Notifications',
+        'Because MovieFlix hosts no infringing full-length films and directs viewers strictly to licensed services, automated takedown notices targeting our informational pages are logged as misidentifications. Where appropriate, we contact the reporting agency for domain whitelisting and submit formal DMCA Counter-Notifications under 17 U.S.C. § 512(g) to restore mistakenly de-indexed catalog pages.',
+      ],
+      [
+        'Metadata, Artwork & Trailer Attribution',
+        'This product uses the TMDB API but is not endorsed or certified by TMDB. Regional streaming availability data is attributed to JustWatch. Official trailers are embedded via YouTube and remain subject to the rights and terms of their respective copyright holders.',
       ],
     ],
   },

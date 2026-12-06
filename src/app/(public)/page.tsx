@@ -18,9 +18,9 @@ import { THEME_CATALOG } from '@/lib/theme-catalog';
 import { isTransientDatabaseError } from '@/lib/database-errors';
 import { logger } from '@/lib/logger';
 
-const homepageTitle = 'MovieFlix: Movie Trailers, Cast & Where to Watch';
+const homepageTitle = 'MovieFlix: Official Movie Trailers, Cast & Streaming Guide';
 const homepageDescription =
-  'Discover new and popular movies, watch trailers, explore cast and crew, and find official streaming, rental and purchase options on MovieFlix.';
+  'MovieFlix is an independent movie database and official trailer guide. Preview YouTube trailers, explore cast and crew, and find licensed streaming, rental, and purchase options.';
 
 export async function generateMetadata(): Promise<Metadata> {
   const homepage = await HomepageService.getSmartHomepageData();
@@ -61,13 +61,21 @@ export async function generateMetadata(): Promise<Metadata> {
       ...metadata.openGraph,
       title: resolvedTitle,
       description: resolvedDescription,
-      images: [{ url: image, width: 1200, height: 630, alt: homepage.hero ? `${homepage.hero.title} on MovieFlix` : 'MovieFlix movie discovery' }],
+      images:
+        metadata.openGraph?.images ?? [
+          {
+            url: image,
+            width: 1200,
+            height: 630,
+            alt: homepage.hero ? `${homepage.hero.title} on MovieFlix` : 'MovieFlix movie discovery',
+          },
+        ],
     },
     twitter: {
       ...metadata.twitter,
       title: resolvedTitle,
       description: resolvedDescription,
-      images: [image],
+      images: metadata.twitter?.images ?? [image],
     },
     verification:
       metadata.verification ??
@@ -133,7 +141,7 @@ export default async function HomePage() {
               <Clapperboard className="h-4 w-4" /> Featured discovery
             </p>
             <h1 className="max-w-[17ch] text-balance text-[clamp(2.55rem,12vw,3.6rem)] font-semibold leading-[0.94] tracking-[-0.06em] sm:text-6xl md:text-7xl lg:text-[5.4rem]">
-              Discover movies, trailers and where to watch
+              Official movie trailers, cast &amp; streaming guides
             </h1>
             {headline ? <h2 className="mt-5 text-xl font-semibold tracking-[-0.03em] text-white sm:text-2xl">Featured: {headline}</h2> : null}
             {hero?.synopsis ? (
@@ -142,7 +150,7 @@ export default async function HomePage() {
               </p>
             ) : (
               <p className="mt-5 line-clamp-4 max-w-xl text-sm leading-6 text-white/72 sm:text-base sm:leading-7 lg:text-lg lg:leading-8">
-                Explore MovieFlix for trailers, stories, cast, and official places to watch.
+                Explore MovieFlix for official YouTube trailers, stories, cast, and licensed streaming guides.
               </p>
             )}
 
@@ -155,7 +163,7 @@ export default async function HomePage() {
                 >
                   <Link href={moviePath(hero.slug)}>
                     <Play className="mr-2 h-4 w-4 fill-current" />
-                    Watch trailer
+                    Play official trailer
                   </Link>
                 </Button>
               ) : null}

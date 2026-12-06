@@ -12,9 +12,18 @@ else
   ENV_FILE=""
 fi
 
+# Tighten permissions after Windows tar extraction (0666 -> 0600 on secrets, +x on launcher)
+chmod 600 "$ROOT/.env.production.local" "$ROOT/.env" 2>/dev/null || true
+chmod +x "$ROOT/start.sh" 2>/dev/null || true
+
 export NODE_ENV=production
 export HOSTNAME=0.0.0.0
 export PORT="${SERVER_PORT:-${PORT:-5060}}"
+export UV_THREADPOOL_SIZE="${UV_THREADPOOL_SIZE:-2}"
+export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"
+export VIPS_CONCURRENCY="${VIPS_CONCURRENCY:-1}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=1536}"
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 export COREPACK_ENABLE_AUTO_PIN=0
 
@@ -110,10 +119,14 @@ if [ -s "$ROOT/.next/.movieflix-file-manifest" ] && command -v node >/dev/null 2
   ' 2>/dev/null || true
 fi
 
-# Prune obsolete sitemap snapshot versions (!= v5-*) and orphaned .tmp files
-for SM_DIR in "$ROOT/.cache/sitemaps" "$ROOT/shared/sitemaps"; do
-  if [ -d "$SM_DIR" ]; then
-    find "$SM_DIR" -maxdepth 1 -type f -name '*.xml' ! -name 'v5-*' -delete 2>/dev/null || true
+# Prune obsolete sitemap snapshot versions (!= v6-*) and orphaned .tmp files
+CUSTOM_SM_DIR=""
+if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
+  CUSTOM_SM_DIR="$(awk -F= '/^[[:space:]]*SITEMAP_CACHE_DIR=/{val=$2; gsub(/^[[:space:]"]*|[[:space:]"\r]*$/, "", val); print val; exit}' "$ENV_FILE" 2>/dev/null || true)"
+fi
+for SM_DIR in "$CUSTOM_SM_DIR" "$ROOT/.cache/sitemaps" "$ROOT/shared/sitemaps"; do
+  if [ -n "$SM_DIR" ] && [ -d "$SM_DIR" ]; then
+    find "$SM_DIR" -maxdepth 1 -type f -name '*.xml' ! -name 'v6-*' -delete 2>/dev/null || true
     find "$SM_DIR" -maxdepth 2 -type f -name '*.tmp' -delete 2>/dev/null || true
   fi
 done
@@ -143,10 +156,11 @@ elif [ -d "$ROOT/node_modules/eslint" ] || [ -d "$ROOT/node_modules/typescript" 
 elif ! node -e '
   const fs = require("fs");
   const pkg = JSON.parse(fs.readFileSync("./package.json", "utf8"));
-  for (const name of ["next", "better-auth"]) {
+  for (const name of ["next", "better-auth", "@prisma/client", "pg", "sharp"]) {
     const expected = String(pkg.dependencies?.[name] || "").replace(/^[^0-9]*/, "");
+    if (!expected) continue;
     const installed = JSON.parse(fs.readFileSync("./node_modules/" + name + "/package.json", "utf8")).version;
-    if (expected && installed !== expected) process.exit(1);
+    if (installed !== expected) process.exit(1);
   }
 ' >/dev/null 2>&1; then
   NEEDS_INSTALL=1

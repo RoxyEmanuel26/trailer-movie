@@ -33,8 +33,17 @@ async function check(path: string, status = 200) {
     assert.equal(new Set(urls).size, urls.length, `${path}: unique URLs`);
     for (const url of urls) {
       assert.ok(url.startsWith(`${canonicalBase}/`) || url === canonicalBase, `${path}: canonical host`);
-      assert.doesNotMatch(url, /\/(?:watch|person)\/c[a-z0-9]{20,}(?:<|$)/i, `${path}: no internal IDs`);
+      assert.doesNotMatch(url, /\/(?:movie|watch|person)\/c[a-z0-9]{20,}(?:<|$)/i, `${path}: no internal IDs`);
+      assert.doesNotMatch(url, /\/watch\//i, `${path}: no legacy /watch/ URLs`);
     }
+  }
+  if (status === 200 && path === '/feed.xml') {
+    const withoutCdata = text.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+    assert.doesNotMatch(
+      withoutCdata,
+      /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/,
+      '/feed.xml: no unescaped XML ampersands',
+    );
   }
   console.log(`${status} ${path} (${Date.now() - start}ms)`);
   return text;
@@ -48,8 +57,9 @@ async function main() {
     return;
   }
   const home = await check('/');
+  assert.doesNotMatch(home, /href="\/watch\//i, 'homepage has no legacy /watch/ links');
   for (const path of ['/movies', '/movies?page=2', '/genre/horror', '/origin/united-states-english', '/year/2025', '/popular/top-rated', '/about', '/methodology', '/contact', '/search?q=space', '/feed.xml', '/robots.txt']) await check(path);
-  const movie = home.match(/href="(\/watch\/[^"?]+)"/)?.[1];
+  const movie = home.match(/href="(\/movie\/[^"?]+)"/)?.[1];
   assert.ok(movie, 'homepage links to a movie');
   const detail = await check(movie);
   const person = detail.match(/href="(\/person\/[^"?]+)"/)?.[1];

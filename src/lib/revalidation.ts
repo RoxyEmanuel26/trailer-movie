@@ -1,4 +1,7 @@
+import { timingSafeEqual } from 'node:crypto';
+
 const PUBLIC_PATH_PREFIXES = [
+  '/movie/',
   '/watch/',
   '/movies-like/',
   '/person/',
@@ -21,12 +24,11 @@ export function isAllowedRevalidationPath(path: string) {
 }
 
 export function hasValidRevalidationSecret(request: Request) {
-  const expected = process.env.REVALIDATION_SECRET;
+  const expected = process.env.REVALIDATION_SECRET?.trim() || '';
   const authorization = request.headers.get('authorization') || '';
   const received = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
-  if (!expected || !received) return false;
+  if (expected.length < 32 || !received) return false;
   const left = Buffer.from(received);
   const right = Buffer.from(expected);
   return left.length === right.length && timingSafeEqual(left, right);
 }
-import { timingSafeEqual } from 'node:crypto';

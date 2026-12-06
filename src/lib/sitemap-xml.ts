@@ -21,13 +21,25 @@ export interface SitemapEntry {
 
 const MAX_IMAGES_PER_URL = 6;
 
-function escapeXml(value: string) {
+export function escapeXml(value: string) {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+function formatIsoDateSafe(value: Date | string | undefined): string | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+function clampVideoTitle(title: string): string {
+  const clean = title.replace(/\s+/g, ' ').trim();
+  if (clean.length <= 100) return clean;
+  return `${clean.slice(0, 97).trimEnd()}...`;
 }
 
 function serializeEntryImages(entry: SitemapEntry): string {
@@ -63,8 +75,9 @@ export function serializeSitemap(entries: SitemapEntry[]) {
   if (entries.length > 50_000) throw new Error('Sitemap exceeds the 50,000 URL limit.');
   const urls = entries
     .map((entry) => {
-      const lastModified = entry.lastModified
-        ? `<lastmod>${escapeXml(new Date(entry.lastModified).toISOString())}</lastmod>`
+      const isoLastMod = formatIsoDateSafe(entry.lastModified);
+      const lastModified = isoLastMod
+        ? `<lastmod>${escapeXml(isoLastMod)}</lastmod>`
         : '';
       const changeFrequency = entry.changeFrequency
         ? `<changefreq>${escapeXml(entry.changeFrequency)}</changefreq>`
@@ -72,8 +85,9 @@ export function serializeSitemap(entries: SitemapEntry[]) {
       const priority =
         typeof entry.priority === 'number' ? `<priority>${entry.priority.toFixed(1)}</priority>` : '';
       const imageXml = serializeEntryImages(entry);
+      const videoPubDate = formatIsoDateSafe(entry.video?.publicationDate);
       const video = entry.video
-        ? `<video:video><video:thumbnail_loc>${escapeXml(entry.video.thumbnailLoc)}</video:thumbnail_loc><video:title>${escapeXml(entry.video.title)}</video:title><video:description>${escapeXml(entry.video.description)}</video:description><video:player_loc>${escapeXml(entry.video.playerLoc)}</video:player_loc>${entry.video.publicationDate ? `<video:publication_date>${escapeXml(new Date(entry.video.publicationDate).toISOString())}</video:publication_date>` : ''}</video:video>`
+        ? `<video:video><video:thumbnail_loc>${escapeXml(entry.video.thumbnailLoc)}</video:thumbnail_loc><video:title>${escapeXml(clampVideoTitle(entry.video.title))}</video:title><video:description>${escapeXml(entry.video.description)}</video:description><video:player_loc>${escapeXml(entry.video.playerLoc)}</video:player_loc>${videoPubDate ? `<video:publication_date>${escapeXml(videoPubDate)}</video:publication_date>` : ''}</video:video>`
         : '';
 
       return `<url><loc>${escapeXml(entry.url)}</loc>${lastModified}${changeFrequency}${priority}${imageXml}${video}</url>`;
@@ -91,8 +105,9 @@ export function serializeSitemapIndex(items: SitemapIndexItem[]) {
   const sitemaps = items
     .map((item) => {
       const entry = typeof item === 'string' ? { url: item } : item;
-      const lastModified = entry.lastModified
-        ? `<lastmod>${escapeXml(new Date(entry.lastModified).toISOString())}</lastmod>`
+      const isoLastMod = formatIsoDateSafe(entry.lastModified);
+      const lastModified = isoLastMod
+        ? `<lastmod>${escapeXml(isoLastMod)}</lastmod>`
         : '';
       return `<sitemap><loc>${escapeXml(entry.url)}</loc>${lastModified}</sitemap>`;
     })

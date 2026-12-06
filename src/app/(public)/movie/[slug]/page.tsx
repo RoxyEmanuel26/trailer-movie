@@ -2,7 +2,7 @@ import { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { Calendar, Clock, Star, Users, Film } from 'lucide-react';
+import { Calendar, Clock, ShieldCheck, Star, Users, Film } from 'lucide-react';
 
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
@@ -65,8 +65,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     description: normalizeMetaDescription(
       movie.synopsis,
       isUpcoming
-        ? `Watch the official trailer for ${movie.title}${year ? ` (${year})` : ''}, track its theatrical release date, and explore the confirmed cast and story.`
-        : `Watch the trailer for ${movie.title}, explore its cast and crew, and find where it is available.`,
+        ? `Official trailer, release date, cast, and synopsis for ${movie.title}${year ? ` (${year})` : ''} on MovieFlix. Trailers only — find licensed theatrical and streaming details.`
+        : `Official trailer, cast, ratings, and licensed streaming guide for ${movie.title}${year ? ` (${year})` : ''} on MovieFlix.`,
     ),
     useRouteOpenGraphImage: true,
     path: canonicalPath,
@@ -94,7 +94,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
     movie.importQualityStatus === 'READY' && (movie.voteCount ?? 0) >= MOVIES_LIKE_MIN_VOTES;
   const [relatedMovies, facetGuides, directRecCount] = await Promise.all([
     MovieService.getRelatedMovies(movie.id, genreIds),
-    MovieService.getIndexableFacetGuides().catch(() => null),
+    MovieService.getCachedIndexableFacetGuides().catch(() => null),
     canCheckMoviesLike
       ? MovieService.countPublishedDirectRecommendations(movie.id).catch(() => 0)
       : Promise.resolve(0),
@@ -163,7 +163,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
   const resolvedReviews =
     movie.movieReviews && movie.movieReviews.length > 0 ? movie.movieReviews : legacyReviews;
   const movieUrl = absoluteUrl(canonicalPath);
-  const description = normalizeMetaDescription(movie.synopsis, `Watch the trailer for ${movie.title} and explore its cast, crew, and viewing information.`);
+  const description = normalizeMetaDescription(movie.synopsis, `Official trailer, cast, ratings, and licensed streaming guide for ${movie.title} on MovieFlix.`);
   const matchingOrigins = ORIGIN_CATALOG.filter((origin) =>
     origin.countryCodes.some((code) => movie.countries.some(({ country }) => country.isoCode === code)) ||
     origin.languageCodes.some((code) => movie.languages.some(({ language }) => language.isoCode === code))
@@ -289,36 +289,22 @@ export default async function MovieDetailPage({ params }: PageProps) {
     .slice(0, 6);
   gallerySchemaImages.forEach((img, idx) => {
     const isPoster = img.imageType === 'POSTER';
+    const targetWidth = isPoster ? 780 : 1280;
+    const scaledDims =
+      img.width && img.height && img.width > 0 && img.height > 0
+        ? img.width > targetWidth
+          ? { width: targetWidth, height: Math.round((img.height * targetWidth) / img.width) }
+          : { width: img.width, height: img.height }
+        : undefined;
     pushImageObject(
       img.imageUrl,
-      isPoster ? 780 : 1280,
+      targetWidth,
       isPoster
         ? `${titleWithYear} Official Movie Poster ${idx + 1}`
         : `${titleWithYear} Official HD Wallpaper & Still ${idx + 1}`,
-      { width: img.width, height: img.height },
+      scaledDims,
     );
   });
-
-  const watchAction =
-    hubLinks.length > 0
-      ? {
-          '@type': 'WatchAction',
-          target: {
-            '@type': 'EntryPoint',
-            urlTemplate: `${movieUrl}#watch-providers`,
-            inLanguage: 'en',
-            actionPlatform: [
-              'http://schema.org/DesktopWebPlatform',
-              'http://schema.org/MobileWebPlatform',
-            ],
-          },
-          expectsAcceptanceOf: {
-            '@type': 'Offer',
-            category: 'subscription',
-            availabilityStarts: movie.releaseDate?.toISOString(),
-          },
-        }
-      : undefined;
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -357,17 +343,22 @@ export default async function MovieDetailPage({ params }: PageProps) {
             ? movieImageObjects
             : movieImageObjects[0] || movie.posterUrl || movie.backdropUrl || undefined,
         datePublished: movie.releaseDate?.toISOString(),
-        duration: movie.runtimeMinutes ? `PT${movie.runtimeMinutes}M` : undefined,
+        duration: movie.runtimeMinutes && movie.runtimeMinutes > 0 ? `PT${movie.runtimeMinutes}M` : undefined,
         contentRating: movie.ageRating || movie.mpaaRating || undefined,
         countryOfOrigin,
         inLanguage,
         sameAs: sameAs.length ? sameAs : undefined,
-        genre: movie.genres.map(({ genre }) => genre.name),
-        director: directors.map(({ person }) => ({ '@type': 'Person', '@id': `${absoluteUrl(personPath(person.slug))}#person`, name: person.name, url: absoluteUrl(personPath(person.slug)) })),
-        actor: cast.map(({ person }) => ({ '@type': 'Person', '@id': `${absoluteUrl(personPath(person.slug))}#person`, name: person.name, url: absoluteUrl(personPath(person.slug)) })),
-        productionCompany: movie.companies.map(({ company }) => ({ '@type': 'Organization', name: company.name })),
+        genre: movie.genres.length ? movie.genres.map(({ genre }) => genre.name) : undefined,
+        director: directors.length
+          ? directors.map(({ person }) => ({ '@type': 'Person', '@id': `${absoluteUrl(personPath(person.slug))}#person`, name: person.name, url: absoluteUrl(personPath(person.slug)) }))
+          : undefined,
+        actor: cast.length
+          ? cast.map(({ person }) => ({ '@type': 'Person', '@id': `${absoluteUrl(personPath(person.slug))}#person`, name: person.name, url: absoluteUrl(personPath(person.slug)) }))
+          : undefined,
+        productionCompany: movie.companies.length
+          ? movie.companies.map(({ company }) => ({ '@type': 'Organization', name: company.name }))
+          : undefined,
         keywords: movie.keywords.map(({ keyword }) => keyword.name).join(', ') || undefined,
-        ...(watchAction ? { potentialAction: watchAction } : {}),
         trailer: trailerSchema({
           videoId: youtubeId,
           movieTitle: movie.title,
@@ -389,7 +380,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
       <JsonLd data={jsonLd} />
       <EntityViewTracker eventName="movie_view" entityId={movie.id} />
 
-      {/* Media Player Section */}
+      {/* Official Trailer Preview Section */}
       <section className="w-full bg-[#080908]">
         <div className="mx-auto max-w-7xl py-0 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
           {youtubeId ? (
@@ -403,9 +394,30 @@ export default async function MovieDetailPage({ params }: PageProps) {
           ) : (
             <div className="flex aspect-video w-full flex-col items-center justify-center border border-white/10 bg-[#151613] sm:rounded-2xl">
               <Film className="w-16 h-16 text-muted-foreground mb-4 opacity-50" />
-              <p className="font-medium text-white/60">Trailer not available yet</p>
+              <p className="font-medium text-white/60">Official trailer not available yet</p>
             </div>
           )}
+
+          <div
+            role="note"
+            aria-label="Official trailer and non-hosting notice"
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 border-y border-white/10 bg-white/[0.04] px-4 py-2.5 text-xs leading-relaxed text-white/75 sm:rounded-xl sm:border"
+          >
+            <p className="flex items-start gap-2">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              <span>
+                <strong className="font-semibold text-white">Official Trailer Preview Only:</strong>{' '}
+                MovieFlix is an informational movie database and does not host, upload, or stream full-length movies. Official trailers play directly via YouTube; use the licensed services listed below for full-film access.
+              </span>
+            </p>
+            <Link
+              href="/dmca"
+              prefetch={false}
+              className="shrink-0 font-semibold text-[#f48a6f] hover:underline"
+            >
+              DMCA &amp; Rights Notice →
+            </Link>
+          </div>
         </div>
       </section>
 

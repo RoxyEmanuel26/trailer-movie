@@ -1,26 +1,20 @@
-import { ImageResponse } from 'next/og';
 import { MovieService } from '@/lib/services/MovieService';
-import { absoluteUrl, siteConfig } from '@/lib/site-config';
+import { siteConfig } from '@/lib/site-config';
 import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
+import { prefetchOgArtworkDataUri, renderSafeOgImage, sanitizeOgText } from '@/lib/og-image';
 
-export const alt = 'Upcoming Movies & Official Trailers — Global Release Calendar on MovieFlix';
+export const alt = 'Upcoming Movies & Official Trailers - Global Release Calendar on MovieFlix';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 export const revalidate = 1800;
 
-function resolveAbsoluteImageUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith('/')) return absoluteUrl(trimmed);
-  return '';
-}
-
 export default async function UpcomingOpenGraphImage() {
+  const defaultSubtitle =
+    'Preview verified official YouTube trailers and track release countdowns across the US, Europe, and Asia.';
   let countLabel = 'Verified Theatrical Release Calendar';
-  let subtitle =
-    'Watch verified official YouTube trailers and track release countdowns across the US, Europe, and Asia.';
+  let subtitle = defaultSubtitle;
   let posterSrc = '';
+  let dbError = false;
 
   try {
     const { data, total } = await MovieService.getPublicCatalogPage({
@@ -32,19 +26,30 @@ export default async function UpcomingOpenGraphImage() {
     if (total > 0) {
       countLabel = `${total.toLocaleString('en-US')} Upcoming Releases With Trailers`;
     }
-    const topTitles = data.map((m) => m.title).join(', ');
+    const topTitles = data
+      .map((m) => sanitizeOgText(m.title, ''))
+      .filter(Boolean)
+      .join(', ');
     if (topTitles) {
-      subtitle = `Featuring ${topTitles} — official trailers, release dates, countdowns & cast lists.`;
+      subtitle = sanitizeOgText(
+        `Featuring ${topTitles} - official trailers, release dates, countdowns & cast lists.`,
+        defaultSubtitle,
+        140,
+      );
     }
     if (data[0]?.posterUrl) {
-      posterSrc = resolveAbsoluteImageUrl(getTmdbImageUrl(data[0].posterUrl, 342));
+      posterSrc = await prefetchOgArtworkDataUri(getTmdbImageUrl(data[0].posterUrl, 342));
     }
   } catch {
-    // Fallback to branded card
+    dbError = true;
   }
 
-  return new ImageResponse(
-    (
+  const brandName = sanitizeOgText(siteConfig.name, 'MovieFlix');
+
+  const buildCard = (includeArtwork: boolean) => {
+    const usePoster = includeArtwork && Boolean(posterSrc);
+
+    return (
       <div
         style={{
           width: '100%',
@@ -67,7 +72,7 @@ export default async function UpcomingOpenGraphImage() {
             flexDirection: 'column',
             justifyContent: 'space-between',
             flex: 1,
-            paddingRight: posterSrc ? '44px' : '0px',
+            paddingRight: usePoster ? '44px' : '0px',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', fontSize: 30, fontWeight: 700 }}>
@@ -84,7 +89,7 @@ export default async function UpcomingOpenGraphImage() {
               <rect x="7" y="17.5" width="4" height="5" rx="1.25" fill="#fffaf5" />
               <rect x="7" y="27" width="4" height="5" rx="1.25" fill="#fffaf5" />
             </svg>
-            <span>{siteConfig.name}</span>
+            <span>{brandName}</span>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
@@ -137,12 +142,12 @@ export default async function UpcomingOpenGraphImage() {
               <svg width="20" height="20" viewBox="0 0 24 24">
                 <path fill="#fffaf5" d="M8 5v14l11-7z" />
               </svg>
-              <span>US · Europe · Asia Release Schedule</span>
+              <span>US / Europe / Asia Release Schedule</span>
             </div>
           </div>
         </div>
 
-        {posterSrc ? (
+        {usePoster ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <img
               src={posterSrc}
@@ -161,7 +166,11 @@ export default async function UpcomingOpenGraphImage() {
           </div>
         ) : null}
       </div>
-    ),
-    size,
-  );
+    );
+  };
+
+  return renderSafeOgImage(() => buildCard(true), () => buildCard(false), size, {
+    cacheKey: 'og:upcoming',
+    cacheable: !dbError,
+  });
 }

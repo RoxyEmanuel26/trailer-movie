@@ -1,65 +1,189 @@
 import { Prisma } from '@prisma/client';
-import type { CatalogFilters } from './repositories/MovieRepository';
+import { extractSearchTerms, type CatalogFilters } from './repositories/MovieRepository';
 
-/** Literal public predicate lets PostgreSQL use the partial public indexes. */
+/**
+ * Literal public predicate + MATERIALIZED UNION/DISTINCT CTEs let PostgreSQL use
+ * covering partial indexes (`movies_public_id_stats_idx`, `movie_countries_country_movie_idx`,
+ * `movie_languages_language_movie_idx`, `idx_watch_provider_links_provider_movie`)
+ * without correlated `OR EXISTS` SubPlans or re-evaluating `eligible` 3 times.
+ */
 export function catalogStatsQuery(filters: CatalogFilters) {
+  const ctes: Prisma.Sql[] = [];
+  const joins: Prisma.Sql[] = [];
   const conditions = [Prisma.sql`m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL`];
+
   if (filters.excludeId) conditions.push(Prisma.sql`m."id" <> ${filters.excludeId}`);
-  if (filters.genreIds?.length) {
-    conditions.push(Prisma.sql`EXISTS (SELECT 1 FROM "movie_genres" mg WHERE mg."movieId" = m."id" AND mg."genreId" IN (${Prisma.join(filters.genreIds)}))`);
-  } else if (filters.genreSlug) {
-    conditions.push(Prisma.sql`EXISTS (SELECT 1 FROM "movie_genres" mg JOIN "genres" g ON g."id" = mg."genreId" WHERE mg."movieId" = m."id" AND g."slug" = ${filters.genreSlug})`);
-  }
-  if (filters.collectionSlug) conditions.push(Prisma.sql`EXISTS (SELECT 1 FROM "collection_movies" cm JOIN "collections" c ON c."id" = cm."collectionId" WHERE cm."movieId" = m."id" AND c."slug" = ${filters.collectionSlug})`);
-  if (filters.tagSlug) conditions.push(Prisma.sql`EXISTS (SELECT 1 FROM "movie_tags" mt JOIN "tags" t ON t."id" = mt."tagId" WHERE mt."movieId" = m."id" AND t."slug" = ${filters.tagSlug})`);
+
   if (filters.providerTmdbIds?.length) {
+    ctes.push(Prisma.sql`
+      provider_ids AS MATERIALIZED (
+        SELECT DISTINCT mwpl."movieId"
+        FROM "watch_providers" wp
+        JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
+        WHERE wp."tmdbId" IN (${Prisma.join(filters.providerTmdbIds)})
+      )
+    `);
+    joins.push(Prisma.sql`JOIN provider_ids p_ref ON p_ref."movieId" = m."id"`);
+  }
+
+  const originParts: Prisma.Sql[] = [];
+  if (filters.countryCodes?.length) {
+    originParts.push(Prisma.sql`
+      SELECT mc."movieId"
+      FROM "countries" c
+      JOIN "movie_countries" mc ON mc."countryId" = c."id"
+      WHERE c."isoCode" IN (${Prisma.join(filters.countryCodes)})
+    `);
+  }
+  if (filters.languageCodes?.length) {
+    originParts.push(Prisma.sql`
+      SELECT ml."movieId"
+      FROM "languages" l
+      JOIN "movie_languages" ml ON ml."languageId" = l."id"
+      WHERE l."isoCode" IN (${Prisma.join(filters.languageCodes)})
+    `);
+  }
+  if (originParts.length === 1) {
+    // Single branch with multiple country/language codes needs explicit DISTINCT
+    // because UNION is absent and co-productions would otherwise duplicate rows.
+    ctes.push(Prisma.sql`
+      origin_ids AS MATERIALIZED (
+        SELECT DISTINCT sub."movieId"
+        FROM (${originParts[0]}) sub
+      )
+    `);
+    joins.push(Prisma.sql`JOIN origin_ids o_ref ON o_ref."movieId" = m."id"`);
+  } else if (originParts.length > 1) {
+    ctes.push(Prisma.sql`
+      origin_ids AS MATERIALIZED (
+        ${Prisma.join(originParts, ' UNION ')}
+      )
+    `);
+    joins.push(Prisma.sql`JOIN origin_ids o_ref ON o_ref."movieId" = m."id"`);
+  }
+
+  if (filters.genreIds?.length) {
+    ctes.push(Prisma.sql`
+      genre_ids AS MATERIALIZED (
+        SELECT DISTINCT mg."movieId"
+        FROM "movie_genres" mg
+        WHERE mg."genreId" IN (${Prisma.join(filters.genreIds)})
+      )
+    `);
+    joins.push(Prisma.sql`JOIN genre_ids g_ref ON g_ref."movieId" = m."id"`);
+  } else if (filters.genreSlug) {
+    ctes.push(Prisma.sql`
+      genre_ids AS MATERIALIZED (
+        SELECT DISTINCT mg."movieId"
+        FROM "genres" g
+        JOIN "movie_genres" mg ON mg."genreId" = g."id"
+        WHERE g."slug" = ${filters.genreSlug}
+      )
+    `);
+    joins.push(Prisma.sql`JOIN genre_ids g_ref ON g_ref."movieId" = m."id"`);
+  }
+
+  if (filters.collectionSlug) {
     conditions.push(
-      Prisma.sql`EXISTS (SELECT 1 FROM "movie_watch_provider_links" mwpl JOIN "watch_providers" wp ON wp."id" = mwpl."providerId" WHERE mwpl."movieId" = m."id" AND wp."tmdbId" IN (${Prisma.join(filters.providerTmdbIds)}))`
+      Prisma.sql`EXISTS (SELECT 1 FROM "collection_movies" cm JOIN "collections" c ON c."id" = cm."collectionId" WHERE cm."movieId" = m."id" AND c."slug" = ${filters.collectionSlug})`,
+    );
+  }
+  if (filters.tagSlug) {
+    conditions.push(
+      Prisma.sql`EXISTS (SELECT 1 FROM "movie_tags" mt JOIN "tags" t ON t."id" = mt."tagId" WHERE mt."movieId" = m."id" AND t."slug" = ${filters.tagSlug})`,
     );
   }
   if (filters.companyTmdbIds?.length) {
     conditions.push(
-      Prisma.sql`EXISTS (SELECT 1 FROM "movie_companies" mc JOIN "production_companies" pc ON pc."id" = mc."companyId" WHERE mc."movieId" = m."id" AND pc."tmdbId" IN (${Prisma.join(filters.companyTmdbIds)}))`
+      Prisma.sql`EXISTS (SELECT 1 FROM "movie_companies" mc JOIN "production_companies" pc ON pc."id" = mc."companyId" WHERE mc."movieId" = m."id" AND pc."tmdbId" IN (${Prisma.join(filters.companyTmdbIds)}))`,
     );
   }
   if (filters.keywordTmdbIds?.length) {
     conditions.push(
-      Prisma.sql`EXISTS (SELECT 1 FROM "movie_keywords" mk JOIN "keywords" k ON k."id" = mk."keywordId" WHERE mk."movieId" = m."id" AND k."tmdbId" IN (${Prisma.join(filters.keywordTmdbIds)}))`
+      Prisma.sql`EXISTS (SELECT 1 FROM "movie_keywords" mk JOIN "keywords" k ON k."id" = mk."keywordId" WHERE mk."movieId" = m."id" AND k."tmdbId" IN (${Prisma.join(filters.keywordTmdbIds)}))`,
     );
   }
-  const origins: Prisma.Sql[] = [];
-  if (filters.countryCodes?.length) origins.push(Prisma.sql`EXISTS (SELECT 1 FROM "movie_countries" mc JOIN "countries" c ON c."id" = mc."countryId" WHERE mc."movieId" = m."id" AND c."isoCode" IN (${Prisma.join(filters.countryCodes)}))`);
-  if (filters.languageCodes?.length) origins.push(Prisma.sql`EXISTS (SELECT 1 FROM "movie_languages" ml JOIN "languages" l ON l."id" = ml."languageId" WHERE ml."movieId" = m."id" AND l."isoCode" IN (${Prisma.join(filters.languageCodes)}))`);
-  if (origins.length) conditions.push(Prisma.sql`(${Prisma.join(origins, ' OR ')})`);
-  if (filters.releaseYear) conditions.push(Prisma.sql`m."releaseDate" >= ${new Date(Date.UTC(filters.releaseYear, 0, 1))} AND m."releaseDate" < ${new Date(Date.UTC(filters.releaseYear + 1, 0, 1))}`);
-  if (filters.upcomingOnly) conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" > NOW()`);
-  else if (filters.latestReleasesOnly) conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" <= NOW()`);
-  else if (filters.releaseDateLte) conditions.push(Prisma.sql`m."releaseDate" <= ${filters.releaseDateLte}`);
+  if (filters.releaseYear) {
+    conditions.push(
+      Prisma.sql`m."releaseDate" >= ${new Date(Date.UTC(filters.releaseYear, 0, 1))} AND m."releaseDate" < ${new Date(Date.UTC(filters.releaseYear + 1, 0, 1))}`,
+    );
+  }
+  if (filters.upcomingOnly) {
+    conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" > (NOW() AT TIME ZONE 'UTC')`);
+  } else if (filters.latestReleasesOnly) {
+    conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" <= (NOW() AT TIME ZONE 'UTC')`);
+  } else if (filters.releaseDateLte) {
+    conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" <= ${filters.releaseDateLte}`);
+  }
   if (filters.minimumVotes) {
     conditions.push(Prisma.sql`m."voteAverage" IS NOT NULL AND m."voteCount" >= ${filters.minimumVotes}`);
   }
-  const terms = filters.search?.trim().split(/\s+/).filter(Boolean).slice(0, 8) || [];
-  if (terms.length) conditions.push(Prisma.sql`(${Prisma.join(terms.map((term) => {
-    // Match Prisma contains literally, including SQL wildcard characters.
-    const pattern = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
-    return Prisma.sql`(m."title" ILIKE ${pattern} OR m."synopsis" ILIKE ${pattern})`;
-  }), ' OR ')})`);
+  if (filters.minRuntimeMinutes !== undefined) {
+    conditions.push(Prisma.sql`m."runtimeMinutes" IS NOT NULL AND m."runtimeMinutes" >= ${filters.minRuntimeMinutes}`);
+  }
+  if (filters.maxRuntimeMinutes !== undefined) {
+    conditions.push(Prisma.sql`m."runtimeMinutes" IS NOT NULL AND m."runtimeMinutes" <= ${filters.maxRuntimeMinutes}`);
+  }
+
+  const terms = filters.search ? extractSearchTerms(filters.search) : [];
+  if (terms.length) {
+    for (const term of terms) {
+      const escaped = term.replace(/[\\%_]/g, '\\$&');
+      if (term.length < 3) {
+        const prefixPattern = `${escaped}%`;
+        const wordPattern = `% ${escaped}%`;
+        conditions.push(
+          Prisma.sql`(m."title" ILIKE ${prefixPattern} OR m."title" ILIKE ${wordPattern} OR m."originalTitle" ILIKE ${prefixPattern} OR m."originalTitle" ILIKE ${wordPattern})`,
+        );
+      } else {
+        const containsPattern = `%${escaped}%`;
+        conditions.push(
+          Prisma.sql`(m."title" ILIKE ${containsPattern} OR m."originalTitle" ILIKE ${containsPattern})`,
+        );
+      }
+    }
+  }
+
+  const eligibleCte = Prisma.sql`
+    eligible AS MATERIALIZED (
+      SELECT m."id", m."releaseDate", m."popularity", m."voteAverage"
+      FROM "movies" m
+      ${joins.length ? Prisma.join(joins, ' ') : Prisma.empty}
+      WHERE ${Prisma.join(conditions, ' AND ')}
+    )
+  `;
+
+  const allCtes = [
+    ...ctes,
+    eligibleCte,
+    Prisma.sql`
+      genre_counts AS (
+        SELECT g."name", COUNT(*)::int AS "count"
+        FROM eligible e
+        JOIN "movie_genres" mg ON mg."movieId" = e."id"
+        JOIN "genres" g ON g."id" = mg."genreId"
+        GROUP BY g."id", g."name"
+        ORDER BY COUNT(*) DESC, g."name" ASC
+        LIMIT 3
+      )
+    `,
+    Prisma.sql`
+      top_movies AS (
+        SELECT m."title", m."slug", m."voteAverage"
+        FROM (
+          SELECT e."id", e."popularity", e."voteAverage"
+          FROM eligible e
+          ORDER BY e."popularity" DESC NULLS LAST, e."voteAverage" DESC NULLS LAST, e."id" ASC
+          LIMIT 3
+        ) top_ids
+        JOIN "movies" m ON m."id" = top_ids."id"
+        ORDER BY top_ids."popularity" DESC NULLS LAST, top_ids."voteAverage" DESC NULLS LAST, top_ids."id" ASC
+      )
+    `,
+  ];
 
   return Prisma.sql`
-    WITH eligible AS NOT MATERIALIZED (
-      SELECT m."id", m."releaseDate", m."popularity", m."voteAverage"
-      FROM "movies" m WHERE ${Prisma.join(conditions, ' AND ')}
-    ), genre_counts AS (
-      SELECT g."name", COUNT(*)::int AS "count"
-      FROM eligible e JOIN "movie_genres" mg ON mg."movieId" = e."id"
-      JOIN "genres" g ON g."id" = mg."genreId"
-      GROUP BY g."id", g."name" ORDER BY COUNT(*) DESC, g."name" ASC LIMIT 3
-    ), top_movies AS (
-      SELECT m."title", m."slug", m."voteAverage"
-      FROM eligible e JOIN "movies" m ON m."id" = e."id"
-      WHERE e."popularity" IS NOT NULL
-      ORDER BY e."popularity" DESC, e."voteAverage" DESC, e."id" ASC LIMIT 3
-    )
+    WITH ${Prisma.join(allCtes, ', ')}
     SELECT COUNT(*)::int AS "total",
       EXTRACT(YEAR FROM MIN(e."releaseDate"))::int AS "earliestYear",
       EXTRACT(YEAR FROM MAX(e."releaseDate"))::int AS "latestYear",

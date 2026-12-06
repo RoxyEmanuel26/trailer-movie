@@ -70,9 +70,9 @@ test('TMDB image helper replaces original assets with bounded widths', () => {
   );
 });
 
-test('movie paths use a readable fallback when transliteration is empty', () => {
-  assert.equal(moviePath('-1599383'), '/watch/movie-1599383');
-  assert.equal(moviePath('f1-911430'), '/watch/f1-911430');
+test('movie paths use canonical /movie/ route with readable fallback when transliteration is empty', () => {
+  assert.equal(moviePath('-1599383'), '/movie/movie-1599383');
+  assert.equal(moviePath('f1-911430'), '/movie/f1-911430');
 });
 
 test('canonical URLs cannot be overridden by another host', () => {
@@ -154,11 +154,13 @@ test('sitemap serializer deduplicates canonical URLs and rejects oversized shard
   assert.throws(() => serializeSitemap(Array.from({ length: 50_001 }, (_, index) => ({ url: `${url}-${index}` }))), /50,000/);
 });
 
-test('catalog statistics use a public index-compatible predicate and parameterized origin OR filters', () => {
+test('catalog statistics use a public index-compatible predicate and parameterized origin UNION filters', () => {
   const hostile = "x'; DROP TABLE movies; --";
   const query = catalogStatsQuery({ genreSlug: hostile, countryCodes: ['JP'], languageCodes: ['en'], releaseYear: 2025, search: '100%_free' });
   assert.match(query.sql, /"status" = 'PUBLISHED' AND m\."deletedAt" IS NULL/);
-  assert.ok(query.sql.includes(' OR EXISTS'));
+  assert.ok(query.sql.includes('origin_ids AS MATERIALIZED'));
+  assert.ok(query.sql.includes(' UNION '));
+  assert.equal(query.sql.includes(' OR EXISTS'), false);
   assert.equal(query.sql.includes(hostile), false);
   assert.ok(query.values.includes(hostile));
   assert.ok(query.values.includes('JP'));
@@ -333,18 +335,18 @@ test('formatTrailerTitle prefixes movie title on generic trailer names without d
   assert.equal(schema?.uploadDate, undefined);
 });
 
-test('buildWatchMetaTitle keeps SERP titles crisp across short, medium, and long movie names', () => {
+test('buildWatchMetaTitle keeps SERP titles crisp across short, medium, and long movie names without piracy triggers', () => {
   assert.equal(
     buildWatchMetaTitle('Dune: Part Two', 2024),
-    'Dune: Part Two (2024) Trailer, Cast & Where to Watch',
+    'Dune: Part Two (2024) Official Trailer, Cast & Streaming Guide',
   );
   assert.equal(
     buildWatchMetaTitle('Spider-Man: Brand New Day', 2026),
-    'Spider-Man: Brand New Day (2026) Trailer & Where to Watch',
+    'Spider-Man: Brand New Day (2026) Official Trailer & Cast',
   );
   assert.equal(
     buildWatchMetaTitle('The Lord of the Rings: The Fellowship of the Ring', 2001),
-    'The Lord of the Rings: The Fellowship of the Ring (2001) — Trailer & Cast',
+    'The Lord of the Rings: The Fellowship of the Ring (2001) — Trailer & Info',
   );
 });
 

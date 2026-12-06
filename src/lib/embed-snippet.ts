@@ -1,3 +1,5 @@
+import { publicMovieSlug } from './public-routes';
+
 function escapeHtmlAttr(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -17,12 +19,12 @@ export function buildMovieEmbedSnippet(input: {
   html: string;
 } {
   const base = input.siteUrl.replace(/\/+$/, '');
-  const cleanSlug = encodeURIComponent(input.slug.trim());
-  const embedUrl = `${base}/embed/watch/${cleanSlug}`;
-  const watchUrl = `${base}/watch/${cleanSlug}`;
+  const cleanSlug = encodeURIComponent(publicMovieSlug(input.slug.trim()));
+  const embedUrl = `${base}/embed/movie/${cleanSlug}`;
+  const watchUrl = `${base}/movie/${cleanSlug}`;
   const label = input.year ? `${input.title} (${input.year})` : input.title;
   const safeTitle = escapeHtmlAttr(`${label} — Official Trailer & Streaming Guide`);
-  const safeAnchor = escapeHtmlAttr(`Watch ${label} trailer & streaming guide on MovieFlix`);
+  const safeAnchor = escapeHtmlAttr(`Explore ${label} official trailer, cast & streaming guide on MovieFlix`);
 
   const html = [
     `<iframe src="${embedUrl}" title="${safeTitle}" width="100%" height="360" style="max-width:680px;border:0;border-radius:16px;overflow:hidden;" loading="lazy" allowfullscreen></iframe>`,

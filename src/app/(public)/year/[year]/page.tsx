@@ -58,7 +58,7 @@ export default async function YearPage({ params, searchParams }: PageProps) {
     }),
     MovieService.getCatalogStats({ releaseYear: year }),
     GenreService.listGenres(),
-    MovieService.getIndexableFacetGuides().catch(() => null),
+    MovieService.getCachedIndexableFacetGuides().catch(() => null),
   ]);
   if (isPageOutOfRange(currentPage, total, itemsPerPage)) notFound();
 

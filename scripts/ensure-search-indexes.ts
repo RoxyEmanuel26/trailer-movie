@@ -38,6 +38,38 @@ const INDEX_STATEMENTS = [
     name: 'idx_people_sitemap_bio160',
     sql: `CREATE INDEX IF NOT EXISTS "idx_people_sitemap_bio160" ON "public"."people" USING btree ("id") WHERE ("headshotUrl" IS NOT NULL AND BTRIM("headshotUrl") <> '' AND LENGTH(BTRIM(COALESCE("biography", ''))) >= 160)`,
   },
+  {
+    name: 'movies_public_id_stats_idx',
+    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movies_public_id_stats_idx" ON "public"."movies" USING btree ("id") INCLUDE ("releaseDate", "popularity", "voteAverage", "voteCount") WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL)`,
+  },
+  {
+    name: 'movies_public_runtime_idx',
+    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movies_public_runtime_idx" ON "public"."movies" USING btree ("runtimeMinutes") INCLUDE ("id", "releaseDate", "popularity") WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL AND "runtimeMinutes" IS NOT NULL)`,
+  },
+  {
+    name: 'movies_public_ready_updated_idx',
+    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movies_public_ready_updated_idx" ON "public"."movies" USING btree ("updatedAt" DESC) WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL AND "importQualityStatus" = 'READY'::"MovieQualityStatus")`,
+  },
+  {
+    name: 'idx_movies_sitemap_chrono_updated',
+    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_movies_sitemap_chrono_updated" ON "public"."movies" USING btree ("createdAt" ASC, "id" ASC) INCLUDE ("updatedAt") WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL AND "importQualityStatus" = 'READY'::"MovieQualityStatus")`,
+  },
+  {
+    name: 'movie_companies_company_movie_idx',
+    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movie_companies_company_movie_idx" ON "public"."movie_companies" USING btree ("companyId", "movieId")`,
+  },
+  {
+    name: 'movie_keywords_keyword_movie_idx',
+    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movie_keywords_keyword_movie_idx" ON "public"."movie_keywords" USING btree ("keywordId", "movieId")`,
+  },
+  {
+    name: 'movie_people_person_movie_idx',
+    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movie_people_person_movie_idx" ON "public"."movie_people" USING btree ("personId", "movieId")`,
+  },
+  {
+    name: 'analytics_events_created_at_idx',
+    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "analytics_events_created_at_idx" ON "public"."analytics_events" USING btree ("createdAt")`,
+  },
 ];
 
 async function main() {

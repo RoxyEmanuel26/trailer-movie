@@ -14,7 +14,6 @@ import { getRelatedGuidesForGenre } from '@/lib/programmatic-guides';
 const GENRE_ORDER_BY = [
   { releaseDate: { sort: 'desc' as const, nulls: 'last' as const } },
   { popularity: 'desc' as const },
-  { createdAt: 'desc' as const },
   { id: 'asc' as const },
 ];
 
@@ -74,7 +73,7 @@ export default async function GenrePage({ params, searchParams }: PageProps) {
       orderBy: GENRE_ORDER_BY,
     }),
     MovieService.getCatalogStats({ genreSlug: genre.slug }),
-    MovieService.getIndexableFacetGuides().catch(() => null),
+    MovieService.getCachedIndexableFacetGuides().catch(() => null),
   ]);
   if (isPageOutOfRange(currentPage, totalMovies, itemsPerPage)) notFound();
 

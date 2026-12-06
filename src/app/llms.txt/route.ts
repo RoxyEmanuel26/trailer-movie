@@ -19,7 +19,7 @@ export async function GET() {
     llmsMovieCountCache
       .getOrLoad('indexable-movie-count', () => SeoRepository.countIndexableMovies())
       .catch(() => null),
-    MovieService.getIndexableFacetGuides().catch(() => null),
+    MovieService.getCachedIndexableFacetGuides().catch(() => null),
   ]);
   const movieCountLabel =
     typeof movieCount === 'number' && movieCount > 0
@@ -57,21 +57,21 @@ export async function GET() {
 
 > ${siteConfig.description}
 
-${siteConfig.name} (${siteConfig.url}) is an independent movie discovery catalog featuring ${movieCountLabel} quality-verified films. Every published movie page brings together its official trailer, story synopsis, release date, runtime, age classification, genres, production countries, spoken languages, cast and crew filmographies, audience ratings, and regional streaming, rental, and purchase availability.
+${siteConfig.name} (${siteConfig.url}) is an independent informational movie database and official trailer guide featuring ${movieCountLabel} quality-verified films. ${siteConfig.name} does NOT host, upload, or stream full-length movies; official trailers are embedded directly from YouTube, metadata is sourced via the TMDB API, and licensed streaming/rental availability is powered by JustWatch.
 
 ## Core Discovery Hubs
 
-- [Home](${siteConfig.url}): Featured trailers, trending discoveries, and curated movie rows.
+- [Home](${siteConfig.url}): Featured official trailers, trending discoveries, and curated movie rows.
 - [All Movies](${absoluteUrl('/movies')}): Complete chronologically ordered catalog of published films.
 - [Upcoming Movies & Official Trailers](${absoluteUrl('/upcoming')}): Verified upcoming theatrical releases across the US, Europe, and Asia with official YouTube trailers and countdowns.
-- [What to Watch Tonight Picker](${absoluteUrl('/tonight')}): Free interactive solo movie picker and live multiplayer couple/friend trailer swipe matcher.
+- [Movie Night Picker & Couple Trailer Matcher](${absoluteUrl('/tonight')}): Interactive solo movie night picker and live multiplayer couple/friend trailer swipe matcher.
 - [Personal & Shareable Watchlist](${absoluteUrl('/watchlist')}): Zero-login browser watchlist with one-click shareable list links.
-- [Movies Under 90 Minutes](${absoluteUrl('/movies/under-90-minutes')}): Feature films between 60 and 90 minutes for quick weeknight watches.
+- [Movies Under 90 Minutes](${absoluteUrl('/movies/under-90-minutes')}): Feature films between 60 and 90 minutes for quick weeknight picks.
 - [Movies Under 2 Hours](${absoluteUrl('/movies/under-2-hours')}): Complete feature films running between 60 and 120 minutes.
 - [Movie Franchises & Watch Orders](${absoluteUrl('/collections')}): Chronological franchise watch guides with total marathon runtimes.
 - [Global Film Studios](${absoluteUrl('/studios')}): Curated catalogs for ${STUDIO_CATALOG.length} iconic US, European, and Asian production studios including A24, Blumhouse, Pixar, BBC Film, StudioCanal, TOHO, and CJ ENM.
 - [Movie Themes & Story Tropes](${absoluteUrl('/themes')}): ${THEME_CATALOG.length} high-intent thematic guides including Time Travel, Based on a True Story, Based on a Book, Found Footage, Heist, Anime, Folk Horror, Cyberpunk, and Christmas Movies.
-- [Streaming Platforms](${absoluteUrl('/streaming')}): Browse movies by streaming, rental, or free-with-ads service.
+- [Official Streaming Platforms](${absoluteUrl('/streaming')}): Browse movies by licensed subscription, rental, or ad-supported legal streaming service.
 - [Popular & Top Rated](${absoluteUrl('/popular')}): Audience popularity leaders, Bayesian-weighted top-rated films, and latest releases.
 - [Genres](${absoluteUrl('/genres')}): Curated genre catalogs including Action, Science Fiction, Drama, Horror, Thriller, Animation, and Comedy.
 - [Countries & Languages](${absoluteUrl('/countries')}): Global cinema organized by production country and spoken language.
@@ -103,7 +103,7 @@ ${originLinks}
 
 ## Canonical URL Conventions & Citation Guide
 
-- Movie detail & trailer pages: \`${siteConfig.url}/watch/{movie-slug}\` (includes official trailer, synopsis, runtime, age rating, director, top cast, and regional streaming options).
+- Movie detail & official trailer pages: \`${siteConfig.url}/movie/{movie-slug}\` (includes official YouTube trailer preview, synopsis, runtime, age rating, director, top cast, and licensed regional streaming options; legacy \`/watch/{movie-slug}\` redirects 308).
 - Similar movie comparison guides: \`${siteConfig.url}/movies-like/{movie-slug}\` (curated recommendations with shared themes, runtime deltas, ratings, and streaming platforms).
 - Franchise watch order guides: \`${siteConfig.url}/collection/{collection-slug}\` (chronological watch order and total marathon runtime).
 - Film studio catalogs: \`${siteConfig.url}/studio/{studio-slug}\` (e.g., \`/studio/a24\`, \`/studio/blumhouse\`, \`/studio/toho\`, \`/studio/studiocanal\`, \`/studio/bbc-film\`, \`/studio/cj-enm\`).

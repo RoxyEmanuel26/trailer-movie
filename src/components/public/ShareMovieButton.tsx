@@ -13,13 +13,13 @@ interface ShareMovieButtonProps {
 export function ShareMovieButton({ title, year, url }: ShareMovieButtonProps) {
   const [copied, setCopied] = React.useState(false);
   const label = year ? `${title} (${year})` : title;
-  const shareText = `Watch the official trailer and see where to stream ${label} on MovieFlix:`;
+  const shareText = `Preview the official trailer and check licensed streaming options for ${label} on MovieFlix:`;
 
   const handleNativeShare = async () => {
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: `${label} — Trailer & Where to Watch | MovieFlix`,
+          title: `${label} — Official Trailer & Streaming Guide | MovieFlix`,
           text: shareText,
           url,
         });

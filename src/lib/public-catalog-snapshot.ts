@@ -19,15 +19,28 @@ function reviveDates(key: string, value: unknown) {
   return value;
 }
 
-export async function readPublicSnapshot<T>(key: string, isValid: (value: unknown) => value is T): Promise<T | null> {
+export async function readPublicSnapshotWithAge<T>(
+  key: string,
+  isValid: (value: unknown) => value is T,
+  maxAgeMs = MAX_SNAPSHOT_AGE_MS,
+  options?: { reviveDates?: boolean },
+): Promise<{ data: T; ageMs: number } | null> {
   try {
-    const envelope = JSON.parse(await readFile(snapshotPath(key), 'utf8'), reviveDates);
-    const age = Date.now() - new Date(envelope.savedAt).getTime();
-    if (envelope.version !== 1 || !Number.isFinite(age) || age < -60_000 || age > MAX_SNAPSHOT_AGE_MS) return null;
-    return isValid(envelope.data) ? envelope.data : null;
+    const raw = await readFile(snapshotPath(key), 'utf8');
+    const envelope = options?.reviveDates === false
+      ? JSON.parse(raw)
+      : JSON.parse(raw, reviveDates);
+    const ageMs = Date.now() - new Date(envelope.savedAt).getTime();
+    if (envelope.version !== 1 || !Number.isFinite(ageMs) || ageMs < -60_000 || ageMs > maxAgeMs) return null;
+    return isValid(envelope.data) ? { data: envelope.data, ageMs } : null;
   } catch {
     return null;
   }
+}
+
+export async function readPublicSnapshot<T>(key: string, isValid: (value: unknown) => value is T): Promise<T | null> {
+  const result = await readPublicSnapshotWithAge(key, isValid, MAX_SNAPSHOT_AGE_MS);
+  return result ? result.data : null;
 }
 
 export async function writePublicSnapshot<T>(key: string, data: T) {
@@ -55,7 +68,7 @@ export async function loadPublicDataWithSnapshot<T>(
   } catch (error) {
     if (!isTransientDatabaseError(error)) throw error;
     const data = await readPublicSnapshot(key, isValid);
-    if (!data) throw error;
+    if (data === null) throw error;
     return { data, source: 'snapshot' };
   }
 }
