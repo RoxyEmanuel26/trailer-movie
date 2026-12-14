@@ -3,8 +3,11 @@ import { apiHandler } from '@/lib/api/handler';
 import { successResponse } from '@/lib/api/response';
 import { SearchSchema } from '@/lib/api/schemas';
 import { MovieService } from '@/lib/services/MovieService';
+import { enforceRateLimit, RateLimitTiers, resolveIp } from '@/lib/security/rateLimiter';
 
 export const GET = apiHandler(async (request: NextRequest) => {
+  await enforceRateLimit(resolveIp(request), RateLimitTiers.SEARCH, '/api/search');
+
   const { searchParams } = new URL(request.url);
 
   // Zod validation parses and typecasts the inputs
@@ -20,6 +23,8 @@ export const GET = apiHandler(async (request: NextRequest) => {
     take: 24,
   });
 
-  return successResponse(results);
+  const response = successResponse(results);
+  response.headers.set('Cache-Control', 'public, max-age=30, s-maxage=60, stale-while-revalidate=300');
+  return response;
 });
 

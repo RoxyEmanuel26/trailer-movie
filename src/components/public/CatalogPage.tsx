@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import Link from 'next/link';
 import { ChevronDown, Compass, Film } from 'lucide-react';
 import { MovieCard } from './MovieCard';
@@ -27,6 +27,12 @@ interface CatalogPageProps {
   relatedHeading?: string;
   relatedLinks?: RelatedGuideLink[];
   faqs?: MovieFaqItem[];
+  dateModified?: string | null;
+  itemListOrder?: 'ascending' | 'descending';
+  cardBadges?: Array<string | null>;
+  getCardBadge?: (movie: CatalogMovie, index: number) => string | null;
+  headerSlot?: ReactNode;
+  headerControls?: ReactNode;
 }
 
 export function CatalogPage({
@@ -44,6 +50,12 @@ export function CatalogPage({
   relatedHeading = 'Explore related guides',
   relatedLinks = [],
   faqs = [],
+  dateModified = null,
+  itemListOrder = 'descending',
+  cardBadges,
+  getCardBadge,
+  headerSlot,
+  headerControls,
 }: CatalogPageProps) {
   const canonicalPath = pagePath(path, currentPage);
   const canonicalFullUrl = absoluteUrl(canonicalPath);
@@ -69,6 +81,7 @@ export function CatalogPage({
         url: canonicalFullUrl,
         name: pageTitle,
         description,
+        ...(dateModified ? { dateModified } : {}),
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
         mainEntity: { '@id': listId },
@@ -87,6 +100,14 @@ export function CatalogPage({
         '@type': 'ItemList',
         '@id': listId,
         name: pageTitle,
+        ...(itemListOrder
+          ? {
+              itemListOrder:
+                itemListOrder === 'ascending'
+                  ? 'https://schema.org/ItemListOrderAscending'
+                  : 'https://schema.org/ItemListOrderDescending',
+            }
+          : {}),
         numberOfItems: movies.length,
         itemListElement: movies.map((movie, index) => ({
           '@type': 'ListItem',
@@ -148,13 +169,19 @@ export function CatalogPage({
             ))}
           </dl>
         ) : null}
+        {(headerControls || headerSlot) ? <div className="mt-6">{headerControls || headerSlot}</div> : null}
       </header>
 
       {movies.length ? (
         <>
           <div className="mb-10 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:mb-12 lg:grid-cols-6 lg:gap-y-8">
             {movies.map((movie, index) => (
-              <MovieCard key={movie.id} movie={movie} priority={index < 6} />
+              <MovieCard
+                key={movie.id}
+                movie={movie}
+                priority={index < 6}
+                badge={getCardBadge ? getCardBadge(movie, index) : cardBadges ? (cardBadges[index] ?? null) : null}
+              />
             ))}
           </div>
           <Pagination

@@ -121,6 +121,7 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
             : 'Upcoming Movies & Official Trailers',
         description:
           'Verified upcoming theatrical releases with official YouTube trailers, release dates, and cast guides across the US, Europe, and Asia.',
+        dateModified: new Date().toISOString().slice(0, 10),
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
         mainEntity: { '@id': listId },
@@ -139,6 +140,7 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
         '@type': 'ItemList',
         '@id': listId,
         name: 'Upcoming Movies Release Calendar',
+        itemListOrder: 'https://schema.org/ItemListOrderAscending',
         numberOfItems: movies.length,
         itemListElement: movies.map((movie, index) => ({
           '@type': 'ListItem',
@@ -380,7 +382,7 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
             prefetch={false}
             className="inline-flex min-h-10 items-center rounded-xl border bg-background/80 px-3.5 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
           >
-            Where to Stream
+            Licensed Streaming Guides
           </Link>
         </div>
       </section>

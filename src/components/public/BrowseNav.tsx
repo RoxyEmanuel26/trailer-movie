@@ -146,6 +146,16 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
       onPointerLeave={() => handleClose(180)}
     >
       <Link
+        href="/popular/trending"
+        prefetch={false}
+        className="nav-link"
+        aria-current={pathname === '/popular/trending' ? 'page' : undefined}
+        onPointerEnter={() => handleClose(0)}
+      >
+        Trending
+      </Link>
+
+      <Link
         href="/movies"
         prefetch={false}
         className="nav-link"

@@ -4,6 +4,7 @@ import { DbClient } from './base.types';
 import { AnalyticsRepository } from './AnalyticsRepository';
 import { chooseDailyHero, rankTrendingCandidates } from '../homepage-ranking';
 import { runBoundedQueries } from '../bounded-queries';
+import { buildTmdbTrendingRankMap, getTmdbTrendingRankMap, getTmdbTrendingSnapshot } from '../tmdb/trending';
 
 const homepageMovieInclude = {
   genres: { include: { genre: true } },
@@ -17,6 +18,7 @@ const homepageMovieInclude = {
 // The ranking pools do not need the full Movie row (large text and JSON fields).
 const homepageMovieSelect = {
   id: true,
+  tmdbId: true,
   title: true,
   slug: true,
   posterUrl: true,
@@ -39,6 +41,13 @@ const publicHomepageMovieWhere: Prisma.MovieWhereInput = {
   deletedAt: null,
   importQualityStatus: 'READY',
   posterUrl: { not: null },
+};
+
+const qualityRecentFeatureFilter: Prisma.MovieWhereInput = {
+  AND: [
+    { OR: [{ runtimeMinutes: null }, { runtimeMinutes: { gte: 50 } }] },
+    { OR: [{ voteCount: { gte: 5 } }, { popularity: { gte: 8 } }] },
+  ],
 };
 
 const SYSTEM_SECTION_KEYS = {
@@ -241,16 +250,24 @@ export class HomepageRepository {
     const releasedWhere: Prisma.MovieWhereInput = {
       AND: [publicHomepageMovieWhere, { releaseDate: { not: null, lte: now } }],
     };
+    const recentQualityCutoff = new Date(now.getTime() - 90 * 86_400_000);
+    const genreQualityCutoff = new Date(now.getTime() - 180 * 86_400_000);
 
-    const [popularCandidates, latestCandidates, configuredSections, featuredItems, signals, systemGenres, browseGenres] = await runBoundedQueries([
+    const [popularCandidates, qualityLatestCandidates, configuredSections, featuredItems, signals, systemGenres, browseGenres, tmdbTrendingSnapshot] = await runBoundedQueries([
       () => db.movie.findMany({
         where: releasedWhere,
-        orderBy: [{ popularity: 'desc' }, { voteCount: 'desc' }],
+        orderBy: [{ popularity: 'desc' }, { releaseDate: 'desc' }, { id: 'asc' }],
         take: 240,
         select: homepageMovieSelect,
       }),
       () => db.movie.findMany({
-        where: releasedWhere,
+        where: {
+          AND: [
+            publicHomepageMovieWhere,
+            { releaseDate: { gte: recentQualityCutoff, lte: now } },
+            qualityRecentFeatureFilter,
+          ],
+        },
         orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }],
         take: 60,
         select: homepageMovieSelect,
@@ -266,24 +283,50 @@ export class HomepageRepository {
         select: { id: true, name: true, slug: true },
         orderBy: { name: 'asc' },
       }),
+      () => getTmdbTrendingSnapshot().catch(() => null),
     ] as const, 2);
 
+    const tmdbTrendingMap = buildTmdbTrendingRankMap(tmdbTrendingSnapshot);
+    let latestCandidates = qualityLatestCandidates;
+    if (latestCandidates.filter(isEffectiveHomepageMovie).length < 12) {
+      const fallbackLatest = await db.movie.findMany({
+        where: releasedWhere,
+        orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }],
+        take: 60,
+        select: homepageMovieSelect,
+      });
+      const seenLatest = new Set(latestCandidates.map((m) => m.id));
+      latestCandidates = [...latestCandidates, ...fallbackLatest.filter((m) => !seenLatest.has(m.id))];
+    }
+
+    const trendingTmdbIds = [...tmdbTrendingMap.keys()];
     const activeSignalIds = [...signals.keys()];
-    const activeCandidates = activeSignalIds.length
-      ? await db.movie.findMany({
-          where: { AND: [releasedWhere, { id: { in: activeSignalIds } }] },
-          select: homepageMovieSelect,
-        })
-      : [];
+    const [tmdbTrendingCandidates, activeCandidates] = await runBoundedQueries([
+      () =>
+        trendingTmdbIds.length
+          ? db.movie.findMany({
+              where: { AND: [releasedWhere, { tmdbId: { in: trendingTmdbIds } }] },
+              select: homepageMovieSelect,
+            })
+          : Promise.resolve([]),
+      () =>
+        activeSignalIds.length
+          ? db.movie.findMany({
+              where: { AND: [releasedWhere, { id: { in: activeSignalIds } }] },
+              select: homepageMovieSelect,
+            })
+          : Promise.resolve([]),
+    ] as const, 2);
     // Check the effective trailer after fetching a small indexed candidate pool.
     // The relation OR here forced expensive scans of the entire movie catalog.
     const eligibleLatestCandidates = latestCandidates.filter(isEffectiveHomepageMovie);
-    const candidateMap = new Map([...popularCandidates, ...activeCandidates]
+    const candidateMap = new Map([...tmdbTrendingCandidates, ...popularCandidates, ...activeCandidates]
       .filter(isEffectiveHomepageMovie)
       .map((movie) => [movie.id, movie]));
     const ranked = rankTrendingCandidates(
       [...candidateMap.values()].map((movie) => ({
         ...movie,
+        tmdbTrendingRank: typeof movie.tmdbId === 'number' ? (tmdbTrendingMap.get(movie.tmdbId) ?? null) : null,
         views: signals.get(movie.id)?.views || 0,
         trailerPlays: signals.get(movie.id)?.trailerPlays || 0,
       })),
@@ -305,18 +348,36 @@ export class HomepageRepository {
       ['horror', 'drama', 'comedy'].map((slug) => async () => {
         const genre = genresBySlug.get(slug);
         if (!genre) return;
-        const movies = await db.movie.findMany({
-          where: { AND: [releasedWhere, { genres: { some: { genreId: genre.id } } }] },
+        const qualityMovies = await db.movie.findMany({
+          where: {
+            AND: [
+              publicHomepageMovieWhere,
+              { releaseDate: { gte: genreQualityCutoff, lte: now } },
+              qualityRecentFeatureFilter,
+              { genres: { some: { genreId: genre.id } } },
+            ],
+          },
           orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }],
-          take: 60,
+          take: 48,
           select: homepageMovieSelect,
         });
-        genrePools.set(slug, movies.filter(isEffectiveHomepageMovie));
+        let eligible = qualityMovies.filter(isEffectiveHomepageMovie);
+        if (eligible.length < 10) {
+          const fallbackMovies = await db.movie.findMany({
+            where: { AND: [releasedWhere, { genres: { some: { genreId: genre.id } } }] },
+            orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }],
+            take: 48,
+            select: homepageMovieSelect,
+          });
+          const seenIds = new Set(eligible.map((m) => m.id));
+          eligible = [...eligible, ...fallbackMovies.filter((m) => !seenIds.has(m.id) && isEffectiveHomepageMovie(m))];
+        }
+        genrePools.set(slug, eligible);
       }), 2,
     );
 
     const defaults = [
-      { key: SYSTEM_SECTION_KEYS.trending, title: 'Trending now', type: 'AUTO_TRENDING' as const, sortOrder: 10, source: ranked, viewAllLink: '/popular/most-popular' },
+      { key: SYSTEM_SECTION_KEYS.trending, title: 'Trending now', type: 'AUTO_TRENDING' as const, sortOrder: 10, source: ranked, viewAllLink: '/popular/trending' },
       { key: SYSTEM_SECTION_KEYS.latest, title: 'Latest releases', type: 'AUTO_RECENT' as const, sortOrder: 20, source: eligibleLatestCandidates, viewAllLink: '/popular/latest-releases' },
       { key: SYSTEM_SECTION_KEYS.horror, title: 'Latest in Horror', type: 'GENRE_BASED' as const, sortOrder: 30, source: genrePools.get('horror') || [], genre: genresBySlug.get('horror'), viewAllLink: '/genre/horror' },
       { key: SYSTEM_SECTION_KEYS.drama, title: 'Latest in Drama', type: 'GENRE_BASED' as const, sortOrder: 40, source: genrePools.get('drama') || [], genre: genresBySlug.get('drama'), viewAllLink: '/genre/drama' },
@@ -389,14 +450,21 @@ export class HomepageRepository {
     }
 
     const genres = browseGenres;
+    const trendingSectionMovies = sections.find((section) => section.key === SYSTEM_SECTION_KEYS.trending)?.movies || [];
+    // Include #1 hero in JSON-LD `ItemList#trending` while keeping visual rows deduplicated
+    const trendingForSchema = ranked.length > 0 ? ranked.slice(0, 10) : trendingSectionMovies;
 
     return {
       hero,
       heroHeadline: configuredHero?.customHeadline || hero?.title || null,
       heroBackdrop: configuredHero?.customBackdropUrl || hero?.backdropUrl || null,
+      heroTrendingRank: hero && 'tmdbId' in hero && typeof hero.tmdbId === 'number'
+        ? (tmdbTrendingMap.get(hero.tmdbId) ?? null)
+        : null,
+      trendingUpdatedAt: tmdbTrendingSnapshot?.fetchedAt ?? null,
       sections,
       genres,
-      trending: sections.find((section) => section.key === SYSTEM_SECTION_KEYS.trending)?.movies || ranked.slice(0, 6),
+      trending: trendingForSchema,
     };
   }
 
@@ -454,15 +522,33 @@ export class HomepageRepository {
 
     switch (section.type) {
       case 'AUTO_RECENT': {
-        const recent = await db.movie.findMany({
+        const recentCutoff = new Date(now.getTime() - 90 * 86_400_000);
+        const recentQuality = await db.movie.findMany({
           where: {
-            AND: [publicHomepageMovieWhere, { releaseDate: { not: null, lte: now } }],
+            AND: [
+              publicHomepageMovieWhere,
+              { releaseDate: { gte: recentCutoff, lte: now } },
+              qualityRecentFeatureFilter,
+            ],
           },
           orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }],
           take,
           select: homepageMovieSelect,
         });
-        movies = recent;
+        if (recentQuality.length >= take) {
+          movies = recentQuality;
+        } else {
+          const fallback = await db.movie.findMany({
+            where: {
+              AND: [publicHomepageMovieWhere, { releaseDate: { not: null, lte: now } }],
+            },
+            orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }],
+            take,
+            select: homepageMovieSelect,
+          });
+          const seenIds = new Set(recentQuality.map((m) => m.id));
+          movies = [...recentQuality, ...fallback.filter((m) => !seenIds.has(m.id))].slice(0, take);
+        }
         viewAllLink = '/popular/latest-releases';
         break;
       }
@@ -477,21 +563,46 @@ export class HomepageRepository {
           select: homepageMovieSelect,
         });
         movies = upcoming;
-        viewAllLink = '/movies';
+        viewAllLink = '/upcoming';
         break;
       }
 
       case 'AUTO_TRENDING': {
-        const trending = await db.movie.findMany({
-          where: {
-            AND: [publicHomepageMovieWhere, { releaseDate: { not: null, lte: now } }],
-          },
-          orderBy: [{ popularity: 'desc' }, { releaseDate: 'desc' }],
-          take,
-          select: homepageMovieSelect,
-        });
-        movies = trending;
-        viewAllLink = '/popular/most-popular';
+        const tmdbTrendingMap = await getTmdbTrendingRankMap().catch(() => new Map<number, number>());
+        const trendingTmdbIds = [...tmdbTrendingMap.keys()];
+        const [tmdbMatches, popularFallback] = await runBoundedQueries([
+          () =>
+            trendingTmdbIds.length
+              ? db.movie.findMany({
+                  where: {
+                    AND: [publicHomepageMovieWhere, { releaseDate: { not: null, lte: now } }, { tmdbId: { in: trendingTmdbIds } }],
+                  },
+                  select: homepageMovieSelect,
+                })
+              : Promise.resolve([]),
+          () =>
+            db.movie.findMany({
+              where: {
+                AND: [publicHomepageMovieWhere, { releaseDate: { not: null, lte: now } }],
+              },
+              orderBy: [{ popularity: 'desc' }, { releaseDate: 'desc' }, { id: 'asc' }],
+              take: Math.max(take, 24),
+              select: homepageMovieSelect,
+            }),
+        ] as const, 2);
+        const merged = new Map(
+          [...tmdbMatches, ...popularFallback].map((movie) => [movie.id, movie]),
+        );
+        movies = rankTrendingCandidates(
+          [...merged.values()].map((movie) => ({
+            ...movie,
+            tmdbTrendingRank: typeof movie.tmdbId === 'number' ? (tmdbTrendingMap.get(movie.tmdbId) ?? null) : null,
+            views: 0,
+            trailerPlays: 0,
+          })),
+          now,
+        ).slice(0, take);
+        viewAllLink = '/popular/trending';
         break;
       }
 

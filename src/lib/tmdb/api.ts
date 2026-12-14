@@ -52,6 +52,45 @@ export async function getPerson(id: number): Promise<TmdbPerson> {
 }
 
 /**
+ * Fetches TMDB official trending movies for the day or week.
+ */
+export async function getTrendingMovies(
+  timeWindow: 'day' | 'week' = 'day',
+  page = 1,
+): Promise<TmdbSearchResponse<TmdbMovie>> {
+  return tmdbFetch<TmdbSearchResponse<TmdbMovie>>(`/trending/movie/${timeWindow}`, {
+    params: {
+      language: 'en-US',
+      page,
+    },
+  });
+}
+
+/**
+ * Fetches TMDB current popular movies list (1 lightweight call per page).
+ */
+export async function getPopularMovies(page = 1): Promise<TmdbSearchResponse<TmdbMovie>> {
+  return tmdbFetch<TmdbSearchResponse<TmdbMovie>>('/movie/popular', {
+    params: {
+      language: 'en-US',
+      page,
+    },
+  });
+}
+
+/**
+ * Fetches TMDB movies currently playing in theaters (1 lightweight call per page).
+ */
+export async function getNowPlayingMovies(page = 1): Promise<TmdbSearchResponse<TmdbMovie>> {
+  return tmdbFetch<TmdbSearchResponse<TmdbMovie>>('/movie/now_playing', {
+    params: {
+      language: 'en-US',
+      page,
+    },
+  });
+}
+
+/**
  * Search movies by text query
  */
 export async function searchMovies(

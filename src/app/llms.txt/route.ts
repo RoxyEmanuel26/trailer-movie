@@ -2,7 +2,9 @@ import { STREAMING_CATALOG } from '@/lib/streaming-catalog';
 import { ORIGIN_CATALOG, POPULAR_CATALOG } from '@/lib/public-catalog';
 import { STUDIO_CATALOG } from '@/lib/studio-catalog';
 import { THEME_CATALOG } from '@/lib/theme-catalog';
+import { DECADE_CATALOG } from '@/lib/decade-catalog';
 import { absoluteUrl, siteConfig } from '@/lib/site-config';
+import { moviePath } from '@/lib/public-routes';
 import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { MovieService } from '@/lib/services/MovieService';
 import { createMemoryCache } from '@/lib/memory-cache';
@@ -15,16 +17,19 @@ const llmsMovieCountCache = createMemoryCache<number>({
 });
 
 export async function GET() {
-  const [movieCount, facetGuides] = await Promise.all([
+  const [movieCount, facetGuides, liveTrending, releaseYearStats] = await Promise.all([
     llmsMovieCountCache
       .getOrLoad('indexable-movie-count', () => SeoRepository.countIndexableMovies())
       .catch(() => null),
     MovieService.getCachedIndexableFacetGuides().catch(() => null),
+    MovieService.getLiveTrendingCatalog('day', 10).catch(() => null),
+    MovieService.listPublishedReleaseYearStats().catch(() => []),
   ]);
   const movieCountLabel =
     typeof movieCount === 'number' && movieCount > 0
       ? movieCount.toLocaleString('en-US')
       : 'over 79,000';
+  const lastUpdatedIso = (liveTrending?.fetchedAt || new Date().toISOString()).slice(0, 10);
   const latestActionYear = facetGuides?.genreYear
     .filter((entry) => entry.genreSlug === 'action')
     .sort((a, b) => b.year - a.year)[0]?.year;
@@ -38,6 +43,18 @@ export async function GET() {
     ? `- [Best Horror Movies of ${latestHorrorYear}](${absoluteUrl(`/genre/horror/${latestHorrorYear}`)}): ${latestHorrorYear} horror films ranked by popularity and release date.`
     : `- [Best Horror Movies](${absoluteUrl('/genre/horror')}): Horror films ranked by popularity and release date.`;
 
+  const trendingLines =
+    liveTrending && liveTrending.movies.length > 0
+      ? liveTrending.movies
+          .slice(0, 10)
+          .map((movie, idx) => {
+            const year = movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null;
+            const rating = movie.voteAverage ? ` · ★ ${movie.voteAverage.toFixed(1)}` : '';
+            return `- #${idx + 1} [${movie.title}${year ? ` (${year})` : ''}](${absoluteUrl(moviePath(movie.slug))})${rating}`;
+          })
+          .join('\n')
+      : `- [Trending Movies Today](${absoluteUrl('/popular/trending')}): Live daily and weekly TMDB trending movies with official trailers.`;
+
   const streamingLinks = STREAMING_CATALOG.slice(0, 18)
     .map((item) => `- [${item.label} Movies](${absoluteUrl(`/streaming/${item.slug}`)}): ${item.tagline}`)
     .join('\n');
@@ -45,6 +62,17 @@ export async function GET() {
   const popularLinks = POPULAR_CATALOG.map(
     (item) => `- [${item.label}](${absoluteUrl(`/popular/${item.slug}`)}): ${item.description}`
   ).join('\n');
+
+  const yearCountMap = new Map(releaseYearStats.map((row) => [row.year, Number(row.count)]));
+  const activeDecades = DECADE_CATALOG.filter((item) => {
+    if (releaseYearStats.length === 0) return item.startYear >= 2010;
+    let total = 0;
+    for (let y = item.startYear; y <= item.endYear; y += 1) total += yearCountMap.get(y) || 0;
+    return total >= 3;
+  });
+  const decadeLinks = activeDecades
+    .map((item) => `- [${item.label}](${absoluteUrl(`/decade/${item.slug}`)}): ${item.description}`)
+    .join('\n');
 
   const originLinks = ORIGIN_CATALOG.slice(0, 18)
     .map(
@@ -57,11 +85,18 @@ export async function GET() {
 
 > ${siteConfig.description}
 
+Last updated: ${lastUpdatedIso}
+
 ${siteConfig.name} (${siteConfig.url}) is an independent informational movie database and official trailer guide featuring ${movieCountLabel} quality-verified films. ${siteConfig.name} does NOT host, upload, or stream full-length movies; official trailers are embedded directly from YouTube, metadata is sourced via the TMDB API, and licensed streaming/rental availability is powered by JustWatch.
+
+## Currently Trending Movies
+
+${trendingLines}
 
 ## Core Discovery Hubs
 
-- [Home](${siteConfig.url}): Featured official trailers, trending discoveries, and curated movie rows.
+- [Home](${siteConfig.url}): Featured official trailers, live TMDB trending discoveries, and curated movie rows.
+- [Trending Movies Today](${absoluteUrl('/popular/trending')}): Live daily and weekly TMDB trending chart with official YouTube trailers and streaming guides.
 - [All Movies](${absoluteUrl('/movies')}): Complete chronologically ordered catalog of published films.
 - [Upcoming Movies & Official Trailers](${absoluteUrl('/upcoming')}): Verified upcoming theatrical releases across the US, Europe, and Asia with official YouTube trailers and countdowns.
 - [Movie Night Picker & Couple Trailer Matcher](${absoluteUrl('/tonight')}): Interactive solo movie night picker and live multiplayer couple/friend trailer swipe matcher.
@@ -72,10 +107,10 @@ ${siteConfig.name} (${siteConfig.url}) is an independent informational movie dat
 - [Global Film Studios](${absoluteUrl('/studios')}): Curated catalogs for ${STUDIO_CATALOG.length} iconic US, European, and Asian production studios including A24, Blumhouse, Pixar, BBC Film, StudioCanal, TOHO, and CJ ENM.
 - [Movie Themes & Story Tropes](${absoluteUrl('/themes')}): ${THEME_CATALOG.length} high-intent thematic guides including Time Travel, Based on a True Story, Based on a Book, Found Footage, Heist, Anime, Folk Horror, Cyberpunk, and Christmas Movies.
 - [Official Streaming Platforms](${absoluteUrl('/streaming')}): Browse movies by licensed subscription, rental, or ad-supported legal streaming service.
-- [Popular & Top Rated](${absoluteUrl('/popular')}): Audience popularity leaders, Bayesian-weighted top-rated films, and latest releases.
+- [Popular & Top Rated](${absoluteUrl('/popular')}): Live trending charts, audience popularity leaders, Bayesian-weighted top-rated films, and latest releases.
 - [Genres](${absoluteUrl('/genres')}): Curated genre catalogs including Action, Science Fiction, Drama, Horror, Thriller, Animation, and Comedy.
 - [Countries & Languages](${absoluteUrl('/countries')}): Global cinema organized by production country and spoken language.
-- [Release Years](${absoluteUrl('/years')}): Year-by-year film archives from classic cinema to current releases.
+- [Release Years & Decades](${absoluteUrl('/years')}): Year-by-year and decade-by-decade film archives from 1950s classics to 2020s theatrical releases.
 
 ## Curated Cross-Facet Guides
 
@@ -87,6 +122,10 @@ ${horrorGuideLine}
 - [Best Japanese Animation Movies](${absoluteUrl('/origin/japan-japanese/animation')}): Japanese anime feature films and theatrical animation.
 - [Best Indonesian Horror Movies](${absoluteUrl('/origin/indonesia-indonesian/horror')}): Indonesian horror releases with trailers and regional streaming guides.
 
+## Cinema Decade Guides
+
+${decadeLinks}
+
 ## Streaming Platform Guides
 
 ${streamingLinks}
@@ -94,7 +133,7 @@ ${streamingLinks}
 ## Rankings & Release Feeds
 
 ${popularLinks}
-- [RSS Feed](${absoluteUrl('/feed.xml')}): Latest quality-verified movies and trailers added to ${siteConfig.name}.
+- [RSS Feed](${absoluteUrl('/feed.xml')}): Live trending and latest quality-verified movies and trailers on ${siteConfig.name}.
 - [XML Sitemap Index](${absoluteUrl('/sitemap.xml')}): Complete sharded index of core pages, cross-facet guides, movie pages, and cast/crew profiles.
 
 ## Global Cinema Hubs
@@ -108,6 +147,7 @@ ${originLinks}
 - Franchise watch order guides: \`${siteConfig.url}/collection/{collection-slug}\` (chronological watch order and total marathon runtime).
 - Film studio catalogs: \`${siteConfig.url}/studio/{studio-slug}\` (e.g., \`/studio/a24\`, \`/studio/blumhouse\`, \`/studio/toho\`, \`/studio/studiocanal\`, \`/studio/bbc-film\`, \`/studio/cj-enm\`).
 - Thematic & story trope guides: \`${siteConfig.url}/theme/{theme-slug}\` (e.g., \`/theme/time-travel\`, \`/theme/based-on-true-story\`, \`/theme/christmas\`, \`/theme/found-footage\`, \`/theme/heist\`).
+- Cinema decade guides: \`${siteConfig.url}/decade/{decade-slug}\` (e.g., \`/decade/2020s\`, \`/decade/2010s\`, \`/decade/1990s\`, \`/decade/1980s\`).
 - Cast & crew filmography pages: \`${siteConfig.url}/person/{person-slug}\` (includes biography, personal details, and published catalog filmography).
 - Genre pages: \`${siteConfig.url}/genre/{genre-slug}\`
 - Genre by release year guides: \`${siteConfig.url}/genre/{genre-slug}/{yyyy}\`
@@ -121,7 +161,7 @@ ${originLinks}
 ## Methodology & Trust
 
 - [About ${siteConfig.name}](${absoluteUrl('/about')}): Editorial purpose, independence, and data attribution (TMDB & JustWatch).
-- [Catalog & Rating Methodology](${absoluteUrl('/methodology')}): Publication quality gates (requiring released status, synopsis, poster, genre, and active trailer) and Bayesian top-rated ranking formula (minimum 50 votes).
+- [Catalog & Rating Methodology](${absoluteUrl('/methodology')}): Publication quality gates (requiring verified released or upcoming theatrical status, synopsis, poster, genre, and active official trailer) and Bayesian top-rated ranking formula (minimum 50 votes).
 `;
 
   return new Response(content, {

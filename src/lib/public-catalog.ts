@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 
-export type PopularMode = 'most-popular' | 'top-rated' | 'latest-releases';
+export type PopularMode = 'trending' | 'most-popular' | 'top-rated' | 'latest-releases';
 
 export interface PopularCatalogItem {
   slug: PopularMode;
@@ -17,6 +17,11 @@ export interface OriginCatalogItem {
 }
 
 export const POPULAR_CATALOG: PopularCatalogItem[] = [
+  {
+    slug: 'trending',
+    label: 'Trending today',
+    description: 'Live daily and weekly trending movies synced from TMDB with official YouTube trailers, cast guides, and licensed streaming options.',
+  },
   {
     slug: 'most-popular',
     label: 'Most popular',

@@ -23,16 +23,16 @@ const INDEX_STATEMENTS = [
     sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movies_public_original_title_trgm_idx" ON "public"."movies" USING GIN ("originalTitle" gin_trgm_ops) WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL AND "originalTitle" IS NOT NULL)`,
   },
   {
-    name: 'movies_public_fts_idx',
-    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movies_public_fts_idx" ON "public"."movies" USING GIN (to_tsvector('simple', coalesce("title", '') || ' ' || coalesce("originalTitle", ''))) WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL)`,
+    name: 'movies_public_vote_avg_desc_idx',
+    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movies_public_vote_avg_desc_idx" ON "public"."movies" USING btree ("voteAverage" DESC NULLS LAST, "voteCount" DESC NULLS LAST, "id" ASC) WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL)`,
+  },
+  {
+    name: 'movies_public_title_asc_idx',
+    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movies_public_title_asc_idx" ON "public"."movies" USING btree ("title" ASC, "id" ASC) WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL)`,
   },
   {
     name: 'movies_public_release_year_idx',
     sql: `CREATE INDEX IF NOT EXISTS "movies_public_release_year_idx" ON "public"."movies" USING btree ("releaseDate") INCLUDE ("updatedAt") WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL AND "releaseDate" IS NOT NULL)`,
-  },
-  {
-    name: 'people_name_trgm_idx',
-    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "people_name_trgm_idx" ON "public"."people" USING GIN ("name" gin_trgm_ops)`,
   },
   {
     name: 'idx_people_sitemap_bio160',
@@ -43,8 +43,8 @@ const INDEX_STATEMENTS = [
     sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movies_public_id_stats_idx" ON "public"."movies" USING btree ("id") INCLUDE ("releaseDate", "popularity", "voteAverage", "voteCount") WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL)`,
   },
   {
-    name: 'movies_public_runtime_idx',
-    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movies_public_runtime_idx" ON "public"."movies" USING btree ("runtimeMinutes") INCLUDE ("id", "releaseDate", "popularity") WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL AND "runtimeMinutes" IS NOT NULL)`,
+    name: 'movies_public_runtime_stats_idx',
+    sql: `CREATE INDEX CONCURRENTLY IF NOT EXISTS "movies_public_runtime_stats_idx" ON "public"."movies" USING btree ("runtimeMinutes") INCLUDE ("id", "releaseDate", "popularity", "voteAverage") WHERE ("status" = 'PUBLISHED'::"MovieStatus" AND "deletedAt" IS NULL AND "runtimeMinutes" IS NOT NULL)`,
   },
   {
     name: 'movies_public_ready_updated_idx',

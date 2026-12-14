@@ -49,13 +49,13 @@ export default async function SearchPage({ searchParams }: PageProps) {
   let orderBy: any = [{ createdAt: 'desc' }, { id: 'asc' }];
   // Keep sort keys aligned with partial public B-tree indexes so /search never falls back to a 9s heap sort
   if (sort === 'popularity_desc') orderBy = [{ popularity: 'desc' }, { releaseDate: 'desc' }, { id: 'asc' }];
-  if (sort === 'voteAverage_desc') orderBy = [{ voteAverage: { sort: 'desc', nulls: 'last' } }, { voteCount: 'desc' }, { id: 'asc' }];
+  if (sort === 'voteAverage_desc') orderBy = [{ voteAverage: { sort: 'desc', nulls: 'last' } }, { voteCount: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }];
   if (sort === 'releaseDate_desc') orderBy = [{ releaseDate: { sort: 'desc', nulls: 'last' } }, { popularity: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }];
   if (sort === 'releaseDate_asc') orderBy = [{ releaseDate: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }];
   if (sort === 'title_asc') orderBy = [{ title: 'asc' }, { id: 'asc' }];
   if (sort === 'title_desc') orderBy = [{ title: 'desc' }, { id: 'asc' }];
 
-  const [{ data: movies, total: totalMovies }, genres] = await Promise.all([
+  const [{ data: movies, total: totalMovies, totalCapped }, genres] = await Promise.all([
     MovieService.searchMovies({
       skip,
       take: itemsPerPage,
@@ -78,9 +78,9 @@ export default async function SearchPage({ searchParams }: PageProps) {
         </h1>
         <p className="mt-4 text-sm text-muted-foreground">
           <span className="font-semibold tabular-nums text-foreground">
-            {totalMovies.toLocaleString()}
+            {`${totalMovies.toLocaleString('en-US')}${totalCapped ? '+' : ''}`}
           </span>{' '}
-          {totalMovies === 1 ? 'result' : 'results'} on MovieFlix
+          {totalMovies === 1 && !totalCapped ? 'result' : 'results'} on MovieFlix
         </p>
       </div>
 

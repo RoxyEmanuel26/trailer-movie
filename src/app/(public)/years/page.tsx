@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { CatalogHub } from '@/components/public/CatalogHub';
+import { DECADE_CATALOG } from '@/lib/decade-catalog';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
 
@@ -55,13 +57,58 @@ export default async function YearsPage() {
       ? `Navigate ${totalMovies.toLocaleString()} published films and trailers across ${years.length} release years (${oldestYear}–${newestYear}), organized chronologically with verified cast and streaming metadata.`
       : 'Move through the MovieFlix timeline and discover published films grouped by their original release year.';
 
+  const decadeCountMap = new Map<number, number>();
+  for (const item of allYears) {
+    const decadeStart = Math.floor(item.year / 10) * 10;
+    decadeCountMap.set(decadeStart, (decadeCountMap.get(decadeStart) || 0) + Number(item.count));
+  }
+  const activeDecades = DECADE_CATALOG.map((decade) => ({
+    ...decade,
+    count: decadeCountMap.get(decade.startYear) || 0,
+  })).filter((decade) => decade.count >= 3);
+
   return (
-    <CatalogHub
-      eyebrow="Browse the timeline"
-      title="Movies by release year"
-      description={hubDescription}
-      path="/years"
-      items={items}
-    />
+    <>
+      {activeDecades.length > 0 ? (
+        <section
+          aria-labelledby="browse-by-decade-heading"
+          className="mx-auto max-w-[90rem] px-4 pt-8 sm:px-6 sm:pt-12 lg:px-8 lg:pt-14"
+        >
+          <div className="rounded-2xl border bg-card/55 p-5 sm:p-7">
+            <p className="eyebrow mb-2">Cinema decades</p>
+            <h2 id="browse-by-decade-heading" className="text-xl font-semibold tracking-[-0.03em] sm:text-2xl">
+              Browse movies by decade
+            </h2>
+            <p className="mt-2 max-w-[65ch] text-sm leading-6 text-muted-foreground">
+              Jump straight into curated cinema eras with official trailers, audience rankings, and licensed streaming guides.
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+              {activeDecades.map((decade) => (
+                <Link
+                  key={decade.slug}
+                  href={`/decade/${decade.slug}`}
+                  prefetch={false}
+                  className="group flex flex-col rounded-xl border bg-background/80 px-3.5 py-3 transition hover:border-primary/45 hover:bg-background"
+                >
+                  <span className="text-base font-semibold tracking-tight text-foreground group-hover:text-primary">
+                    {decade.shortLabel}
+                  </span>
+                  <span className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                    {decade.startYear}–{decade.endYear} · {decade.count.toLocaleString('en-US')} films
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : null}
+      <CatalogHub
+        eyebrow="Browse the timeline"
+        title="Movies by release year"
+        description={hubDescription}
+        path="/years"
+        items={items}
+      />
+    </>
   );
 }

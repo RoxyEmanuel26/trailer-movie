@@ -191,6 +191,19 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
         >
           <div className="flex flex-col gap-1">
             <Link
+              href="/popular/trending"
+              prefetch={false}
+              aria-current={pathname === '/popular/trending' ? 'page' : undefined}
+              className={cn(
+                'mobile-nav-link font-semibold text-primary',
+                pathname === '/popular/trending' && 'bg-muted'
+              )}
+              onClick={closeMenu}
+            >
+              Trending today
+            </Link>
+
+            <Link
               href="/movies"
               prefetch={false}
               aria-current={pathname === '/movies' ? 'page' : undefined}

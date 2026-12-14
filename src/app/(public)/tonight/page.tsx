@@ -68,12 +68,31 @@ export default async function TonightPickerPage({ searchParams }: PageProps) {
     '@context': 'https://schema.org',
     '@graph': [
       {
+        '@type': 'WebPage',
+        '@id': `${canonicalUrl}#webpage`,
+        url: canonicalUrl,
+        name: 'MovieFlix Tonight — Movie Night Picker & Couple Matcher',
+        description:
+          'Interactive movie night picker and multiplayer couple/friend trailer swipe matcher covering US, European, and Asian films.',
+        isPartOf: { '@id': websiteSchemaId() },
+        publisher: { '@id': organizationSchemaId() },
+        mainEntity: { '@id': `${canonicalUrl}#app` },
+      },
+      {
         '@type': 'WebApplication',
         '@id': `${canonicalUrl}#app`,
         name: 'MovieFlix Tonight — Movie Night Picker & Couple Matcher',
         url: canonicalUrl,
         applicationCategory: 'EntertainmentApplication',
         operatingSystem: 'Any',
+        browserRequirements: 'Requires JavaScript and a modern web browser',
+        featureList: [
+          'Solo 30-second movie night trailer swipe deck',
+          'Live 2-player synced couple and friend room matching',
+          'Trending Now, mood, runtime, region, and licensed streaming platform filters',
+          'Zero signup required',
+        ],
+        screenshot: absoluteUrl('/tonight/opengraph-image'),
         offers: {
           '@type': 'Offer',
           price: '0',

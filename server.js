@@ -239,10 +239,54 @@ function getPublicCachePolicy(pathname) {
   };
 }
 
+let nextValidateFlightRouterState = null;
+try {
+  nextValidateFlightRouterState = require('next/dist/server/app-render/parse-and-validate-flight-router-state')
+    .parseAndValidateFlightRouterState;
+} catch {}
+
+function isValidRouterStateHeader(rawVal) {
+  if (rawVal === undefined) return true;
+  if (typeof nextValidateFlightRouterState === 'function') {
+    try {
+      nextValidateFlightRouterState(rawVal);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (Array.isArray(rawVal) || typeof rawVal !== 'string' || !rawVal || rawVal.length > 40_000) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(decodeURIComponent(rawVal));
+    return Array.isArray(parsed) && parsed.length >= 2 && parsed.length <= 6;
+  } catch {
+    return false;
+  }
+}
+
 function installPublicCacheHeaderHook() {
   const origEmit = http.Server.prototype.emit;
   http.Server.prototype.emit = function (event, req, res) {
     if (event === 'request' && req && res) {
+      // Reject malformed/fuzzed/legacy Next-Router-State-Tree headers before Next.js
+      // app-render throws noisy 500 stack traces ("The router state header was sent
+      // but could not be parsed."). Returning 400 text/plain causes stale Next.js
+      // browser tabs to fall back cleanly to MPA navigation while blocking scanners
+      // with zero DB/SSR overhead.
+      const rawRouterState = req.headers && req.headers['next-router-state-tree'];
+      if (rawRouterState !== undefined && !isValidRouterStateHeader(rawRouterState)) {
+        if (req.headers['rsc'] !== undefined) {
+          res.statusCode = 400;
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+          res.end('Invalid router state header');
+          return true;
+        }
+        delete req.headers['next-router-state-tree'];
+      }
       res.__movieflixReq = req;
     }
     return origEmit.apply(this, arguments);
@@ -685,9 +729,11 @@ function scheduleSitemapWarmup(port) {
     // (`indexable-facet-guides.json`, `streaming-group-counts.json`) exist on disk
     // before warming hub pages and `/llms.txt`.
     void runWarmup(false).finally(() => warmCoreHubs());
+    // Periodic check only regenerates genuinely expired sitemap snapshots; real catalog
+    // mutations (daily auto-import, drain, admin edits) call __movieflixTriggerSitemapRefresh().
     setInterval(() => {
-      void runWarmup(true);
-    }, 4 * 3600 * 1000).unref();
+      void runWarmup(false);
+    }, 6 * 3600 * 1000).unref();
 
     if (process.env.ENABLE_AUTO_DAILY_IMPORT === 'true' && revalidationSecret) {
       // Wait 3 minutes after boot so core hubs & initial sitemap warmup finish first,

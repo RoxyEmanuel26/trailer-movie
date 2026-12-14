@@ -11,6 +11,7 @@ import { MovieRepository } from '../repositories/MovieRepository';
 import { MovieService } from './MovieService';
 import { PersonRepository } from '../repositories/PersonRepository';
 import { ORIGIN_CATALOG, POPULAR_CATALOG } from '../public-catalog';
+import { DECADE_CATALOG } from '../decade-catalog';
 import { STREAMING_CATALOG } from '../streaming-catalog';
 import { STUDIO_CATALOG } from '../studio-catalog';
 import { THEME_CATALOG } from '../theme-catalog';
@@ -460,7 +461,7 @@ export class SeoService {
         url: absoluteUrl(`/popular/${item.slug}`),
         lastModified: homepageLastModified,
         changeFrequency: 'daily',
-        priority: 0.7,
+        priority: item.slug === 'trending' ? 0.9 : 0.7,
       })
     );
     streamingCounts.filter(({ total }) => total >= 3).forEach(({ item }) =>
@@ -503,6 +504,21 @@ export class SeoService {
         priority: 0.6,
       })
     );
+    const yearCountByYear = new Map(years.map((item) => [item.year, Number(item.count)]));
+    DECADE_CATALOG.forEach((item) => {
+      let decadeTotal = 0;
+      for (let y = item.startYear; y <= item.endYear; y += 1) {
+        decadeTotal += yearCountByYear.get(y) || 0;
+      }
+      if (decadeTotal >= 3) {
+        sitemap.push({
+          url: absoluteUrl(`/decade/${item.slug}`),
+          lastModified: homepageLastModified,
+          changeFrequency: 'weekly',
+          priority: 0.7,
+        });
+      }
+    });
     upcomingYears.forEach((item) =>
       sitemap.push({
         url: absoluteUrl(`/upcoming/${item.year}`),
@@ -691,7 +707,7 @@ export class SeoService {
    * Generate RSS Feed XML
    */
   static async generateRssFeed() {
-    return rssFeedCache.getOrLoad('rss-feed-v2', async () => {
+    return rssFeedCache.getOrLoad('rss-feed-v3', async () => {
       const movies = await SeoRepository.getRssFeedData();
       const feedUrl = absoluteUrl('/feed.xml');
       const latestActivity = movies.reduce<Date | null>((latest, movie) => {
@@ -706,12 +722,15 @@ export class SeoService {
           const itemTitle = year ? `${m.title} (${year})` : m.title;
           const itemUrl = escapeXml(absoluteUrl(moviePath(m.slug)));
           const poster = m.posterUrl ? getTmdbImageUrl(m.posterUrl, 500) : null;
-          const pubDate = (m.releaseDate && m.releaseDate > m.createdAt ? m.releaseDate : m.createdAt).toUTCString();
+          const pubDate = (m.updatedAt || (m.releaseDate && m.releaseDate > m.createdAt ? m.releaseDate : m.createdAt)).toUTCString();
           const categories = (m.genres || [])
             .map((g) => `<category><![CDATA[${escapeCdata(g.genre.name)}]]></category>`)
             .join('');
           const mediaTag = poster
             ? `<media:thumbnail url="${escapeXml(poster)}" width="500" />`
+            : '';
+          const trailerNote = m.youtubeTrailerId
+            ? ` Official YouTube trailer preview & licensed streaming guide available on ${siteConfig.name}.`
             : '';
 
           return `
@@ -720,7 +739,7 @@ export class SeoService {
         <link>${itemUrl}</link>
         <guid isPermaLink="true">${itemUrl}</guid>
         <pubDate>${escapeXml(pubDate)}</pubDate>
-        <description><![CDATA[${escapeCdata(m.synopsis || `Watch the official trailer for ${itemTitle} on MovieFlix.`)}]]></description>
+        <description><![CDATA[${escapeCdata((m.synopsis || `Preview the official trailer for ${itemTitle} on MovieFlix.`) + trailerNote)}]]></description>
         ${categories}
         ${mediaTag}
       </item>`;
@@ -730,7 +749,7 @@ export class SeoService {
       return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
   <channel>
-    <title>${escapeXml(siteConfig.name)} — Latest Movies &amp; Official Trailers</title>
+    <title>${escapeXml(siteConfig.name)} — Trending &amp; Latest Official Movie Trailers</title>
     <link>${escapeXml(siteConfig.url)}</link>
     <atom:link href="${escapeXml(feedUrl)}" rel="self" type="application/rss+xml" />
     <description>${escapeXml(siteConfig.description)}</description>

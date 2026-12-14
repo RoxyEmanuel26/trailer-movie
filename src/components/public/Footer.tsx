@@ -36,6 +36,15 @@ export async function Footer() {
           <ul className="flex flex-col text-sm text-muted-foreground">
             <li>
               <Link
+                href="/popular/trending"
+                prefetch={false}
+                className="flex min-h-11 items-center font-medium text-foreground hover:text-primary"
+              >
+                Trending Today
+              </Link>
+            </li>
+            <li>
+              <Link
                 href="/movies"
                 prefetch={false}
                 className="flex min-h-11 items-center hover:text-foreground"

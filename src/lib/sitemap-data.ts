@@ -5,6 +5,8 @@ import { readPublicSnapshotWithAge, writePublicSnapshot } from './public-catalog
 import { HOMEPAGE_CATALOG_TAG } from './homepage-cache';
 
 const SITEMAP_COUNT_FRESH_TTL_MS = 6 * 3_600_000;
+const PERSON_COUNT_FRESH_TTL_MS = 24 * 3_600_000;
+const PERSON_COUNT_FORCE_MIN_AGE_MS = 6 * 3_600_000;
 const SITEMAP_COUNT_DISK_MAX_AGE_MS = 7 * 24 * 3_600_000;
 const SITEMAP_COUNT_FAILURE_BACKOFF_MS = 15 * 60_000;
 const PERSON_COUNT_SNAPSHOT_KEY = 'sitemap-person-count';
@@ -82,10 +84,11 @@ const refreshPersonCount = () => {
 
 const loadPersonCount = async (forceRefresh = false) => {
   const state = getSitemapCountState();
+  const memAgeMs = Date.now() - state.lastPersonCountAt;
   if (
-    !forceRefresh &&
     state.lastKnownPersonPageCount !== null &&
-    Date.now() - state.lastPersonCountAt < SITEMAP_COUNT_FRESH_TTL_MS
+    ((!forceRefresh && memAgeMs < PERSON_COUNT_FRESH_TTL_MS) ||
+      (forceRefresh && memAgeMs < PERSON_COUNT_FORCE_MIN_AGE_MS))
   ) {
     return state.lastKnownPersonPageCount;
   }
@@ -100,7 +103,10 @@ const loadPersonCount = async (forceRefresh = false) => {
     const inFailureBackoff =
       state.lastPersonFailureAt > 0 &&
       Date.now() - state.lastPersonFailureAt < SITEMAP_COUNT_FAILURE_BACKOFF_MS;
-    if ((forceRefresh || disk.ageMs > SITEMAP_COUNT_FRESH_TTL_MS) && !inFailureBackoff) {
+    const shouldBackgroundRefresh =
+      disk.ageMs > PERSON_COUNT_FRESH_TTL_MS ||
+      (forceRefresh && disk.ageMs > PERSON_COUNT_FORCE_MIN_AGE_MS);
+    if (shouldBackgroundRefresh && !inFailureBackoff) {
       void refreshPersonCount().catch(() => undefined);
     }
     return disk.data;

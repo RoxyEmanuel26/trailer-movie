@@ -24,6 +24,39 @@ test('cold-start ranking falls back to strong catalog signals', () => {
   assert.equal(ranked[0].coldStart, true);
 });
 
+test('low-traffic stray clicks (1-2 views across 30 obscure movies) stay in cold-start and never beat TMDB Trending or blockbusters', () => {
+  const obscureNoise = Array.from({ length: 30 }, (_, idx) => ({
+    id: `obscure-short-${idx}`,
+    popularity: 0.4,
+    voteCount: 0,
+    runtimeMinutes: 19,
+    releaseDate: now,
+    views: idx === 0 ? 2 : 1,
+    trailerPlays: idx < 3 ? 1 : 0,
+  }));
+  const ranked = rankTrendingCandidates([
+    ...obscureNoise,
+    { id: 'blockbuster', popularity: 835, voteCount: 2429, runtimeMinutes: 145, releaseDate: now, views: 0, trailerPlays: 0 },
+    { id: 'tmdb-rank-2', popularity: 106, voteCount: 385, runtimeMinutes: 112, releaseDate: now, tmdbTrendingRank: 2, views: 0, trailerPlays: 0 },
+    { id: 'tmdb-rank-1', popularity: 122, voteCount: 125, runtimeMinutes: 118, releaseDate: now, tmdbTrendingRank: 1, views: 0, trailerPlays: 0 },
+  ], now);
+  assert.equal(ranked[0].coldStart, true);
+  assert.equal(ranked[0].id, 'tmdb-rank-1');
+  assert.equal(ranked[1].id, 'tmdb-rank-2');
+  assert.equal(ranked[2].id, 'blockbuster');
+});
+
+test('TMDB Trending rank order takes top priority even when mature engagement is active', () => {
+  const ranked = rankTrendingCandidates([
+    { id: 'engaged', popularity: 10, voteCount: 50, runtimeMinutes: 95, releaseDate: now, views: 30, trailerPlays: 10 },
+    { id: 'tmdb-2', popularity: 120, voteCount: 400, runtimeMinutes: 110, releaseDate: now, tmdbTrendingRank: 2, views: 0, trailerPlays: 0 },
+    { id: 'tmdb-1', popularity: 250, voteCount: 900, runtimeMinutes: 130, releaseDate: now, tmdbTrendingRank: 1, views: 0, trailerPlays: 0 },
+  ], now);
+  assert.equal(ranked[0].id, 'tmdb-1');
+  assert.equal(ranked[1].id, 'tmdb-2');
+  assert.equal(ranked[2].id, 'engaged');
+});
+
 test('automatic hero is deterministic for the same UTC day', () => {
   const candidates = Array.from({ length: 12 }, (_, index) => ({
     id: `movie-${index}`,

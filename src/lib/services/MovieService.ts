@@ -29,6 +29,7 @@ import {
   type TonightMovieCard,
 } from '../tonight';
 import { extractUniqueProviders } from '../movie-aeo';
+import { buildTmdbTrendingRankMap, getTmdbTrendingSnapshot } from '../tmdb/trending';
 
 const RELATED_MOVIE_LIMIT = 8;
 
@@ -106,8 +107,11 @@ export interface PublicCatalogPageQuery {
   countryCodes?: string[];
   languageCodes?: string[];
   releaseYear?: number;
+  releaseYearFrom?: number;
+  releaseYearTo?: number;
   latestReleasesOnly?: boolean;
   upcomingOnly?: boolean;
+  minimumVotes?: number;
   minRuntimeMinutes?: number;
   maxRuntimeMinutes?: number;
 }
@@ -130,7 +134,10 @@ async function loadPublicCatalogPage(
     countryCodes: query.countryCodes,
     languageCodes: query.languageCodes,
     releaseYear: query.releaseYear,
+    releaseYearFrom: query.releaseYearFrom,
+    releaseYearTo: query.releaseYearTo,
     upcomingOnly: query.upcomingOnly,
+    minimumVotes: query.minimumVotes,
     minRuntimeMinutes: query.minRuntimeMinutes,
     maxRuntimeMinutes: query.maxRuntimeMinutes,
     latestReleasesOnly: !query.upcomingOnly && Boolean(query.latestReleasesOnly),
@@ -189,7 +196,21 @@ const themeGroupCountsCache = createMemoryCache<Map<string, number>>({
   preserveOnGlobalClear: true,
 });
 
-const publicSearchCache = createMemoryCache<{ data: PublicMovieCardRecord[]; total: number }>({
+const liveTrendingCatalogCache = createMemoryCache<{
+  movies: Array<PublicMovieCardRecord & { trendingRank: number }>;
+  total: number;
+  fetchedAt: string | null;
+  hasTheaters: boolean;
+}>({
+  maxEntries: 6,
+  ttlMs: 15 * 60_000,
+});
+
+const publicSearchCache = createMemoryCache<{
+  data: PublicMovieCardRecord[];
+  total: number;
+  totalCapped?: boolean;
+}>({
   maxEntries: 500,
   ttlMs: 5 * 60_000,
 });
@@ -474,10 +495,14 @@ function notifyPublicCatalogMutation(slug?: string, submitToIndexNow = false) {
     revalidatePath('/');
     revalidatePath('/movies');
     revalidatePath('/upcoming');
+    revalidatePath('/popular', 'layout');
+    revalidatePath('/decade', 'layout');
+    revalidatePath('/collections');
     revalidatePath('/studios');
     revalidatePath('/themes');
     revalidatePath('/streaming');
     revalidatePath('/feed.xml');
+    revalidatePath('/llms.txt');
     revalidatePath('/sitemap.xml');
     revalidatePath('/sitemaps', 'layout');
     if (detailPath) revalidatePath(detailPath);
@@ -493,6 +518,61 @@ export class MovieService {
   static getPopularHubCounts = cache(async () =>
     popularHubCountsCache.getOrLoad('popular-hub-counts', () => MovieRepository.getPopularHubCounts())
   );
+
+  static getLiveTrendingCatalog = cache(async (
+    window: 'day' | 'week' | 'theaters' = 'day',
+    limit = 40,
+  ) => {
+    const safeLimit = Math.max(1, Math.min(40, Math.floor(limit)));
+    return liveTrendingCatalogCache.getOrLoad(`live-trending:${window}:${safeLimit}`, async () => {
+      const snapshot = await getTmdbTrendingSnapshot().catch(() => null);
+      const hasTheaters = Boolean(snapshot?.nowPlayingTmdbIds && snapshot.nowPlayingTmdbIds.length > 0);
+      let orderedIds: number[] = [];
+
+      if (window === 'theaters' && hasTheaters) {
+        orderedIds = snapshot!.nowPlayingTmdbIds!.slice(0, safeLimit);
+      } else if (snapshot) {
+        const rankMap = buildTmdbTrendingRankMap(snapshot, window === 'week' ? 'week' : 'day');
+        orderedIds = [...rankMap.keys()].slice(0, safeLimit);
+        // Append remaining combined trending entries so the page always stays rich
+        for (const item of snapshot.items) {
+          if (orderedIds.length >= safeLimit) break;
+          if (!rankMap.has(item.tmdbId)) orderedIds.push(item.tmdbId);
+        }
+      }
+
+      const matched = orderedIds.length > 0
+        ? await MovieRepository.findPublicCardsByTmdbIds(orderedIds)
+        : [];
+
+      if (matched.length > 0) {
+        const movies = matched.slice(0, safeLimit).map((movie, idx) => ({
+          ...movie,
+          trendingRank: idx + 1,
+        }));
+        return {
+          movies,
+          total: movies.length,
+          fetchedAt: snapshot?.fetchedAt ?? null,
+          hasTheaters,
+        };
+      }
+
+      // Graceful fallback when TMDB trending snapshot is temporarily unavailable
+      const fallback = await MovieRepository.searchPublicCards({
+        skip: 0,
+        take: Math.min(safeLimit, 24),
+        latestReleasesOnly: true,
+        orderBy: [{ popularity: 'desc' }, { releaseDate: 'desc' }, { id: 'asc' }],
+      });
+      return {
+        movies: fallback.data.map((movie, idx) => ({ ...movie, trendingRank: idx + 1 })),
+        total: fallback.data.length,
+        fetchedAt: snapshot?.fetchedAt ?? null,
+        hasTheaters: false,
+      };
+    });
+  });
 
   static countOriginGroups = cache(async (
     origins: Array<{ slug: string; countryCodes: string[]; languageCodes: string[] }>,
@@ -585,11 +665,20 @@ export class MovieService {
     limit?: number;
   }): Promise<TonightMovieCard[]> {
     const moodCfg = TONIGHT_MOODS.find((m) => m.id === filters.mood) || TONIGHT_MOODS[0];
+    const isTrendingMood = moodCfg.id === 'trending';
     const regionCfg = TONIGHT_REGIONS.find((r) => r.id === filters.region) || TONIGHT_REGIONS[0];
     const streamingCfg = TONIGHT_STREAMING_FILTERS.find((s) => s.id === filters.streaming) || TONIGHT_STREAMING_FILTERS[0];
     const limit = Math.min(Math.max(5, filters.limit || 15), 20);
 
+    let trendingTmdbIds: number[] | undefined;
+    if (isTrendingMood) {
+      const snapshot = await getTmdbTrendingSnapshot({ coldTimeoutMs: 1_500 }).catch(() => null);
+      const ids = (snapshot?.items || []).map((item) => item.tmdbId).slice(0, 40);
+      if (ids.length > 0) trendingTmdbIds = ids;
+    }
+
     const baseParams = {
+      tmdbIds: trendingTmdbIds,
       genreSlugs: moodCfg.genreSlugs.length ? [...moodCfg.genreSlugs] : undefined,
       countryCodes: regionCfg.countryCodes.length ? [...regionCfg.countryCodes] : undefined,
       languageCodes: regionCfg.languageCodes.length ? [...regionCfg.languageCodes] : undefined,
@@ -603,12 +692,13 @@ export class MovieService {
     const pool = await tonightDeckPoolCache.getOrLoad(poolCacheKey, async () => {
       let rows = await MovieRepository.findTonightDeckCandidates({
         ...baseParams,
-        minVoteCount: 50,
+        minVoteCount: isTrendingMood ? 1 : 50,
       });
 
       if (rows.length < 8) {
         rows = await MovieRepository.findTonightDeckCandidates({
           ...baseParams,
+          tmdbIds: isTrendingMood && rows.length >= 5 ? baseParams.tmdbIds : undefined,
           minVoteCount: 5,
         });
       }

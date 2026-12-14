@@ -46,7 +46,7 @@ const nextConfig: NextConfig = {
   },
   poweredByHeader: false,
   async headers() {
-    const baseCsp = `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://s.ytimg.com; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://image.tmdb.org https://i.ytimg.com; font-src 'self' data:; connect-src 'self'${sentryConnectOrigin ? ` ${sentryConnectOrigin}` : ''}`;
+    const baseCsp = `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://s.ytimg.com https://static.cloudflareinsights.com; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://image.tmdb.org https://i.ytimg.com; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com${sentryConnectOrigin ? ` ${sentryConnectOrigin}` : ''}`;
     // Cache headers for OG PNGs are emitted dynamically by `src/lib/og-image.ts`
     // so 403 Origin Gate responses and degraded DB fallbacks never leak `public, max-age=3600`.
     const ogImageHeaders = [

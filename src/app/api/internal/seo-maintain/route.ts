@@ -59,12 +59,16 @@ export async function POST(request: NextRequest) {
         revalidatePath('/');
         revalidatePath('/movies', 'layout');
         revalidatePath('/upcoming', 'layout');
+        revalidatePath('/popular', 'layout');
+        revalidatePath('/decade', 'layout');
         revalidatePath('/collections');
         revalidatePath('/collection', 'layout');
         revalidatePath('/studios');
         revalidatePath('/studio', 'layout');
         revalidatePath('/themes');
         revalidatePath('/theme', 'layout');
+        revalidatePath('/feed.xml');
+        revalidatePath('/llms.txt');
         revalidatePath('/sitemap.xml');
         revalidatePath('/sitemaps', 'layout');
       } catch {

@@ -2,11 +2,13 @@ import { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { Calendar, Clock, ShieldCheck, Star, Users, Film } from 'lucide-react';
+import { Calendar, Clock, Flame, ShieldCheck, Star, Users, Film } from 'lucide-react';
 
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
 import { YouTubePlayer } from '@/components/public/YouTubePlayer';
+import { TrailerGalleryPlayer, type TrailerGalleryItem } from '@/components/movie/TrailerGalleryPlayer';
+import { getTmdbTrendingRankMap } from '@/lib/tmdb/trending';
 import { MovieCard } from '@/components/public/MovieCard';
 import { WatchProviders } from '@/components/movie/dynamic/WatchProviders';
 import { MovieReviews } from '@/components/movie/dynamic/MovieReviews';
@@ -152,11 +154,44 @@ export default async function MovieDetailPage({ params }: PageProps) {
   const year = movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null;
   const isUpcoming = isUpcomingReleaseDate(movie.releaseDate);
   const upcomingCountdown = isUpcoming ? formatReleaseCountdown(movie.releaseDate) : null;
-  const primaryTrailer = movie.trailers.find((trailer) => trailer.status === 'ACTIVE' && trailer.sourceType === 'YOUTUBE' && trailer.isPrimary)
-    || movie.trailers.find((trailer) => trailer.status === 'ACTIVE' && trailer.sourceType === 'YOUTUBE');
+  const trendingRankMap = await getTmdbTrendingRankMap({ coldTimeoutMs: 500 }).catch(() => new Map<number, number>());
+  const liveTrendingRank =
+    typeof movie.tmdbId === 'number' ? (trendingRankMap.get(movie.tmdbId) ?? null) : null;
+
+  const trailerPriority: Record<string, number> = {
+    TRAILER: 1,
+    TEASER: 2,
+    FEATURETTE: 3,
+    CLIP: 4,
+    BEHIND_THE_SCENES: 5,
+    BLOOPERS: 6,
+  };
+  const activeYoutubeTrailers = movie.trailers
+    .filter((trailer) => trailer.status === 'ACTIVE' && trailer.sourceType === 'YOUTUBE' && Boolean(extractYouTubeId(trailer.sourceId)))
+    .sort((a, b) => {
+      if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+      return (trailerPriority[a.videoType] ?? 9) - (trailerPriority[b.videoType] ?? 9);
+    });
+  const primaryTrailer = activeYoutubeTrailers[0];
   const youtubeId =
     extractYouTubeId(primaryTrailer?.sourceId || '') ||
     extractYouTubeId(movie.youtubeTrailerId || '');
+
+  const galleryTrailers: TrailerGalleryItem[] = [];
+  const seenTrailerKeys = new Set<string>();
+  for (const trailer of activeYoutubeTrailers) {
+    const cleanId = extractYouTubeId(trailer.sourceId);
+    if (!cleanId || seenTrailerKeys.has(cleanId)) continue;
+    seenTrailerKeys.add(cleanId);
+    galleryTrailers.push({
+      id: trailer.id,
+      sourceId: cleanId,
+      title: trailer.title || `${movie.title} Official Trailer`,
+      videoType: trailer.videoType,
+      isPrimary: trailer.isPrimary || galleryTrailers.length === 0,
+    });
+    if (galleryTrailers.length >= 8) break;
+  }
   const legacyReviews = Array.isArray(movie.reviews)
     ? movie.reviews.filter((review) => Boolean(review && typeof review === 'object'))
     : [];
@@ -334,6 +369,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
         '@type': 'Movie',
         '@id': `${movieUrl}#movie`,
         url: movieUrl,
+        mainEntityOfPage: { '@id': `${movieUrl}#webpage` },
         name: movie.title,
         alternateName,
         description,
@@ -367,6 +403,8 @@ export default async function MovieDetailPage({ params }: PageProps) {
           description,
           thumbnailUrl: primaryTrailer?.thumbnailUrl,
           publishedDate: primaryTrailer?.publishedDate,
+          fallbackCreatedAt: primaryTrailer?.createdAt,
+          durationSeconds: primaryTrailer?.durationSeconds,
           isFamilyFriendly: !movie.adult,
           inLanguage: movie.originalLanguage,
         }),
@@ -383,7 +421,15 @@ export default async function MovieDetailPage({ params }: PageProps) {
       {/* Official Trailer Preview Section */}
       <section className="w-full bg-[#080908]">
         <div className="mx-auto max-w-7xl py-0 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-          {youtubeId ? (
+          {galleryTrailers.length > 1 ? (
+            <TrailerGalleryPlayer
+              movieId={movie.id}
+              movieTitle={movie.title}
+              backdropUrl={movie.backdropUrl}
+              trailers={galleryTrailers}
+              className="rounded-none sm:rounded-xl"
+            />
+          ) : youtubeId ? (
             <YouTubePlayer
               videoId={youtubeId}
               movieId={movie.id}
@@ -444,16 +490,28 @@ export default async function MovieDetailPage({ params }: PageProps) {
 
         <div className="grid gap-6 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] lg:gap-10">
           <div className="order-1 min-w-0 lg:col-start-2 lg:row-start-1">
-            {isUpcoming ? (
+            {isUpcoming || liveTrendingRank ? (
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <Link
-                  href="/upcoming"
-                  prefetch={false}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/12 px-3 py-1 text-xs font-semibold text-primary transition hover:bg-primary/20"
-                >
-                  <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Upcoming Release{upcomingCountdown ? ` · ${upcomingCountdown}` : ''}</span>
-                </Link>
+                {liveTrendingRank ? (
+                  <Link
+                    href="/popular/trending"
+                    prefetch={false}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/12 px-3 py-1 text-xs font-semibold text-amber-600 transition hover:bg-amber-500/20 dark:text-amber-400"
+                  >
+                    <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>#{liveTrendingRank} Trending Today</span>
+                  </Link>
+                ) : null}
+                {isUpcoming ? (
+                  <Link
+                    href="/upcoming"
+                    prefetch={false}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/12 px-3 py-1 text-xs font-semibold text-primary transition hover:bg-primary/20"
+                  >
+                    <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Upcoming Release{upcomingCountdown ? ` · ${upcomingCountdown}` : ''}</span>
+                  </Link>
+                ) : null}
               </div>
             ) : null}
             {movie.logoUrl ? (

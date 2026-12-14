@@ -89,9 +89,7 @@ export class PersonRepository {
       (runner) =>
         runner.$queryRaw<Array<{ count: bigint }>>(Prisma.sql`
           WITH headshot_people AS MATERIALIZED (
-            SELECT
-              p."id",
-              (LENGTH(BTRIM(COALESCE(p."biography", ''))) >= 160) AS has_bio
+            SELECT p."id"
             FROM "people" p
             WHERE p."headshotUrl" IS NOT NULL AND BTRIM(p."headshotUrl") <> ''
               AND NOT EXISTS (
@@ -99,24 +97,36 @@ export class PersonRepository {
                 WHERE s."seoableType" = 'Person' AND s."seoableId" = p."id" AND (s."isNoindex" OR NOT s."inSitemap")
               )
           ),
+          bio_people AS MATERIALIZED (
+            SELECT p."id"
+            FROM "people" p
+            WHERE p."headshotUrl" IS NOT NULL
+              AND BTRIM(p."headshotUrl") <> ''
+              AND LENGTH(BTRIM(COALESCE(p."biography", ''))) >= 160
+          ),
           published_movies AS MATERIALIZED (
             SELECT m."id"
             FROM "movies" m
             WHERE m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
           ),
-          published_credits AS (
-            SELECT mp."personId", COUNT(DISTINCT mp."movieId")::int AS credit_count
+          distinct_pairs AS (
+            SELECT mp."personId", mp."movieId"
             FROM "movie_people" mp
             JOIN published_movies pm ON pm."id" = mp."movieId"
             JOIN headshot_people hp ON hp."id" = mp."personId"
-            GROUP BY mp."personId"
+            GROUP BY mp."personId", mp."movieId"
+          ),
+          published_credits AS (
+            SELECT dp."personId", COUNT(*)::int AS credit_count
+            FROM distinct_pairs dp
+            GROUP BY dp."personId"
           )
           SELECT COUNT(*)::bigint AS "count"
           FROM published_credits pc
-          JOIN headshot_people hp ON hp."id" = pc."personId"
-          WHERE pc.credit_count >= 3 OR (pc.credit_count >= 1 AND hp.has_bio)
+          LEFT JOIN bio_people bp ON bp."id" = pc."personId"
+          WHERE pc.credit_count >= 3 OR (pc.credit_count >= 1 AND bp."id" IS NOT NULL)
         `),
-      { timeoutSec: 90, workMemMb: 32 },
+      { timeoutSec: 90, workMemMb: 64 },
     );
     return Number(rows[0]?.count || 0);
   }
@@ -132,10 +142,7 @@ export class PersonRepository {
       (runner) =>
         runner.$queryRaw<Array<{ slug: string; name: string; headshotUrl: string | null; updatedAt: Date }>>(Prisma.sql`
           WITH headshot_people AS MATERIALIZED (
-            SELECT
-              p."id",
-              p."slug",
-              (LENGTH(BTRIM(COALESCE(p."biography", ''))) >= 160) AS has_bio
+            SELECT p."id", p."slug"
             FROM "people" p
             WHERE p."headshotUrl" IS NOT NULL AND BTRIM(p."headshotUrl") <> ''
               AND NOT EXISTS (
@@ -143,23 +150,36 @@ export class PersonRepository {
                 WHERE s."seoableType" = 'Person' AND s."seoableId" = p."id" AND (s."isNoindex" OR NOT s."inSitemap")
               )
           ),
+          bio_people AS MATERIALIZED (
+            SELECT p."id"
+            FROM "people" p
+            WHERE p."headshotUrl" IS NOT NULL
+              AND BTRIM(p."headshotUrl") <> ''
+              AND LENGTH(BTRIM(COALESCE(p."biography", ''))) >= 160
+          ),
           published_movies AS MATERIALIZED (
             SELECT m."id"
             FROM "movies" m
             WHERE m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
           ),
-          published_credits AS (
-            SELECT mp."personId", COUNT(DISTINCT mp."movieId")::int AS credit_count
+          distinct_pairs AS (
+            SELECT mp."personId", mp."movieId"
             FROM "movie_people" mp
             JOIN published_movies pm ON pm."id" = mp."movieId"
             JOIN headshot_people hp ON hp."id" = mp."personId"
-            GROUP BY mp."personId"
+            GROUP BY mp."personId", mp."movieId"
+          ),
+          published_credits AS (
+            SELECT dp."personId", COUNT(*)::int AS credit_count
+            FROM distinct_pairs dp
+            GROUP BY dp."personId"
           ),
           eligible_ids AS (
             SELECT hp."id", hp."slug"
-            FROM headshot_people hp
-            JOIN published_credits pc ON pc."personId" = hp."id"
-            WHERE pc.credit_count >= 3 OR (pc.credit_count >= 1 AND hp.has_bio)
+            FROM published_credits pc
+            JOIN headshot_people hp ON hp."id" = pc."personId"
+            LEFT JOIN bio_people bp ON bp."id" = pc."personId"
+            WHERE pc.credit_count >= 3 OR (pc.credit_count >= 1 AND bp."id" IS NOT NULL)
             ORDER BY hp."slug" ASC
             OFFSET ${skip}
             LIMIT ${take}
@@ -169,7 +189,7 @@ export class PersonRepository {
           JOIN "people" p ON p."id" = e."id"
           ORDER BY p."slug" ASC
         `),
-      { timeoutSec: 90, workMemMb: 32 },
+      { timeoutSec: 90, workMemMb: 64 },
     );
   }
 

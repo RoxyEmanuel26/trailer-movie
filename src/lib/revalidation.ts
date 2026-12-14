@@ -8,6 +8,7 @@ const PUBLIC_PATH_PREFIXES = [
   '/genre/',
   '/origin/',
   '/year/',
+  '/decade/',
   '/upcoming/',
   '/popular/',
   '/tag/',

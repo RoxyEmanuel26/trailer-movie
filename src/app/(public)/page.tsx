@@ -100,8 +100,9 @@ export default async function HomePage() {
     (err as Error & { code?: string }).code = 'P1008';
     throw err;
   }
-  const { hero, heroBackdrop, heroHeadline: headline, sections } = discovery;
+  const { hero, heroBackdrop, heroHeadline: headline, heroTrendingRank, trendingUpdatedAt, sections } = discovery;
   const primaryImage = heroBackdrop ? getTmdbImageUrl(heroBackdrop, 1280) : absoluteUrl('/opengraph-image');
+  const homepageModifiedIso = trendingUpdatedAt || new Date().toISOString();
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -117,8 +118,8 @@ export default async function HomePage() {
         '@graph': [
           { '@type': 'Organization', '@id': organizationSchemaId(), name: siteConfig.name, url: siteConfig.url, logo: { '@type': 'ImageObject', url: absoluteUrl('/brand/movieflix-icon-512.png'), width: 512, height: 512 }, ...(siteConfig.contactEmail ? { email: siteConfig.contactEmail } : {}) },
           { '@type': 'WebSite', '@id': websiteSchemaId(), name: siteConfig.name, url: siteConfig.url, publisher: { '@id': organizationSchemaId() }, potentialAction: { '@type': 'SearchAction', target: absoluteUrl('/search?q={search_term_string}'), 'query-input': 'required name=search_term_string' } },
-          { '@type': 'WebPage', '@id': `${siteConfig.url}#webpage`, url: siteConfig.url, name: homepageTitle, isPartOf: { '@id': websiteSchemaId() }, publisher: { '@id': organizationSchemaId() }, description: homepageDescription, primaryImageOfPage: { '@type': 'ImageObject', url: primaryImage } },
-          { '@type': 'ItemList', '@id': `${siteConfig.url}#trending`, name: 'Trending movies on MovieFlix', numberOfItems: discovery.trending.length, itemListElement: discovery.trending.map((movie, index) => ({ '@type': 'ListItem', position: index + 1, url: absoluteUrl(moviePath(movie.slug)), name: movie.title })) },
+          { '@type': 'WebPage', '@id': `${siteConfig.url}#webpage`, url: siteConfig.url, name: homepageTitle, isPartOf: { '@id': websiteSchemaId() }, publisher: { '@id': organizationSchemaId() }, description: homepageDescription, dateModified: homepageModifiedIso, mainEntity: { '@id': `${siteConfig.url}#trending` }, primaryImageOfPage: { '@type': 'ImageObject', url: primaryImage } },
+          { '@type': 'ItemList', '@id': `${siteConfig.url}#trending`, name: 'Trending movies on MovieFlix', itemListOrder: 'https://schema.org/ItemListOrderAscending', numberOfItems: discovery.trending.length, itemListElement: discovery.trending.map((movie, index) => ({ '@type': 'ListItem', position: index + 1, url: absoluteUrl(moviePath(movie.slug)), name: movie.title, ...(movie.posterUrl ? { image: movie.posterUrl } : {}) })) },
         ],
       }} />
       <section className="relative isolate min-h-[36rem] overflow-hidden bg-[#0d0e0c] text-white sm:min-h-[42rem] lg:min-h-[46rem]">
@@ -138,12 +139,24 @@ export default async function HomePage() {
         <div className="relative mx-auto flex min-h-[36rem] max-w-[90rem] items-end px-4 pb-14 pt-20 sm:min-h-[42rem] sm:px-6 sm:pb-16 lg:min-h-[46rem] lg:px-8 lg:pb-20 lg:pt-28">
           <div className="max-w-3xl">
             <p className="mb-4 flex items-center gap-2 text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-[#f48a6f] sm:mb-5 sm:text-xs sm:tracking-[0.24em]">
-              <Clapperboard className="h-4 w-4" /> Featured discovery
+              <Clapperboard className="h-4 w-4" />
+              {typeof heroTrendingRank === 'number' && heroTrendingRank > 0
+                ? `#${heroTrendingRank} Live TMDB Trending · Official Trailer`
+                : 'Featured discovery'}
             </p>
             <h1 className="max-w-[17ch] text-balance text-[clamp(2.55rem,12vw,3.6rem)] font-semibold leading-[0.94] tracking-[-0.06em] sm:text-6xl md:text-7xl lg:text-[5.4rem]">
               Official movie trailers, cast &amp; streaming guides
             </h1>
-            {headline ? <h2 className="mt-5 text-xl font-semibold tracking-[-0.03em] text-white sm:text-2xl">Featured: {headline}</h2> : null}
+            {headline && hero ? (
+              <h2 className="mt-5 text-xl font-semibold tracking-[-0.03em] text-white sm:text-2xl">
+                Featured:{' '}
+                <Link href={moviePath(hero.slug)} prefetch={false} className="underline-offset-4 hover:text-[#f48a6f] hover:underline">
+                  {headline}
+                </Link>
+              </h2>
+            ) : headline ? (
+              <h2 className="mt-5 text-xl font-semibold tracking-[-0.03em] text-white sm:text-2xl">Featured: {headline}</h2>
+            ) : null}
             {hero?.synopsis ? (
               <p className="mt-5 line-clamp-4 max-w-[62ch] text-pretty text-sm leading-6 text-white/72 sm:mt-6 sm:line-clamp-5 sm:text-base sm:leading-7 lg:line-clamp-none lg:text-lg">
                 {hero.synopsis}
@@ -206,9 +219,14 @@ export default async function HomePage() {
                   </>
                 ) : null}
                 {hero.genres.slice(0, 3).map(({ genre }) => (
-                  <span key={genre.id} className="rounded-md border border-white/15 px-2 py-1">
+                  <Link
+                    key={genre.id}
+                    href={`/genre/${genre.slug}`}
+                    prefetch={false}
+                    className="rounded-md border border-white/15 px-2 py-1 transition hover:border-[#f48a6f]/60 hover:text-white"
+                  >
                     {genre.name}
-                  </span>
+                  </Link>
                 ))}
               </div>
             ) : null}
@@ -378,16 +396,16 @@ export default async function HomePage() {
       <section className="mx-auto w-full max-w-[90rem] px-4 pb-8 pt-4 sm:px-6 sm:pb-12 lg:px-8">
         <div className="grid gap-4 border-t pt-7 sm:grid-cols-2 sm:gap-5 lg:grid-cols-5">
           {[
-            { href: '/upcoming', title: 'Upcoming releases', text: 'Watch verified official trailers and countdowns for upcoming theatrical films.' },
+            { href: '/popular/trending', title: 'Trending today', text: 'Live daily and weekly TMDB trending movies with official trailers and streaming guides.' },
+            { href: '/upcoming', title: 'Upcoming releases', text: 'Preview verified official trailers and countdowns for upcoming theatrical films.' },
             { href: '/tonight', title: 'What to watch tonight?', text: 'Swipe trailers solo in 30 seconds or match live with your partner or friends.' },
             { href: '/collections', title: 'Franchises in order', text: 'Chronological watch orders and marathon runtimes for 270+ major film series.' },
             { href: '/studios', title: 'Browse by film studio', text: 'Explore A24, Blumhouse, Pixar, BBC Film, StudioCanal, TOHO, CJ ENM, and more.' },
             { href: '/themes', title: 'Movies by theme & trope', text: 'Time travel, true stories, heist, cyberpunk, folk horror, anime, and holiday picks.' },
-            { href: '/movies', title: 'Explore all movies', text: 'Browse the newest releases first, then filter the catalog by what matters to you.' },
             { href: '/movies/under-90-minutes', title: 'Under 90 minutes', text: 'Tight, high-impact feature films you can finish on any weeknight.' },
             { href: '/streaming', title: 'Browse by streaming', text: 'Find movies on Netflix, Prime Video, Disney+, Apple TV, Sky, Rakuten TV, and more.' },
             { href: '/countries', title: 'Discover by origin', text: 'Explore movies across US, British, French, Spanish, Nordic, Korean, and Japanese cinema.' },
-            { href: '/years', title: 'Browse by year', text: 'Travel through current theatrical slates and earlier eras of global cinema.' },
+            { href: '/years', title: 'Years & decades', text: 'Travel from 2020s theatrical slates back through 1990s, 1980s, and classic cinema.' },
           ].map((item) => (
             <Link key={item.href} href={item.href} prefetch={false} className="group rounded-2xl border bg-card/55 p-4 transition hover:border-primary/35 hover:bg-card sm:p-5">
               <h2 className="font-semibold tracking-[-0.02em] group-hover:text-primary">{item.title}</h2>

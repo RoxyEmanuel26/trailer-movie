@@ -135,6 +135,17 @@ export async function safeUpsertCompany(tx: any, pc: { id: number; name: string;
   return comp;
 }
 
+export function shouldEnqueuePersonEnrichment(input: {
+  qualityReady: boolean;
+  voteCount?: number | null;
+  popularity?: number | null;
+}): boolean {
+  if (input.qualityReady) return true;
+  if (typeof input.voteCount === 'number' && Number.isFinite(input.voteCount) && input.voteCount >= 5) return true;
+  if (typeof input.popularity === 'number' && Number.isFinite(input.popularity) && input.popularity >= 5) return true;
+  return false;
+}
+
 export class SyncService {
   static async importMovie(tmdbId: number) {
     try {
@@ -562,16 +573,26 @@ export class SyncService {
         partialIssues.push('movie_enrichment_failed');
       }
 
-      if (peopleToEnrich.size > 0) {
+      const quality = usesLegacyQualityGate
+        ? await ImportQualityService.evaluateLegacy(savedMovie.id)
+        : await ImportQualityService.evaluate(savedMovie.id);
+
+      // Only enqueue TMDB `/person/{id}` enrichment for quality-ready published movies
+      // or films with real audience signal; 0-vote DRAFT entries keep credit names/headshots
+      // from the movie credits payload without burning 60-75% of daily TMDB API calls.
+      if (
+        peopleToEnrich.size > 0 &&
+        shouldEnqueuePersonEnrichment({
+          qualityReady: quality.ready,
+          voteCount: typeof tmdbMovie.vote_count === 'number' ? tmdbMovie.vote_count : null,
+          popularity: typeof tmdbMovie.popularity === 'number' ? tmdbMovie.popularity : null,
+        })
+      ) {
         await ImportRepository.enqueuePersons([...peopleToEnrich]).catch((error) => {
           logger.warn({ err: error, tmdbId }, '[importMovie] Failed to queue person enrichment');
           partialIssues.push('person_queue_failed');
         });
       }
-
-      const quality = usesLegacyQualityGate
-        ? await ImportQualityService.evaluateLegacy(savedMovie.id)
-        : await ImportQualityService.evaluate(savedMovie.id);
       const isBatchAutoImportActive = Boolean(
         (globalThis as { __movieflixDailyAutoImportActive?: boolean }).__movieflixDailyAutoImportActive,
       );

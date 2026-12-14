@@ -40,16 +40,26 @@ export function SectionRenderer({ section }: SectionRendererProps) {
 
   if (movies.length === 0) return null;
 
+  const eyebrowByType: Record<SectionRendererProps['section']['type'], string> = {
+    AUTO_TRENDING: 'Live TMDB Trending · Updated daily',
+    AUTO_RECENT: 'Recent theatrical & streaming releases',
+    AUTO_UPCOMING: 'Coming to theaters',
+    GENRE_BASED: 'Fresh genre picks',
+    MANUAL_COLLECTION: 'Curated franchise & collection',
+    AD_SLOT: 'Featured',
+  };
+
   return (
     <section className="mx-auto w-full max-w-[90rem] px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
       <div className="mb-5 flex items-end justify-between gap-3 sm:mb-6 sm:gap-4">
         <div>
-          <p className="eyebrow mb-2">Curated from the catalog</p>
+          <p className="eyebrow mb-2">{eyebrowByType[section.type] || 'Curated from the catalog'}</p>
           <h2 className="text-2xl font-semibold tracking-[-0.04em] sm:text-3xl">{section.title}</h2>
         </div>
         {viewAllLink && (
           <Link
             href={viewAllLink}
+            prefetch={false}
             className="flex min-h-11 shrink-0 items-center rounded-lg px-2 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             View all
@@ -58,8 +68,16 @@ export function SectionRenderer({ section }: SectionRendererProps) {
         )}
       </div>
       <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:grid-cols-6">
-        {movies.map((movie) => (
-          <MovieCard key={movie.id} movie={movie} />
+        {movies.map((movie, index) => (
+          <MovieCard
+            key={movie.id}
+            movie={movie}
+            badge={
+              section.type === 'AUTO_TRENDING'
+                ? `#${typeof movie.tmdbTrendingRank === 'number' && movie.tmdbTrendingRank > 0 ? movie.tmdbTrendingRank : index + 1} Trending`
+                : null
+            }
+          />
         ))}
       </div>
     </section>

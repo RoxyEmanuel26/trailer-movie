@@ -63,6 +63,7 @@ export async function POST(request: NextRequest) {
     invalidate('/genres');
     invalidate('/countries');
     invalidate('/years');
+    invalidate('/decade', 'layout');
     invalidate('/popular', 'layout');
     invalidate('/genre', 'layout');
     invalidate('/collection', 'layout');

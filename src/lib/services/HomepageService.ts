@@ -29,6 +29,8 @@ const unavailableHomepage: Omit<SmartHomepageData, 'hero'> & { hero: null } = {
   hero: null,
   heroHeadline: null,
   heroBackdrop: null,
+  heroTrendingRank: null,
+  trendingUpdatedAt: null,
   sections: [],
   genres: [],
   trending: [],
@@ -42,8 +44,8 @@ function warnHomepageFallback(message: string) {
 }
 
 const getCachedSmartHomepageData = unstable_cache(
-  () => loadPublicDataWithSnapshot('homepage-v1', () => HomepageRepository.getSmartHomepageData(), isSmartHomepageData),
-  ['smart-homepage-v3'],
+  () => loadPublicDataWithSnapshot('homepage-v3', () => HomepageRepository.getSmartHomepageData(), isSmartHomepageData),
+  ['smart-homepage-v5'],
   { revalidate: 300, tags: [HOMEPAGE_CATALOG_TAG] },
 );
 

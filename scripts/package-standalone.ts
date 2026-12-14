@@ -164,7 +164,7 @@ async function main() {
 
     rawEnv = upsertEnvVar(rawEnv, 'DB_POOL_MAX', '20', true);
     rawEnv = upsertEnvVar(rawEnv, 'DB_CONNECTION_TIMEOUT_MS', '20000', true);
-    rawEnv = upsertEnvVar(rawEnv, 'DB_STATEMENT_TIMEOUT_MS', '20000', true);
+    rawEnv = upsertEnvVar(rawEnv, 'DB_STATEMENT_TIMEOUT_MS', '30000', true);
     rawEnv = upsertEnvVar(rawEnv, 'SEO_INDEXING_ENABLED', 'true', false);
     rawEnv = upsertEnvVar(rawEnv, 'ENABLE_AUTO_SEO_MAINTENANCE', 'true', false);
     rawEnv = upsertEnvVar(rawEnv, 'ENABLE_AUTO_DAILY_IMPORT', 'true', false);

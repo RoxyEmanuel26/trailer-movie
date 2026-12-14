@@ -5,10 +5,11 @@ import { MovieRepository } from '@/lib/repositories/MovieRepository';
 import { PersonRepository } from '@/lib/repositories/PersonRepository';
 import { moviePath, personPath } from '@/lib/public-routes';
 import { hasValidOriginToken, ORIGIN_GATE_HEADER } from '@/lib/security/origin-gate';
+import { isValidNextRouterStateTreeHeader } from '@/lib/security/router-state';
 
 const legacyIdPattern = /^c[a-z0-9]{20,}$/i;
 const paginatedPublicPath =
-  /^\/(?:movies(?:\/(?:under-90-minutes|under-2-hours))?|upcoming(?:\/\d{4})?|search|genre\/[^/]+(?:\/\d{4})?|origin\/[^/]+(?:\/[^/]+)?|streaming\/[^/]+(?:\/[^/]+)?|studio\/[^/]+|theme\/[^/]+|year\/[^/]+|popular\/[^/]+|collection\/[^/]+|tag\/[^/]+)$/;
+  /^\/(?:movies(?:\/(?:under-90-minutes|under-2-hours))?|upcoming(?:\/\d{4})?|search|genre\/[^/]+(?:\/\d{4})?|origin\/[^/]+(?:\/[^/]+)?|streaming\/[^/]+(?:\/[^/]+)?|studio\/[^/]+|theme\/[^/]+|decade\/[^/]+|year\/[^/]+|popular\/[^/]+|collection\/[^/]+|tag\/[^/]+)$/;
 
 function invalidPaginationResponse() {
   return new NextResponse(
@@ -31,6 +32,20 @@ export async function proxy(request: NextRequest) {
       status: 403,
       headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' },
     });
+  }
+
+  const routerStateHeader = request.headers.get('next-router-state-tree');
+  if (routerStateHeader !== null && !isValidNextRouterStateTreeHeader(routerStateHeader)) {
+    if (request.headers.has('rsc')) {
+      return new NextResponse('Invalid router state header', {
+        status: 400,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      });
+    }
   }
   const rawRequestId = request.headers.get('x-request-id') || '';
   const requestId = /^[a-zA-Z0-9._-]{8,64}$/.test(rawRequestId) ? rawRequestId : crypto.randomUUID();
@@ -174,6 +189,9 @@ export async function proxy(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.delete(ORIGIN_GATE_HEADER);
+  if (routerStateHeader !== null && !isValidNextRouterStateTreeHeader(routerStateHeader)) {
+    requestHeaders.delete('next-router-state-tree');
+  }
   requestHeaders.set('x-request-id', requestId);
   requestHeaders.set('x-movieflix-release', process.env.APP_RELEASE_SHA || 'development');
   const response = NextResponse.next({ request: { headers: requestHeaders } });

@@ -96,6 +96,10 @@ export function coreIndexNowPaths() {
   return [
     absoluteUrl('/'),
     absoluteUrl('/movies'),
+    absoluteUrl('/popular/trending'),
+    absoluteUrl('/popular/most-popular'),
+    absoluteUrl('/popular/top-rated'),
+    absoluteUrl('/popular/latest-releases'),
     absoluteUrl('/upcoming'),
     absoluteUrl('/tonight'),
     absoluteUrl('/movies/under-90-minutes'),
@@ -107,6 +111,7 @@ export function coreIndexNowPaths() {
     absoluteUrl('/streaming'),
     absoluteUrl('/genres'),
     absoluteUrl('/years'),
+    absoluteUrl('/decade/2020s'),
     absoluteUrl('/countries'),
   ];
 }

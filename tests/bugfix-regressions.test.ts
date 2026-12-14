@@ -15,7 +15,12 @@ import { hasRolePermission } from '../src/lib/auth/permissions';
 import { CollectionInputSchema, MovieAdminUpdateSchema, SeoUpdateSchema } from '../src/lib/api/schemas';
 import { catalogStatsQuery } from '../src/lib/catalog-stats-query';
 import { extractUniqueProviders, buildMovieQuickFactsAndFaq } from '../src/lib/movie-aeo';
-import { ORIGIN_CATALOG } from '../src/lib/public-catalog';
+import { ORIGIN_CATALOG, POPULAR_CATALOG } from '../src/lib/public-catalog';
+import { DECADE_CATALOG, buildDecadeFaqs, getDecadeCatalogItem, getDecadeYears } from '../src/lib/decade-catalog';
+import { buildTmdbTrendingRankMap } from '../src/lib/tmdb/trending';
+import { shouldEnqueuePersonEnrichment } from '../src/lib/services/import-service';
+import { formatIsoDurationSeconds, trailerSchema } from '../src/lib/trailer-schema';
+import { TONIGHT_MOODS } from '../src/lib/tonight-types';
 import { STREAMING_CATALOG, matchStreamingCatalogSlug } from '../src/lib/streaming-catalog';
 import { getOriginAdjective } from '../src/lib/programmatic-guides';
 import { buildWatchMetaTitle } from '../src/lib/seo-metadata';
@@ -955,7 +960,7 @@ test('DB Pool, SWR Facet Snapshot & CPU/OG Concurrency Hardening: preserveOnGlob
   assert.match(personRepoSrc, /headshot_people AS MATERIALIZED/);
   assert.match(personRepoSrc, /runReadOnlyCatalogTransaction/);
   assert.match(personRepoSrc, /timeoutSec:\s*90/);
-  assert.match(personRepoSrc, /workMemMb:\s*32/);
+  assert.match(personRepoSrc, /workMemMb:\s*64/);
 
   const sitemapDataSrc = readFileSync(path.resolve('src/lib/sitemap-data.ts'), 'utf8');
   assert.match(sitemapDataSrc, /sitemap-person-count/);
@@ -988,7 +993,7 @@ test('Daily Auto-Import & SEO Sync Wiring: server scheduler, locked internal/adm
   const packSrc = readFileSync(path.resolve('scripts/package-standalone.ts'), 'utf8');
   assert.match(packSrc, /upsertEnvVar\(rawEnv,\s*'ENABLE_AUTO_DAILY_IMPORT',\s*'true'/);
   assert.match(packSrc, /upsertEnvVar\(rawEnv,\s*'AUTO_IMPORT_HOUR_UTC',\s*'20'/);
-  assert.match(packSrc, /upsertEnvVar\(rawEnv,\s*'DB_STATEMENT_TIMEOUT_MS',\s*'20000'/);
+  assert.match(packSrc, /upsertEnvVar\(rawEnv,\s*'DB_STATEMENT_TIMEOUT_MS',\s*'30000'/);
   assert.match(packSrc, /'DIRECT_DATABASE_URL'/);
 
   const bulkPanelSrc = readFileSync(path.resolve('src/components/admin/imports/BulkImportPanel.tsx'), 'utf8');
@@ -1105,4 +1110,361 @@ test('Deep Forensic Audit Regressions: P0 state round-trip, security auth/redire
   assert.doesNotMatch(streamingCatalogSrc, /free streaming/i);
   const franchiseGuidesSrc = readFileSync(path.resolve('src/lib/franchise-guides.ts'), 'utf8');
   assert.doesNotMatch(franchiseGuidesSrc, /Watch all \$\{count\}/i);
+});
+
+test('57014 Statement Timeout Remediation: PersonRepository bio index-only CTE, unified Deferred Join catalog & search, rate limit, 6h passive warmup & CF CSP', async () => {
+  // 1. PersonRepository splits bio_people to engage idx_people_sitemap_bio160 (zero 2GB people heap scan)
+  const personRepoSrc = readFileSync(path.resolve('src/lib/repositories/PersonRepository.ts'), 'utf8');
+  assert.match(personRepoSrc, /bio_people AS MATERIALIZED/);
+  assert.match(personRepoSrc, /distinct_pairs AS \(/);
+  assert.match(personRepoSrc, /workMemMb:\s*64/);
+
+  // 2. sitemap-data respects 24h person count TTL & 6h minimum force-refresh interval
+  const sitemapDataSrc = readFileSync(path.resolve('src/lib/sitemap-data.ts'), 'utf8');
+  assert.match(sitemapDataSrc, /PERSON_COUNT_FRESH_TTL_MS = 24 \* 3_600_000/);
+  assert.match(sitemapDataSrc, /PERSON_COUNT_FORCE_MIN_AGE_MS = 6 \* 3_600_000/);
+
+  // 3. server.js periodic timer runs passive warmup every 6h instead of force-rebuilding every 4h
+  const serverSrc = readFileSync(path.resolve('server.js'), 'utf8');
+  assert.match(serverSrc, /setInterval\(\(\) => \{\s*void runWarmup\(false\);\s*\},\s*6 \* 3600 \* 1000\)/);
+  assert.doesNotMatch(serverSrc, /setInterval\(\(\) => \{\s*void runWarmup\(true\);\s*\},\s*4 \* 3600 \* 1000\)/);
+
+  // 4. MovieRepository unifies searchPublicCards & PUBLISHED search onto executeFastPublicCardQuery
+  const movieRepoSrc = readFileSync(path.resolve('src/lib/repositories/MovieRepository.ts'), 'utf8');
+  assert.match(movieRepoSrc, /executeFastPublicCardQuery/);
+  assert.match(movieRepoSrc, /company_ids AS MATERIALIZED/);
+  assert.match(movieRepoSrc, /keyword_ids AS MATERIALIZED/);
+  assert.match(movieRepoSrc, /collection_ids AS MATERIALIZED/);
+  assert.match(movieRepoSrc, /tag_ids AS MATERIALIZED/);
+  assert.match(movieRepoSrc, /PUBLIC_SEARCH_TOTAL_CAP = 2400/);
+  assert.match(movieRepoSrc, /capSearchTotal:\s*Boolean\(params\.search\)/);
+  // countOriginGroups & originGenre push published_movies BEFORE UNION
+  assert.match(movieRepoSrc, /JOIN published_movies pm ON pm\."id" = mc\."movieId"/);
+  assert.match(movieRepoSrc, /JOIN published_movies pm ON pm\."id" = ml\."movieId"/);
+
+  // 5. Runtime behavior check: MovieRepository.search() caps totalCapped when rawTotal > 2400
+  const { MovieRepository, PUBLIC_SEARCH_TOTAL_CAP } = await import('../src/lib/repositories/MovieRepository');
+  const fakeDb = {
+    $transaction: async (fn: (tx: any) => Promise<any>) =>
+      fn({
+        $queryRaw: async (sql: any) => {
+          const joined = Array.isArray(sql?.strings) ? sql.strings.join(' ') : '';
+          if (joined.includes('set_config')) return [];
+          return [
+            {
+              total: PUBLIC_SEARCH_TOTAL_CAP + 1,
+              cards: [
+                {
+                  id: 'm1',
+                  title: 'The Example',
+                  slug: 'the-example-1',
+                  posterUrl: null,
+                  releaseDate: '2026-01-01T00:00:00.000Z',
+                  runtimeMinutes: 100,
+                  mpaaRating: 'PG-13',
+                  voteAverage: 7.5,
+                },
+              ],
+            },
+          ];
+        },
+      }),
+    $queryRaw: async () => [],
+  } as any;
+  const searchRes = await MovieRepository.search(
+    { search: 'the', status: 'PUBLISHED', skip: 0, take: 24 },
+    fakeDb,
+  );
+  assert.equal(searchRes.total, PUBLIC_SEARCH_TOTAL_CAP);
+  assert.equal(searchRes.totalCapped, true);
+  assert.equal(searchRes.data.length, 1);
+  assert.ok(searchRes.data[0].releaseDate instanceof Date);
+
+  // 6. /api/search enforces RateLimitTiers.SEARCH & /search displays 2,400+ when capped
+  const apiSearchSrc = readFileSync(path.resolve('src/app/api/search/route.ts'), 'utf8');
+  assert.match(apiSearchSrc, /enforceRateLimit\(resolveIp\(request\),\s*RateLimitTiers\.SEARCH,\s*'\/api\/search'\)/);
+  const searchPageSrc = readFileSync(path.resolve('src/app/(public)/search/page.tsx'), 'utf8');
+  assert.match(searchPageSrc, /totalCapped/);
+  assert.match(searchPageSrc, /voteCount:\s*\{\s*sort:\s*'desc',\s*nulls:\s*'last'\s*\}/);
+
+  // 7. next.config.ts permits Cloudflare Web Analytics beacon
+  const nextConfigSrc = readFileSync(path.resolve('next.config.ts'), 'utf8');
+  assert.match(nextConfigSrc, /https:\/\/static\.cloudflareinsights\.com/);
+  assert.match(nextConfigSrc, /https:\/\/cloudflareinsights\.com/);
+});
+
+test('Malformed Next-Router-State-Tree guard: matches Next.js 16 flightRouterStateSchema and blocks scanner/legacy headers in proxy.ts', async () => {
+  const { isValidNextRouterStateTreeHeader } = await import('../src/lib/security/router-state');
+  const { createRequire } = await import('node:module');
+  const req = createRequire(path.resolve('package.json'));
+  const { parseAndValidateFlightRouterState } = req(
+    'next/dist/server/app-render/parse-and-validate-flight-router-state',
+  ) as { parseAndValidateFlightRouterState: (raw?: string) => unknown };
+
+  const validSamples = [
+    encodeURIComponent(JSON.stringify(['', {}])),
+    encodeURIComponent(JSON.stringify(['', { children: ['(public)', { children: ['__PAGE__', {}] }] }])),
+    encodeURIComponent(
+      JSON.stringify([
+        '',
+        {
+          children: [
+            '(public)',
+            {
+              children: [
+                'movie',
+                {
+                  children: [
+                    ['slug', 'other-mommy-1400837', 'd', null],
+                    { children: ['__PAGE__', {}, null, null] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        null,
+        'refetch',
+        4,
+      ]),
+    ),
+    encodeURIComponent(
+      JSON.stringify([
+        '',
+        { children: [['slug', 'a24', 'd', ['upcoming', 'movies']], {}] },
+        ['/studio/a24', 'search'],
+        'inside-shared-layout',
+        1,
+        'extra',
+      ]),
+    ),
+  ];
+
+  const invalidSamples = [
+    '',
+    'not-json',
+    '%E0%A4%A',
+    '{}',
+    '[]',
+    encodeURIComponent(JSON.stringify(['only-one'])),
+    // Next.js 14/15 legacy boolean 5th tuple element (rejected by Next.js 16 number() schema)
+    encodeURIComponent(JSON.stringify(['', { children: ['__PAGE__', {}] }, null, null, true])),
+    // Next.js 14/15 legacy 3-element dynamic segment (missing 4th staticSiblings element)
+    encodeURIComponent(JSON.stringify(['', { children: [['slug', 'foo', 'd'], {}] }])),
+    // Invalid dynamic param type
+    encodeURIComponent(JSON.stringify(['', { children: [['slug', 'foo', 'invalid-type', null], {}] }])),
+    // Invalid refresh marker
+    encodeURIComponent(JSON.stringify(['', {}, null, 'bogus-marker'])),
+    // Null at index 5 (superstruct optional(string()) rejects null)
+    encodeURIComponent(JSON.stringify(['', {}, null, null, null, null])),
+    // Extra 7th tuple element
+    encodeURIComponent(JSON.stringify(['', {}, null, null, null, 'ok', 'extra'])),
+    // Duplicate comma-joined headers
+    `${encodeURIComponent(JSON.stringify(['', {}]))}, ${encodeURIComponent(JSON.stringify(['', {}]))}`,
+    // Oversized >40KB payload
+    'a'.repeat(40_001),
+  ];
+
+  for (const sample of validSamples) {
+    assert.equal(isValidNextRouterStateTreeHeader(sample), true, `Expected valid sample to pass: ${sample}`);
+    assert.doesNotThrow(() => parseAndValidateFlightRouterState(sample), `Next.js must also accept: ${sample}`);
+  }
+
+  for (const sample of invalidSamples) {
+    assert.equal(isValidNextRouterStateTreeHeader(sample), false, `Expected invalid sample to fail: ${sample.slice(0, 80)}`);
+    assert.throws(() => parseAndValidateFlightRouterState(sample), `Next.js must also reject: ${sample.slice(0, 80)}`);
+  }
+
+  const proxySrc = readFileSync(path.resolve('src/proxy.ts'), 'utf8');
+  assert.match(proxySrc, /isValidNextRouterStateTreeHeader/);
+  assert.match(proxySrc, /status:\s*400/);
+
+  const serverSrc = readFileSync(path.resolve('server.js'), 'utf8');
+  assert.match(serverSrc, /parse-and-validate-flight-router-state/);
+  assert.match(serverSrc, /isValidRouterStateHeader/);
+  assert.match(serverSrc, /res\.statusCode = 400/);
+});
+
+test('Waves 1-5 TMDB API Efficiency, Trending Hub, Rich SEO, Decade Guides, Quick Preview & Command Bar Regressions', () => {
+  // Wave 1: Person enrichment gate skips 0-vote DRAFT movies (saves 60-75% TMDB calls)
+  assert.equal(shouldEnqueuePersonEnrichment({ qualityReady: false, voteCount: 0, popularity: 0.4 }), false);
+  assert.equal(shouldEnqueuePersonEnrichment({ qualityReady: false, voteCount: 4, popularity: 4.9 }), false);
+  assert.equal(shouldEnqueuePersonEnrichment({ qualityReady: true, voteCount: 0, popularity: 0.2 }), true);
+  assert.equal(shouldEnqueuePersonEnrichment({ qualityReady: false, voteCount: 5, popularity: 1.0 }), true);
+  assert.equal(shouldEnqueuePersonEnrichment({ qualityReady: false, voteCount: 0, popularity: 8.5 }), true);
+
+  // Wave 1: TMDB Trending snapshot preserves dayRank & weekRank independently (0 extra TMDB calls)
+  const sampleSnapshot = {
+    fetchedAt: '2026-12-10T00:00:00.000Z',
+    items: [
+      { tmdbId: 101, rank: 1, dayRank: 1, weekRank: 3, popularity: 200, voteCount: 500, voteAverage: 7.8 },
+      { tmdbId: 202, rank: 2, dayRank: 2, weekRank: 1, popularity: 180, voteCount: 300, voteAverage: 8.1 },
+      { tmdbId: 303, rank: 3, dayRank: null, weekRank: 2, popularity: 120, voteCount: 150, voteAverage: 7.4 },
+    ],
+  };
+  assert.deepEqual([...buildTmdbTrendingRankMap(sampleSnapshot, 'day').entries()], [[101, 1], [202, 2]]);
+  assert.deepEqual([...buildTmdbTrendingRankMap(sampleSnapshot, 'week').entries()], [[202, 1], [303, 2], [101, 3]]);
+  assert.deepEqual([...buildTmdbTrendingRankMap(sampleSnapshot, 'combined').entries()], [[101, 1], [202, 2], [303, 3]]);
+
+  // Wave 2: Live Trending hub, IndexNow core URLs, OG image safety & VideoObject schema
+  assert.equal(POPULAR_CATALOG[0]?.slug, 'trending');
+  const corePaths = coreIndexNowPaths().map((url) => new URL(url).pathname);
+  for (const expected of ['/popular/trending', '/popular/most-popular', '/popular/top-rated', '/popular/latest-releases', '/decade/2020s']) {
+    assert.ok(corePaths.includes(expected), `coreIndexNowPaths() must include ${expected}`);
+  }
+
+  assert.equal(formatIsoDurationSeconds(138), 'PT2M18S');
+  assert.equal(formatIsoDurationSeconds(3665), 'PT1H1M5S');
+  assert.equal(formatIsoDurationSeconds(0), undefined);
+  const videoNode = trailerSchema({
+    videoId: 'dQw4w9WgXcQ',
+    title: 'Official Trailer',
+    movieTitle: 'The Odyssey',
+    year: 2026,
+    description: 'Official trailer preview.',
+    publishedDate: null,
+    fallbackCreatedAt: new Date('2026-11-01T12:00:00.000Z'),
+    durationSeconds: 145,
+  });
+  assert.ok(videoNode);
+  assert.equal(videoNode.duration, 'PT2M25S');
+  assert.equal(videoNode.uploadDate, '2026-11-01T12:00:00.000Z');
+  assert.ok(videoNode.publisher && '@id' in videoNode.publisher);
+
+  const popularOgSrc = readFileSync(path.resolve('src/app/(public)/popular/[mode]/opengraph-image.tsx'), 'utf8');
+  assert.match(popularOgSrc, /renderSafeOgImage/);
+  assert.match(popularOgSrc, /sanitizeOgText/);
+
+  // Wave 3 & Anti-DMCA compliance across all new/modified public surfaces
+  const quickModalSrc = readFileSync(path.resolve('src/components/public/QuickTrailerButton.tsx'), 'utf8');
+  assert.match(quickModalSrc, /Official Trailer Preview · YouTube/);
+  assert.match(quickModalSrc, /not full movie/i);
+  assert.doesNotMatch(quickModalSrc, /WatchAction|watch free|stream free/i);
+
+  const gallerySrc = readFileSync(path.resolve('src/components/movie/TrailerGalleryPlayer.tsx'), 'utf8');
+  assert.match(gallerySrc, /role="tablist"/);
+
+  const upcomingSrc = readFileSync(path.resolve('src/app/(public)/upcoming/page.tsx'), 'utf8');
+  assert.doesNotMatch(upcomingSrc, /Where to Stream/i);
+  assert.match(upcomingSrc, /Licensed Streaming Guides/);
+
+  // Wave 4: Cinema Decade guides (1950s–2020s), revalidation & proxy pagination
+  assert.equal(DECADE_CATALOG.length, 8);
+  const nineties = getDecadeCatalogItem('1990s');
+  assert.ok(nineties && nineties.startYear === 1990 && nineties.endYear === 1999);
+  assert.equal(getDecadeYears(nineties).length, 10);
+  assert.ok(buildDecadeFaqs(nineties, 4200, ['The Matrix', 'Se7en']).length >= 3);
+  assert.equal(isAllowedRevalidationPath('/decade/1990s'), true);
+
+  const proxySrc = readFileSync(path.resolve('src/proxy.ts'), 'utf8');
+  const pagMatch = proxySrc.match(/const paginatedPublicPath\s*=\s*(\/[^\n]+\/);/);
+  assert.ok(pagMatch);
+  assert.equal(new RegExp(pagMatch[1].slice(1, -1)).test('/decade/1990s'), true);
+
+  // Wave 5: Multi-entity Cmd+K search & Trending Now Tonight preset
+  assert.ok(TONIGHT_MOODS.some((m) => m.id === 'trending'), 'TONIGHT_MOODS must include trending preset');
+  const navSearchSrc = readFileSync(path.resolve('src/components/public/NavbarSearch.tsx'), 'utf8');
+  assert.match(navSearchSrc, /\/api\/trending/);
+  assert.match(navSearchSrc, /STREAMING_CATALOG/);
+  assert.match(navSearchSrc, /DECADE_CATALOG/);
+  assert.match(navSearchSrc, /ArrowDown/);
+});
+
+test('Waves 1-5 TMDB Efficiency, Live Trending Hub, SEO Perfection, Quick Trailer, Decades & Cmd+K', async () => {
+  const { shouldEnqueuePersonEnrichment } = await import('../src/lib/services/import-service');
+  const { buildTmdbTrendingRankMap } = await import('../src/lib/tmdb/trending');
+  const { trailerSchema, formatIsoDurationSeconds } = await import('../src/lib/trailer-schema');
+  const { POPULAR_CATALOG } = await import('../src/lib/public-catalog');
+  const { DECADE_CATALOG, getDecadeCatalogItem, getDecadeYears, buildDecadeFaqs } = await import(
+    '../src/lib/decade-catalog'
+  );
+  const { coreIndexNowPaths } = await import('../src/lib/indexnow');
+  const { TONIGHT_MOODS } = await import('../src/lib/tonight-types');
+
+  // Wave 1: Person enrichment gate saves 60-75% daily TMDB calls on 0-vote DRAFT movies
+  assert.equal(shouldEnqueuePersonEnrichment({ qualityReady: false, voteCount: 0, popularity: 1.2 }), false);
+  assert.equal(shouldEnqueuePersonEnrichment({ qualityReady: false, voteCount: 4, popularity: 4.9 }), false);
+  assert.equal(shouldEnqueuePersonEnrichment({ qualityReady: true, voteCount: 0, popularity: 0.5 }), true);
+  assert.equal(shouldEnqueuePersonEnrichment({ qualityReady: false, voteCount: 5, popularity: 1.0 }), true);
+  assert.equal(shouldEnqueuePersonEnrichment({ qualityReady: false, voteCount: 0, popularity: 8.5 }), true);
+
+  // Wave 1: TMDB Trending snapshot preserves independent Today vs This Week rank order
+  const sampleSnap = {
+    fetchedAt: '2026-12-10T09:00:00.000Z',
+    items: [
+      { tmdbId: 101, rank: 1, dayRank: 1, weekRank: 3, popularity: 300, voteCount: 120, voteAverage: 7.8 },
+      { tmdbId: 202, rank: 2, dayRank: 2, weekRank: 1, popularity: 250, voteCount: 500, voteAverage: 8.1 },
+      { tmdbId: 303, rank: 3, dayRank: null, weekRank: 2, popularity: 190, voteCount: 90, voteAverage: 6.9 },
+    ],
+  };
+  const dayMap = buildTmdbTrendingRankMap(sampleSnap, 'day');
+  const weekMap = buildTmdbTrendingRankMap(sampleSnap, 'week');
+  assert.deepEqual([...dayMap.entries()], [
+    [101, 1],
+    [202, 2],
+  ]);
+  assert.deepEqual([...weekMap.entries()], [
+    [202, 1],
+    [303, 2],
+    [101, 3],
+  ]);
+
+  // Wave 2: Popular catalog includes live `trending`, IndexNow includes all popular & decade hubs
+  assert.equal(POPULAR_CATALOG[0]?.slug, 'trending');
+  const indexNowCore = coreIndexNowPaths();
+  for (const required of ['/popular/trending', '/popular/most-popular', '/popular/top-rated', '/popular/latest-releases', '/decade/2020s']) {
+    assert.ok(indexNowCore.some((u) => u.endsWith(required)), `coreIndexNowPaths must include ${required}`);
+  }
+
+  // Wave 2: VideoObject emits ISO-8601 duration, publisher, and createdAt fallback uploadDate
+  assert.equal(formatIsoDurationSeconds(138), 'PT2M18S');
+  assert.equal(formatIsoDurationSeconds(3665), 'PT1H1M5S');
+  assert.equal(formatIsoDurationSeconds(0), undefined);
+  const videoObj = trailerSchema({
+    videoId: 'dQw4w9WgXcQ',
+    movieTitle: 'Sample Movie',
+    year: 2026,
+    title: 'Official Trailer',
+    description: 'Official trailer preview.',
+    publishedDate: null,
+    fallbackCreatedAt: new Date('2026-11-01T12:00:00.000Z'),
+    durationSeconds: 145,
+  });
+  assert.ok(videoObj);
+  assert.equal(videoObj.duration, 'PT2M25S');
+  assert.equal(videoObj.uploadDate, '2026-11-01T12:00:00.000Z');
+  assert.ok(videoObj.publisher && typeof videoObj.publisher === 'object');
+
+  // Wave 4: Cinema Decade catalog (8 decades 1950s-2020s)
+  assert.equal(DECADE_CATALOG.length, 8);
+  const nineties = getDecadeCatalogItem('1990s');
+  assert.ok(nineties);
+  assert.deepEqual(getDecadeYears(nineties, 2026), [1999, 1998, 1997, 1996, 1995, 1994, 1993, 1992, 1991, 1990]);
+  assert.equal(buildDecadeFaqs(nineties, 1200, ['The Matrix', 'Se7en']).length, 3);
+
+  // Wave 5: Tonight picker includes Trending Now mood preset
+  assert.ok(TONIGHT_MOODS.some((m) => m.id === 'trending'));
+
+  // Structural & Anti-DMCA compliance across all new/modified public surfaces
+  const homeRepoSrc = readFileSync(path.resolve('src/lib/repositories/HomepageRepository.ts'), 'utf8');
+  assert.match(homeRepoSrc, /qualityRecentFeatureFilter/);
+  assert.match(homeRepoSrc, /viewAllLink:\s*'\/popular\/trending'/);
+  assert.match(homeRepoSrc, /viewAllLink = '\/upcoming'/);
+
+  const quickTrailerSrc = readFileSync(path.resolve('src/components/public/QuickTrailerButton.tsx'), 'utf8');
+  assert.match(quickTrailerSrc, /Official Trailer Preview/);
+  assert.match(quickTrailerSrc, /Promotional trailer only/);
+  assert.doesNotMatch(quickTrailerSrc, /WatchAction|watch free|watch online|stream free/i);
+
+  const upcomingSrc = readFileSync(path.resolve('src/app/(public)/upcoming/page.tsx'), 'utf8');
+  assert.doesNotMatch(upcomingSrc, /Where to Stream/i);
+  assert.match(upcomingSrc, /Licensed Streaming Guides/);
+
+  const llmsSrc = readFileSync(path.resolve('src/app/llms.txt/route.ts'), 'utf8');
+  assert.match(llmsSrc, /Currently Trending Movies/);
+  assert.match(llmsSrc, /\/decade\//);
+
+  const searchSrc = readFileSync(path.resolve('src/components/public/NavbarSearch.tsx'), 'utf8');
+  assert.match(searchSrc, /\/api\/trending/);
+  assert.match(searchSrc, /DECADE_CATALOG/);
 });

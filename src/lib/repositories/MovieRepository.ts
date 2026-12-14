@@ -22,6 +22,8 @@ export interface CatalogFilters {
   countryCodes?: string[];
   languageCodes?: string[];
   releaseYear?: number;
+  releaseYearFrom?: number;
+  releaseYearTo?: number;
   releaseDateLte?: Date;
   latestReleasesOnly?: boolean;
   upcomingOnly?: boolean;
@@ -32,6 +34,7 @@ export interface CatalogFilters {
 
 export const PUBLIC_MOVIE_CARD_SELECT = {
   id: true,
+  tmdbId: true,
   title: true,
   slug: true,
   posterUrl: true,
@@ -39,6 +42,7 @@ export const PUBLIC_MOVIE_CARD_SELECT = {
   runtimeMinutes: true,
   mpaaRating: true,
   voteAverage: true,
+  youtubeTrailerId: true,
 } satisfies Prisma.MovieSelect;
 
 export type PublicMovieCardRecord = Prisma.MovieGetPayload<{
@@ -114,6 +118,8 @@ function buildCatalogWhere(params: CatalogFilters): Prisma.MovieWhereInput {
   if (params.languageCodes?.length) originFilters.push({ languages: { some: { language: { isoCode: { in: params.languageCodes } } } } });
   if (originFilters.length) andFilters.push({ OR: originFilters });
   if (params.releaseYear) andFilters.push({ releaseDate: { gte: new Date(Date.UTC(params.releaseYear, 0, 1)), lt: new Date(Date.UTC(params.releaseYear + 1, 0, 1)) } });
+  if (params.releaseYearFrom !== undefined) andFilters.push({ releaseDate: { gte: new Date(Date.UTC(params.releaseYearFrom, 0, 1)) } });
+  if (params.releaseYearTo !== undefined) andFilters.push({ releaseDate: { lt: new Date(Date.UTC(params.releaseYearTo + 1, 0, 1)) } });
   if (params.upcomingOnly) andFilters.push({ releaseDate: { not: null, gt: new Date() } });
   else if (params.latestReleasesOnly) andFilters.push({ releaseDate: { not: null, lte: new Date() } });
   else if (params.releaseDateLte) andFilters.push({ releaseDate: { not: null, lte: params.releaseDateLte } });
@@ -213,26 +219,91 @@ export async function runReadOnlyCatalogTransaction<T>(
   });
 }
 
+type SortColumnName =
+  | 'id'
+  | 'releaseDate'
+  | 'popularity'
+  | 'voteAverage'
+  | 'voteCount'
+  | 'createdAt'
+  | 'title';
+
 function buildFastPublicCardOrderBy(
   orderBy?: Prisma.MovieOrderByWithRelationInput | Prisma.MovieOrderByWithRelationInput[],
-): { inner: Prisma.Sql; outer: Prisma.Sql; needsVoteAverage: boolean; needsCreatedAt: boolean } | null {
+): {
+  directInner: Prisma.Sql;
+  cteInner: Prisma.Sql;
+  outer: Prisma.Sql;
+  columns: SortColumnName[];
+} | null {
   const list = orderBy
     ? Array.isArray(orderBy)
       ? orderBy
       : [orderBy]
-    : [{ releaseDate: 'desc' as const }, { popularity: 'desc' as const }, { id: 'asc' as const }];
+    : [
+        { releaseDate: { sort: 'desc' as const, nulls: 'last' as const } },
+        { popularity: 'desc' as const },
+        { createdAt: 'desc' as const },
+        { id: 'asc' as const },
+      ];
 
-  const innerParts: Prisma.Sql[] = [];
+  const directInnerParts: Prisma.Sql[] = [];
+  const cteInnerParts: Prisma.Sql[] = [];
   const outerParts: Prisma.Sql[] = [];
-  let needsVoteAverage = false;
-  let needsCreatedAt = false;
+  const colSet = new Set<SortColumnName>(['id']);
+
+  const columnMeta: Record<
+    SortColumnName,
+    { m: Prisma.Sql; mi: Prisma.Sql; p: Prisma.Sql; nullable: boolean }
+  > = {
+    id: { m: Prisma.sql`m."id"`, mi: Prisma.sql`mi."id"`, p: Prisma.sql`page_ids."id"`, nullable: false },
+    releaseDate: {
+      m: Prisma.sql`m."releaseDate"`,
+      mi: Prisma.sql`mi."releaseDate"`,
+      p: Prisma.sql`page_ids."releaseDate"`,
+      nullable: true,
+    },
+    popularity: {
+      m: Prisma.sql`m."popularity"`,
+      mi: Prisma.sql`mi."popularity"`,
+      p: Prisma.sql`page_ids."popularity"`,
+      nullable: true,
+    },
+    voteAverage: {
+      m: Prisma.sql`m."voteAverage"`,
+      mi: Prisma.sql`mi."voteAverage"`,
+      p: Prisma.sql`page_ids."voteAverage"`,
+      nullable: true,
+    },
+    voteCount: {
+      m: Prisma.sql`m."voteCount"`,
+      mi: Prisma.sql`mi."voteCount"`,
+      p: Prisma.sql`page_ids."voteCount"`,
+      nullable: true,
+    },
+    createdAt: {
+      m: Prisma.sql`m."createdAt"`,
+      mi: Prisma.sql`mi."createdAt"`,
+      p: Prisma.sql`page_ids."createdAt"`,
+      nullable: false,
+    },
+    title: {
+      m: Prisma.sql`m."title"`,
+      mi: Prisma.sql`mi."title"`,
+      p: Prisma.sql`page_ids."title"`,
+      nullable: false,
+    },
+  };
 
   for (const item of list) {
     const entries = Object.entries(item);
     if (entries.length !== 1) return null;
     const [field, rawDir] = entries[0];
+    if (!(field in columnMeta)) return null;
+    const colKey = field as SortColumnName;
+
     let dir: 'asc' | 'desc' | null = null;
-    let nulls: 'first' | 'last' = 'last';
+    let nulls: 'first' | 'last' | null = null;
     if (rawDir === 'asc' || rawDir === 'desc') {
       dir = rawDir;
     } else if (rawDir && typeof rawDir === 'object' && 'sort' in rawDir) {
@@ -242,58 +313,71 @@ function buildFastPublicCardOrderBy(
     }
     if (!dir) return null;
 
-    const sqlOrder = (colInner: Prisma.Sql, colOuter: Prisma.Sql, nullable: boolean) => {
-      if (!nullable) {
-        innerParts.push(dir === 'desc' ? Prisma.sql`${colInner} DESC` : Prisma.sql`${colInner} ASC`);
-        outerParts.push(dir === 'desc' ? Prisma.sql`${colOuter} DESC` : Prisma.sql`${colOuter} ASC`);
-        return;
+    colSet.add(colKey);
+    const meta = columnMeta[colKey];
+    const formatCol = (col: Prisma.Sql) => {
+      if (!meta.nullable || !nulls) {
+        return dir === 'desc' ? Prisma.sql`${col} DESC` : Prisma.sql`${col} ASC`;
       }
       if (dir === 'desc') {
-        innerParts.push(nulls === 'first' ? Prisma.sql`${colInner} DESC NULLS FIRST` : Prisma.sql`${colInner} DESC NULLS LAST`);
-        outerParts.push(nulls === 'first' ? Prisma.sql`${colOuter} DESC NULLS FIRST` : Prisma.sql`${colOuter} DESC NULLS LAST`);
-      } else {
-        innerParts.push(nulls === 'first' ? Prisma.sql`${colInner} ASC NULLS FIRST` : Prisma.sql`${colInner} ASC NULLS LAST`);
-        outerParts.push(nulls === 'first' ? Prisma.sql`${colOuter} ASC NULLS FIRST` : Prisma.sql`${colOuter} ASC NULLS LAST`);
+        return nulls === 'first' ? Prisma.sql`${col} DESC NULLS FIRST` : Prisma.sql`${col} DESC NULLS LAST`;
       }
+      return nulls === 'first' ? Prisma.sql`${col} ASC NULLS FIRST` : Prisma.sql`${col} ASC NULLS LAST`;
     };
 
-    if (field === 'releaseDate') {
-      sqlOrder(Prisma.sql`mi."releaseDate"`, Prisma.sql`page_ids."releaseDate"`, true);
-    } else if (field === 'popularity') {
-      sqlOrder(Prisma.sql`mi."popularity"`, Prisma.sql`page_ids."popularity"`, true);
-    } else if (field === 'voteAverage') {
-      needsVoteAverage = true;
-      sqlOrder(Prisma.sql`mi."voteAverage"`, Prisma.sql`page_ids."voteAverage"`, true);
-    } else if (field === 'createdAt') {
-      needsCreatedAt = true;
-      sqlOrder(Prisma.sql`mi."createdAt"`, Prisma.sql`page_ids."createdAt"`, false);
-    } else if (field === 'id') {
-      sqlOrder(Prisma.sql`mi."id"`, Prisma.sql`page_ids."id"`, false);
-    } else {
-      return null;
-    }
+    directInnerParts.push(formatCol(meta.m));
+    cteInnerParts.push(formatCol(meta.mi));
+    outerParts.push(formatCol(meta.p));
   }
 
-  if (!innerParts.length) return null;
+  if (!directInnerParts.length) return null;
   return {
-    inner: Prisma.join(innerParts, ', '),
+    directInner: Prisma.join(directInnerParts, ', '),
+    cteInner: Prisma.join(cteInnerParts, ', '),
     outer: Prisma.join(outerParts, ', '),
-    needsVoteAverage,
-    needsCreatedAt,
+    columns: Array.from(colSet),
   };
+}
+
+const SORT_COLUMN_SQL: Record<SortColumnName, { m: Prisma.Sql; mi: Prisma.Sql }> = {
+  id: { m: Prisma.sql`m."id"`, mi: Prisma.sql`mi."id"` },
+  releaseDate: { m: Prisma.sql`m."releaseDate"`, mi: Prisma.sql`mi."releaseDate"` },
+  popularity: { m: Prisma.sql`m."popularity"`, mi: Prisma.sql`mi."popularity"` },
+  voteAverage: { m: Prisma.sql`m."voteAverage"`, mi: Prisma.sql`mi."voteAverage"` },
+  voteCount: { m: Prisma.sql`m."voteCount"`, mi: Prisma.sql`mi."voteCount"` },
+  createdAt: { m: Prisma.sql`m."createdAt"`, mi: Prisma.sql`mi."createdAt"` },
+  title: { m: Prisma.sql`m."title"`, mi: Prisma.sql`mi."title"` },
+};
+
+export const PUBLIC_SEARCH_TOTAL_CAP = 2400;
+
+function mapSqlCardRows(
+  cards: Array<Omit<PublicMovieCardRecord, 'releaseDate'> & { releaseDate: string | null }> | null | undefined,
+): PublicMovieCardRecord[] {
+  return (cards || []).map((card) => ({
+    ...card,
+    releaseDate: card.releaseDate
+      ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(card.releaseDate) ? card.releaseDate : `${card.releaseDate}Z`)
+      : null,
+  }));
 }
 
 export class MovieRepository {
   static async getPopularHubCounts(now = new Date(), db: DbClient = prisma) {
     // The hub only displays counts. Do not fetch full movie relations or run
     // Bayesian ranking just to count three links on a small connection pool.
-    const rows = await db.$queryRaw<Array<{ mostPopular: number; topRated: number; latestReleases: number }>>(Prisma.sql`
-      SELECT COUNT(*)::int AS "mostPopular",
-        COUNT(*) FILTER (WHERE "voteAverage" IS NOT NULL AND "voteCount" >= 50)::int AS "topRated",
-        COUNT(*) FILTER (WHERE "releaseDate" <= ${now})::int AS "latestReleases"
-      FROM "public"."movies"
-      WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL
-    `);
+    const rows = await this.runReadOnlyAggregateQuery(
+      db,
+      (runner) =>
+        runner.$queryRaw<Array<{ mostPopular: number; topRated: number; latestReleases: number }>>(Prisma.sql`
+          SELECT COUNT(*)::int AS "mostPopular",
+            COUNT(*) FILTER (WHERE "voteAverage" IS NOT NULL AND "voteCount" >= 50)::int AS "topRated",
+            COUNT(*) FILTER (WHERE "releaseDate" <= ${now})::int AS "latestReleases"
+          FROM "public"."movies"
+          WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL
+        `),
+      30,
+    );
     return rows[0] || { mostPopular: 0, topRated: 0, latestReleases: 0 };
   }
 
@@ -307,7 +391,12 @@ export class MovieRepository {
       db,
       (runner) =>
         runner.$queryRaw<Array<{ slug: string; total: number }>>(Prisma.sql`
-          WITH origin_code_map AS (
+          WITH published_movies AS MATERIALIZED (
+            SELECT m."id"
+            FROM "movies" m
+            WHERE m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
+          ),
+          origin_code_map AS (
             SELECT item."slug", 'country'::text AS "kind", code::text AS "code"
             FROM jsonb_to_recordset(${payload}::jsonb)
               AS item("slug" text, "countryCodes" jsonb, "languageCodes" jsonb)
@@ -323,17 +412,16 @@ export class MovieRepository {
             FROM origin_code_map ocm
             JOIN "countries" c ON ocm."kind" = 'country' AND c."isoCode" = ocm."code"
             JOIN "movie_countries" mc ON mc."countryId" = c."id"
+            JOIN published_movies pm ON pm."id" = mc."movieId"
             UNION
             SELECT ocm."slug", ml."movieId"
             FROM origin_code_map ocm
             JOIN "languages" l ON ocm."kind" = 'language' AND l."isoCode" = ocm."code"
             JOIN "movie_languages" ml ON ml."languageId" = l."id"
+            JOIN published_movies pm ON pm."id" = ml."movieId"
           )
           SELECT mm."slug", COUNT(*)::int AS "total"
           FROM matched_movies mm
-          JOIN "movies" movie ON movie."id" = mm."movieId"
-          WHERE movie."status" = 'PUBLISHED'
-            AND movie."deletedAt" IS NULL
           GROUP BY mm."slug"
         `),
       60,
@@ -482,18 +570,23 @@ export class MovieRepository {
   }
 
   static async listPublishedReleaseYearStats(db: DbClient = prisma) {
-    return db.$queryRaw<Array<{ year: number; count: number; updatedAt: Date }>>(Prisma.sql`
-      SELECT
-        EXTRACT(YEAR FROM "releaseDate")::int AS "year",
-        COUNT(*)::int AS "count",
-        MAX("updatedAt") AS "updatedAt"
-      FROM "movies"
-      WHERE "status" = 'PUBLISHED'
-        AND "deletedAt" IS NULL
-        AND "releaseDate" IS NOT NULL
-      GROUP BY EXTRACT(YEAR FROM "releaseDate")
-      ORDER BY "year" DESC
-    `);
+    return this.runReadOnlyAggregateQuery(
+      db,
+      (runner) =>
+        runner.$queryRaw<Array<{ year: number; count: number; updatedAt: Date }>>(Prisma.sql`
+          SELECT
+            EXTRACT(YEAR FROM "releaseDate")::int AS "year",
+            COUNT(*)::int AS "count",
+            MAX("updatedAt") AS "updatedAt"
+          FROM "movies"
+          WHERE "status" = 'PUBLISHED'
+            AND "deletedAt" IS NULL
+            AND "releaseDate" IS NOT NULL
+          GROUP BY EXTRACT(YEAR FROM "releaseDate")
+          ORDER BY "year" DESC
+        `),
+      30,
+    );
   }
 
   static async findById(id: string, db: DbClient = prisma) {
@@ -743,24 +836,45 @@ export class MovieRepository {
       releaseDateLte?: Date;
     },
     db: DbClient = prisma
-  ): Promise<{ data: PublicMovieCardRecord[]; total: number }> {
-    const where = buildCatalogWhere(params);
+  ): Promise<{ data: PublicMovieCardRecord[]; total: number; totalCapped?: boolean }> {
     const defaultOrder: Prisma.MovieOrderByWithRelationInput[] = params.search
       ? [{ popularity: 'desc' }, { releaseDate: 'desc' }, { id: 'asc' }]
       : [{ createdAt: 'desc' }, { id: 'asc' }];
+    const effectiveOrder = params.orderBy || defaultOrder;
 
-    const [data, total] = await Promise.all([
-      db.movie.findMany({
-        skip: params.skip,
-        take: params.take,
-        where,
-        orderBy: params.orderBy || defaultOrder,
-        select: PUBLIC_MOVIE_CARD_SELECT,
-      }),
-      db.movie.count({ where }),
-    ]);
+    if (params.status === 'PUBLISHED') {
+      const fastResult = await this.executeFastPublicCardQuery(
+        {
+          ...params,
+          orderBy: effectiveOrder,
+          capSearchTotal: Boolean(params.search),
+        },
+        db,
+      );
+      if (fastResult) {
+        return fastResult;
+      }
+    }
 
-    return { data, total };
+    const where = buildCatalogWhere(params);
+    const safeSkip = Math.max(0, params.skip || 0);
+    const safeTake = Math.min(Math.max(1, params.take || 24), 48);
+
+    return runReadOnlyCatalogTransaction(
+      db,
+      async (runner) => {
+        const data = await runner.movie.findMany({
+          skip: safeSkip,
+          take: safeTake,
+          where,
+          orderBy: effectiveOrder,
+          select: PUBLIC_MOVIE_CARD_SELECT,
+        });
+        const total = await runner.movie.count({ where });
+        return { data, total };
+      },
+      { timeoutSec: 30, workMemMb: 16 },
+    );
   }
 
   static async findRelatedCandidates(
@@ -794,6 +908,404 @@ export class MovieRepository {
     });
   }
 
+  /**
+   * Unified literal-`'PUBLISHED'` SQL catalog query engine executed inside
+   * `runReadOnlyCatalogTransaction` (`work_mem=16MB`, `jit=off`, `timeoutSec=30`,
+   * bounded to `MAX_CONCURRENT_CATALOG_QUERIES=3`):
+   * - Path A (no join filters, no text search): Direct Deferred Join over partial
+   *   covering B-tree indexes (`movies_public_*_idx`) so even deep pages
+   *   (`OFFSET 60000`) finish in <200ms with zero disk sorts.
+   * - Path B (any join filter without text search): Deduplicated `MATERIALIZED`
+   *   join CTEs (`provider_ids`, `origin_ids`, `genre_ids`, `company_ids`,
+   *   `keyword_ids`, `collection_ids`, `tag_ids`) returning `total` + 24 hydrated
+   *   cards in a single pass.
+   * - Path C (text search `params.search`): Literal `'PUBLISHED'` partial trigram
+   *   indexes (`movies_public_title_trgm_idx` / `movies_public_original_title_trgm_idx`)
+   *   with Deferred Join + bounded `LIMIT 2401` count so broad queries like `"the"`
+   *   or `"s"` never scan the 697 MB heap.
+   */
+  private static async executeFastPublicCardQuery(
+    params: CatalogFilters & {
+      skip?: number;
+      take?: number;
+      orderBy?: Prisma.MovieOrderByWithRelationInput | Prisma.MovieOrderByWithRelationInput[];
+      capSearchTotal?: boolean;
+    },
+    db: DbClient,
+  ): Promise<{ data: PublicMovieCardRecord[]; total: number; totalCapped?: boolean } | null> {
+    if (!('$queryRaw' in db) || typeof db.$queryRaw !== 'function') {
+      return null;
+    }
+    const fastOrderClauses = buildFastPublicCardOrderBy(params.orderBy);
+    if (!fastOrderClauses) return null;
+
+    const ctes: Prisma.Sql[] = [];
+    const joins: Prisma.Sql[] = [];
+    const conditions: Prisma.Sql[] = [Prisma.sql`m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL`];
+
+    if (params.excludeId) {
+      conditions.push(Prisma.sql`m."id" <> ${params.excludeId}`);
+    }
+
+    if (params.providerTmdbIds?.length) {
+      ctes.push(Prisma.sql`
+        provider_ids AS MATERIALIZED (
+          SELECT DISTINCT mwpl."movieId"
+          FROM "watch_providers" wp
+          JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
+          WHERE wp."tmdbId" IN (${Prisma.join(params.providerTmdbIds)})
+        )
+      `);
+      joins.push(Prisma.sql`JOIN provider_ids p_ref ON p_ref."movieId" = m."id"`);
+    }
+
+    const originParts: Prisma.Sql[] = [];
+    if (params.countryCodes?.length) {
+      originParts.push(Prisma.sql`
+        SELECT mc."movieId"
+        FROM "countries" c
+        JOIN "movie_countries" mc ON mc."countryId" = c."id"
+        WHERE c."isoCode" IN (${Prisma.join(params.countryCodes)})
+      `);
+    }
+    if (params.languageCodes?.length) {
+      originParts.push(Prisma.sql`
+        SELECT ml."movieId"
+        FROM "languages" l
+        JOIN "movie_languages" ml ON ml."languageId" = l."id"
+        WHERE l."isoCode" IN (${Prisma.join(params.languageCodes)})
+      `);
+    }
+    if (originParts.length === 1) {
+      // Single branch with 2+ country/language codes requires explicit DISTINCT so
+      // co-productions never appear multiple times on the same catalog page.
+      ctes.push(Prisma.sql`
+        origin_ids AS MATERIALIZED (
+          SELECT DISTINCT sub."movieId"
+          FROM (${originParts[0]}) sub
+        )
+      `);
+      joins.push(Prisma.sql`JOIN origin_ids o_ref ON o_ref."movieId" = m."id"`);
+    } else if (originParts.length > 1) {
+      ctes.push(Prisma.sql`
+        origin_ids AS MATERIALIZED (
+          ${Prisma.join(originParts, ' UNION ')}
+        )
+      `);
+      joins.push(Prisma.sql`JOIN origin_ids o_ref ON o_ref."movieId" = m."id"`);
+    }
+
+    if (params.genreIds?.length) {
+      ctes.push(Prisma.sql`
+        genre_ids AS MATERIALIZED (
+          SELECT DISTINCT mg."movieId"
+          FROM "movie_genres" mg
+          WHERE mg."genreId" IN (${Prisma.join(params.genreIds)})
+        )
+      `);
+      joins.push(Prisma.sql`JOIN genre_ids g_ref ON g_ref."movieId" = m."id"`);
+    } else if (params.genreSlug) {
+      ctes.push(Prisma.sql`
+        genre_ids AS MATERIALIZED (
+          SELECT DISTINCT mg."movieId"
+          FROM "genres" g
+          JOIN "movie_genres" mg ON mg."genreId" = g."id"
+          WHERE g."slug" = ${params.genreSlug}
+        )
+      `);
+      joins.push(Prisma.sql`JOIN genre_ids g_ref ON g_ref."movieId" = m."id"`);
+    }
+
+    if (params.companyTmdbIds?.length) {
+      ctes.push(Prisma.sql`
+        company_ids AS MATERIALIZED (
+          SELECT DISTINCT mc."movieId"
+          FROM "production_companies" pc
+          JOIN "movie_companies" mc ON mc."companyId" = pc."id"
+          WHERE pc."tmdbId" IN (${Prisma.join(params.companyTmdbIds)})
+        )
+      `);
+      joins.push(Prisma.sql`JOIN company_ids co_ref ON co_ref."movieId" = m."id"`);
+    }
+
+    if (params.keywordTmdbIds?.length) {
+      ctes.push(Prisma.sql`
+        keyword_ids AS MATERIALIZED (
+          SELECT DISTINCT mk."movieId"
+          FROM "keywords" k
+          JOIN "movie_keywords" mk ON mk."keywordId" = k."id"
+          WHERE k."tmdbId" IN (${Prisma.join(params.keywordTmdbIds)})
+        )
+      `);
+      joins.push(Prisma.sql`JOIN keyword_ids kw_ref ON kw_ref."movieId" = m."id"`);
+    }
+
+    if (params.collectionSlug) {
+      ctes.push(Prisma.sql`
+        collection_ids AS MATERIALIZED (
+          SELECT DISTINCT cm."movieId"
+          FROM "collections" c
+          JOIN "collection_movies" cm ON cm."collectionId" = c."id"
+          WHERE c."slug" = ${params.collectionSlug}
+        )
+      `);
+      joins.push(Prisma.sql`JOIN collection_ids col_ref ON col_ref."movieId" = m."id"`);
+    }
+
+    if (params.tagSlug) {
+      ctes.push(Prisma.sql`
+        tag_ids AS MATERIALIZED (
+          SELECT DISTINCT mt."movieId"
+          FROM "tags" t
+          JOIN "movie_tags" mt ON mt."tagId" = t."id"
+          WHERE t."slug" = ${params.tagSlug}
+        )
+      `);
+      joins.push(Prisma.sql`JOIN tag_ids t_ref ON t_ref."movieId" = m."id"`);
+    }
+
+    if (params.releaseYear) {
+      conditions.push(
+        Prisma.sql`m."releaseDate" >= ${new Date(Date.UTC(params.releaseYear, 0, 1))} AND m."releaseDate" < ${new Date(Date.UTC(params.releaseYear + 1, 0, 1))}`,
+      );
+    }
+    if (params.releaseYearFrom !== undefined) {
+      conditions.push(Prisma.sql`m."releaseDate" >= ${new Date(Date.UTC(params.releaseYearFrom, 0, 1))}`);
+    }
+    if (params.releaseYearTo !== undefined) {
+      conditions.push(Prisma.sql`m."releaseDate" < ${new Date(Date.UTC(params.releaseYearTo + 1, 0, 1))}`);
+    }
+    if (params.upcomingOnly) {
+      conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" > (NOW() AT TIME ZONE 'UTC')`);
+    } else if (params.latestReleasesOnly) {
+      conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" <= (NOW() AT TIME ZONE 'UTC')`);
+    } else if (params.releaseDateLte) {
+      conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" <= ${params.releaseDateLte}`);
+    }
+    if (params.minimumVotes) {
+      conditions.push(Prisma.sql`m."voteAverage" IS NOT NULL AND m."voteCount" >= ${params.minimumVotes}`);
+    }
+    if (params.minRuntimeMinutes !== undefined) {
+      conditions.push(Prisma.sql`m."runtimeMinutes" IS NOT NULL AND m."runtimeMinutes" >= ${params.minRuntimeMinutes}`);
+    }
+    if (params.maxRuntimeMinutes !== undefined) {
+      conditions.push(Prisma.sql`m."runtimeMinutes" IS NOT NULL AND m."runtimeMinutes" <= ${params.maxRuntimeMinutes}`);
+    }
+
+    const searchTerms = params.search ? extractSearchTerms(params.search) : [];
+    for (const term of searchTerms) {
+      const escaped = term.replace(/[\\%_]/g, '\\$&');
+      if (term.length < 3) {
+        const prefixPattern = `${escaped}%`;
+        const wordPattern = `% ${escaped}%`;
+        // Explicit `m."originalTitle" IS NOT NULL` lets PostgreSQL match the partial
+        // `movies_public_original_title_trgm_idx` index alongside `movies_public_title_trgm_idx`.
+        conditions.push(
+          Prisma.sql`(m."title" ILIKE ${prefixPattern} OR m."title" ILIKE ${wordPattern} OR (m."originalTitle" IS NOT NULL AND (m."originalTitle" ILIKE ${prefixPattern} OR m."originalTitle" ILIKE ${wordPattern})))`,
+        );
+      } else {
+        const containsPattern = `%${escaped}%`;
+        conditions.push(
+          Prisma.sql`(m."title" ILIKE ${containsPattern} OR (m."originalTitle" IS NOT NULL AND m."originalTitle" ILIKE ${containsPattern}))`,
+        );
+      }
+    }
+
+    const skip = Math.max(0, params.skip || 0);
+    const take = Math.min(Math.max(1, params.take || 24), 48);
+    const sortColumnsSelect = Prisma.join(
+      fastOrderClauses.columns.map((c) => SORT_COLUMN_SQL[c].m),
+      ', ',
+    );
+    const pageColumnsSelect = Prisma.join(
+      fastOrderClauses.columns.map((c) => SORT_COLUMN_SQL[c].mi),
+      ', ',
+    );
+    const whereClause = Prisma.join(conditions, ' AND ');
+    const joinsClause = joins.length ? Prisma.join(joins, ' ') : Prisma.empty;
+
+    // Path C: Text search with Deferred Join + bounded LIMIT (cap + 1) count so broad
+    // queries like "the" or "s" never scan all 80,620 heap rows (592 MB) just to count.
+    if (searchTerms.length > 0 && params.capSearchTotal) {
+      const capPlusOne = PUBLIC_SEARCH_TOTAL_CAP + 1;
+      const searchCtes: Prisma.Sql[] = [
+        ...ctes,
+        Prisma.sql`
+          page_ids AS (
+            SELECT ${sortColumnsSelect}
+            FROM "movies" m
+            ${joinsClause}
+            WHERE ${whereClause}
+            ORDER BY ${fastOrderClauses.directInner}
+            LIMIT ${take} OFFSET ${skip}
+          )
+        `,
+        Prisma.sql`
+          counted AS (
+            SELECT 1
+            FROM "movies" m
+            ${joinsClause}
+            WHERE ${whereClause}
+            LIMIT ${capPlusOne}
+          )
+        `,
+      ];
+      const rows = await this.runReadOnlyAggregateQuery(
+        db,
+        (runner) =>
+          runner.$queryRaw<
+            Array<{
+              total: number;
+              cards: Array<Omit<PublicMovieCardRecord, 'releaseDate'> & { releaseDate: string | null }>;
+            }>
+          >(Prisma.sql`
+            WITH ${Prisma.join(searchCtes, ', ')}
+            SELECT
+              (SELECT COUNT(*)::int FROM counted) AS "total",
+              COALESCE((
+                SELECT json_agg(
+                  json_build_object(
+                    'id', m."id",
+                    'tmdbId', m."tmdbId",
+                    'title', m."title",
+                    'slug', m."slug",
+                    'posterUrl', m."posterUrl",
+                    'releaseDate', CASE
+                      WHEN m."releaseDate" IS NULL THEN NULL
+                      ELSE to_char(m."releaseDate", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+                    END,
+                    'runtimeMinutes', m."runtimeMinutes",
+                    'mpaaRating', m."mpaaRating",
+                    'voteAverage', m."voteAverage",
+                    'youtubeTrailerId', m."youtubeTrailerId"
+                  )
+                  ORDER BY ${fastOrderClauses.outer}
+                )
+                FROM page_ids
+                JOIN "movies" m ON m."id" = page_ids."id"
+              ), '[]'::json) AS "cards"
+          `),
+        30,
+      );
+      const row = rows[0];
+      const rawTotal = Number(row?.total || 0);
+      const totalCapped = rawTotal > PUBLIC_SEARCH_TOTAL_CAP;
+      return {
+        data: mapSqlCardRows(row?.cards),
+        total: totalCapped ? PUBLIC_SEARCH_TOTAL_CAP : rawTotal,
+        ...(totalCapped ? { totalCapped: true } : {}),
+      };
+    }
+
+    // Path A: Direct Deferred Join when there are no join-table CTEs (/movies, /popular/*,
+    // /year/*, /upcoming*, /movies/under-*, and unfiltered /search sorts). Avoids materializing
+    // 80k rows on page=1 and eliminates 256MB+ heap scans & disk sorts on deep pages.
+    if (joins.length === 0 && searchTerms.length === 0) {
+      const rows = await this.runReadOnlyAggregateQuery(
+        db,
+        (runner) =>
+          runner.$queryRaw<
+            Array<{
+              total: number;
+              cards: Array<Omit<PublicMovieCardRecord, 'releaseDate'> & { releaseDate: string | null }>;
+            }>
+          >(Prisma.sql`
+            WITH page_ids AS (
+              SELECT ${sortColumnsSelect}
+              FROM "movies" m
+              WHERE ${whereClause}
+              ORDER BY ${fastOrderClauses.directInner}
+              LIMIT ${take} OFFSET ${skip}
+            )
+            SELECT
+              (SELECT COUNT(*)::int FROM "movies" m WHERE ${whereClause}) AS "total",
+              COALESCE((
+                SELECT json_agg(
+                  json_build_object(
+                    'id', m."id",
+                    'tmdbId', m."tmdbId",
+                    'title', m."title",
+                    'slug', m."slug",
+                    'posterUrl', m."posterUrl",
+                    'releaseDate', CASE
+                      WHEN m."releaseDate" IS NULL THEN NULL
+                      ELSE to_char(m."releaseDate", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+                    END,
+                    'runtimeMinutes', m."runtimeMinutes",
+                    'mpaaRating', m."mpaaRating",
+                    'voteAverage', m."voteAverage",
+                    'youtubeTrailerId', m."youtubeTrailerId"
+                  )
+                  ORDER BY ${fastOrderClauses.outer}
+                )
+                FROM page_ids
+                JOIN "movies" m ON m."id" = page_ids."id"
+              ), '[]'::json) AS "cards"
+          `),
+        30,
+      );
+      const row = rows[0];
+      return { data: mapSqlCardRows(row?.cards), total: Number(row?.total || 0) };
+    }
+
+    // Path B: Single-pass Materialized Join CTE for filtered hubs (/streaming/*, /origin/*,
+    // /genre/*, /studio/*, /theme/*, /collection/*, /tag/*).
+    ctes.push(Prisma.sql`
+      matched_ids AS MATERIALIZED (
+        SELECT ${sortColumnsSelect}
+        FROM "movies" m
+        ${joinsClause}
+        WHERE ${whereClause}
+      )
+    `);
+
+    const rows = await this.runReadOnlyAggregateQuery(
+      db,
+      (runner) =>
+        runner.$queryRaw<
+          Array<{
+            total: number;
+            cards: Array<Omit<PublicMovieCardRecord, 'releaseDate'> & { releaseDate: string | null }>;
+          }>
+        >(Prisma.sql`
+          WITH ${Prisma.join(ctes, ', ')}
+          SELECT
+            (SELECT COUNT(*)::int FROM matched_ids) AS "total",
+            COALESCE((
+              SELECT json_agg(
+                json_build_object(
+                  'id', m."id",
+                  'tmdbId', m."tmdbId",
+                  'title', m."title",
+                  'slug', m."slug",
+                  'posterUrl', m."posterUrl",
+                  'releaseDate', CASE
+                    WHEN m."releaseDate" IS NULL THEN NULL
+                    ELSE to_char(m."releaseDate", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+                  END,
+                  'runtimeMinutes', m."runtimeMinutes",
+                  'mpaaRating', m."mpaaRating",
+                  'voteAverage', m."voteAverage",
+                  'youtubeTrailerId', m."youtubeTrailerId"
+                )
+                ORDER BY ${fastOrderClauses.outer}
+              )
+              FROM (
+                SELECT ${pageColumnsSelect}
+                FROM matched_ids mi
+                ORDER BY ${fastOrderClauses.cteInner}
+                LIMIT ${take} OFFSET ${skip}
+              ) page_ids
+              JOIN "movies" m ON m."id" = page_ids."id"
+            ), '[]'::json) AS "cards"
+        `),
+      30,
+    );
+
+    const row = rows[0];
+    return { data: mapSqlCardRows(row?.cards), total: Number(row?.total || 0) };
+  }
+
   static async searchPublicCards(
     params: {
       skip?: number;
@@ -808,193 +1320,20 @@ export class MovieRepository {
       countryCodes?: string[];
       languageCodes?: string[];
       releaseYear?: number;
+      releaseYearFrom?: number;
+      releaseYearTo?: number;
       releaseDateLte?: Date;
       latestReleasesOnly?: boolean;
       upcomingOnly?: boolean;
+      minimumVotes?: number;
       minRuntimeMinutes?: number;
       maxRuntimeMinutes?: number;
     },
     db: DbClient = prisma
   ): Promise<{ data: PublicMovieCardRecord[]; total: number }> {
-    // Fast single-query CTE path for origin, watch-provider, genre, and runtime hubs:
-    // avoids Prisma's correlated `EXISTS (...) OR EXISTS (...)` SubPlan catastrophe (>20s timeout),
-    // eliminates duplicate `findMany` + `count` scans, runs under `work_mem=16MB` + `jit=off`
-    // inside `runBoundedCatalogQuery` (max 3 simultaneous heavy scans), and hits covering
-    // partial indexes (`movies_public_id_stats_idx`, `movies_public_runtime_idx`).
-    const useFastCtePath = Boolean(
-      params.countryCodes?.length ||
-      params.languageCodes?.length ||
-      params.providerTmdbIds?.length ||
-      params.genreSlug ||
-      params.minRuntimeMinutes !== undefined ||
-      params.maxRuntimeMinutes !== undefined,
-    );
-    const fastOrderClauses = useFastCtePath ? buildFastPublicCardOrderBy(params.orderBy) : null;
-
-    if (
-      useFastCtePath &&
-      fastOrderClauses &&
-      !params.collectionSlug &&
-      !params.tagSlug &&
-      !params.companyTmdbIds?.length &&
-      !params.keywordTmdbIds?.length
-    ) {
-      const ctes: Prisma.Sql[] = [];
-      const joins: Prisma.Sql[] = [];
-      const conditions: Prisma.Sql[] = [Prisma.sql`m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL`];
-
-      if (params.providerTmdbIds?.length) {
-        ctes.push(Prisma.sql`
-          provider_ids AS MATERIALIZED (
-            SELECT DISTINCT mwpl."movieId"
-            FROM "watch_providers" wp
-            JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
-            WHERE wp."tmdbId" IN (${Prisma.join(params.providerTmdbIds)})
-          )
-        `);
-        joins.push(Prisma.sql`JOIN provider_ids p_ref ON p_ref."movieId" = m."id"`);
-      }
-
-      const originParts: Prisma.Sql[] = [];
-      if (params.countryCodes?.length) {
-        originParts.push(Prisma.sql`
-          SELECT mc."movieId"
-          FROM "countries" c
-          JOIN "movie_countries" mc ON mc."countryId" = c."id"
-          WHERE c."isoCode" IN (${Prisma.join(params.countryCodes)})
-        `);
-      }
-      if (params.languageCodes?.length) {
-        originParts.push(Prisma.sql`
-          SELECT ml."movieId"
-          FROM "languages" l
-          JOIN "movie_languages" ml ON ml."languageId" = l."id"
-          WHERE l."isoCode" IN (${Prisma.join(params.languageCodes)})
-        `);
-      }
-      if (originParts.length === 1) {
-        // Single branch with 2+ country/language codes requires explicit DISTINCT so
-        // co-productions never appear multiple times on the same catalog page.
-        ctes.push(Prisma.sql`
-          origin_ids AS MATERIALIZED (
-            SELECT DISTINCT sub."movieId"
-            FROM (${originParts[0]}) sub
-          )
-        `);
-        joins.push(Prisma.sql`JOIN origin_ids o_ref ON o_ref."movieId" = m."id"`);
-      } else if (originParts.length > 1) {
-        ctes.push(Prisma.sql`
-          origin_ids AS MATERIALIZED (
-            ${Prisma.join(originParts, ' UNION ')}
-          )
-        `);
-        joins.push(Prisma.sql`JOIN origin_ids o_ref ON o_ref."movieId" = m."id"`);
-      }
-
-      if (params.genreSlug) {
-        ctes.push(Prisma.sql`
-          genre_ids AS MATERIALIZED (
-            SELECT DISTINCT mg."movieId"
-            FROM "genres" g
-            JOIN "movie_genres" mg ON mg."genreId" = g."id"
-            WHERE g."slug" = ${params.genreSlug}
-          )
-        `);
-        joins.push(Prisma.sql`JOIN genre_ids g_ref ON g_ref."movieId" = m."id"`);
-      }
-
-      if (params.releaseYear) {
-        conditions.push(
-          Prisma.sql`m."releaseDate" >= ${new Date(Date.UTC(params.releaseYear, 0, 1))} AND m."releaseDate" < ${new Date(Date.UTC(params.releaseYear + 1, 0, 1))}`,
-        );
-      }
-      if (params.upcomingOnly) {
-        conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" > (NOW() AT TIME ZONE 'UTC')`);
-      } else if (params.latestReleasesOnly) {
-        conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" <= (NOW() AT TIME ZONE 'UTC')`);
-      } else if (params.releaseDateLte) {
-        conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" <= ${params.releaseDateLte}`);
-      }
-      if (params.minRuntimeMinutes !== undefined) {
-        conditions.push(Prisma.sql`m."runtimeMinutes" IS NOT NULL AND m."runtimeMinutes" >= ${params.minRuntimeMinutes}`);
-      }
-      if (params.maxRuntimeMinutes !== undefined) {
-        conditions.push(Prisma.sql`m."runtimeMinutes" IS NOT NULL AND m."runtimeMinutes" <= ${params.maxRuntimeMinutes}`);
-      }
-
-      const skip = Math.max(0, params.skip || 0);
-      const take = Math.min(Math.max(1, params.take || 24), 48);
-      const sortCols: Prisma.Sql[] = [Prisma.sql`m."id"`, Prisma.sql`m."releaseDate"`, Prisma.sql`m."popularity"`];
-      const pageCols: Prisma.Sql[] = [Prisma.sql`mi."id"`, Prisma.sql`mi."releaseDate"`, Prisma.sql`mi."popularity"`];
-      if (fastOrderClauses.needsVoteAverage) {
-        sortCols.push(Prisma.sql`m."voteAverage"`);
-        pageCols.push(Prisma.sql`mi."voteAverage"`);
-      }
-      if (fastOrderClauses.needsCreatedAt) {
-        sortCols.push(Prisma.sql`m."createdAt"`);
-        pageCols.push(Prisma.sql`mi."createdAt"`);
-      }
-      const sortColumnsSelect = Prisma.join(sortCols, ', ');
-      const pageColumnsSelect = Prisma.join(pageCols, ', ');
-
-      ctes.push(Prisma.sql`
-        matched_ids AS MATERIALIZED (
-          SELECT ${sortColumnsSelect}
-          FROM "movies" m
-          ${joins.length ? Prisma.join(joins, ' ') : Prisma.empty}
-          WHERE ${Prisma.join(conditions, ' AND ')}
-        )
-      `);
-
-      const rows = await this.runReadOnlyAggregateQuery(
-        db,
-        (runner) =>
-          runner.$queryRaw<
-            Array<{
-              total: number;
-              cards: Array<Omit<PublicMovieCardRecord, 'releaseDate'> & { releaseDate: string | null }>;
-            }>
-          >(Prisma.sql`
-            WITH ${Prisma.join(ctes, ', ')}
-            SELECT
-              (SELECT COUNT(*)::int FROM matched_ids) AS "total",
-              COALESCE((
-                SELECT json_agg(
-                  json_build_object(
-                    'id', m."id",
-                    'title', m."title",
-                    'slug', m."slug",
-                    'posterUrl', m."posterUrl",
-                    'releaseDate', CASE
-                      WHEN m."releaseDate" IS NULL THEN NULL
-                      ELSE to_char(m."releaseDate", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-                    END,
-                    'runtimeMinutes', m."runtimeMinutes",
-                    'mpaaRating', m."mpaaRating",
-                    'voteAverage', m."voteAverage"
-                  )
-                  ORDER BY ${fastOrderClauses.outer}
-                )
-                FROM (
-                  SELECT ${pageColumnsSelect}
-                  FROM matched_ids mi
-                  ORDER BY ${fastOrderClauses.inner}
-                  LIMIT ${take} OFFSET ${skip}
-                ) page_ids
-                JOIN "movies" m ON m."id" = page_ids."id"
-              ), '[]'::json) AS "cards"
-          `),
-        30,
-      );
-
-      const row = rows[0];
-      const data: PublicMovieCardRecord[] = (row?.cards || []).map((card) => ({
-        ...card,
-        releaseDate: card.releaseDate
-          ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(card.releaseDate) ? card.releaseDate : `${card.releaseDate}Z`)
-          : null,
-      }));
-      return { data, total: Number(row?.total || 0) };
+    const fastResult = await this.executeFastPublicCardQuery(params, db);
+    if (fastResult) {
+      return { data: fastResult.data, total: fastResult.total };
     }
 
     const where = buildCatalogWhere({ ...params, status: 'PUBLISHED' });
@@ -1003,23 +1342,26 @@ export class MovieRepository {
     const fallbackOrder: Prisma.MovieOrderByWithRelationInput | Prisma.MovieOrderByWithRelationInput[] =
       params.orderBy || [
         { releaseDate: { sort: 'desc', nulls: 'last' } },
-        { popularity: { sort: 'desc', nulls: 'last' } },
+        { popularity: 'desc' },
+        { createdAt: 'desc' },
         { id: 'asc' },
       ];
 
-    return runBoundedCatalogQuery(async () => {
-      // Run sequentially inside 1 semaphore slot so fallback queries consume at most 1 DB pool slot.
-      const data = await db.movie.findMany({
-        skip: safeSkip,
-        take: safeTake,
-        where,
-        orderBy: fallbackOrder,
-        select: PUBLIC_MOVIE_CARD_SELECT,
-      });
-      const total = await db.movie.count({ where });
-
-      return { data, total };
-    });
+    return runReadOnlyCatalogTransaction(
+      db,
+      async (runner) => {
+        const data = await runner.movie.findMany({
+          skip: safeSkip,
+          take: safeTake,
+          where,
+          orderBy: fallbackOrder,
+          select: PUBLIC_MOVIE_CARD_SELECT,
+        });
+        const total = await runner.movie.count({ where });
+        return { data, total };
+      },
+      { timeoutSec: 30, workMemMb: 16 },
+    );
   }
 
   static async getCatalogStats(filters: CatalogFilters, db: DbClient = prisma) {
@@ -1034,6 +1376,29 @@ export class MovieRepository {
       30,
     );
     return rows[0] || { total: 0, earliestYear: null, latestYear: null, dominantGenres: [], highlights: [] };
+  }
+
+  static async findPublicCardsByTmdbIds(
+    tmdbIds: number[],
+    db: DbClient = prisma,
+  ): Promise<PublicMovieCardRecord[]> {
+    const cleanIds = [...new Set(tmdbIds.filter((id) => Number.isSafeInteger(id) && id > 0))];
+    if (cleanIds.length === 0) return [];
+    const rows = await db.movie.findMany({
+      where: {
+        tmdbId: { in: cleanIds },
+        status: 'PUBLISHED',
+        deletedAt: null,
+        importQualityStatus: 'READY',
+        posterUrl: { not: null },
+      },
+      select: PUBLIC_MOVIE_CARD_SELECT,
+    });
+    const byTmdb = new Map<number, PublicMovieCardRecord>();
+    for (const row of rows) {
+      if (typeof row.tmdbId === 'number') byTmdb.set(row.tmdbId, row);
+    }
+    return cleanIds.flatMap((id) => (byTmdb.has(id) ? [byTmdb.get(id)!] : []));
   }
 
   static async searchTopRated(
@@ -1078,6 +1443,7 @@ export class MovieRepository {
               SELECT json_agg(
                 json_build_object(
                   'id', m."id",
+                  'tmdbId', m."tmdbId",
                   'title', m."title",
                   'slug', m."slug",
                   'posterUrl', m."posterUrl",
@@ -1087,7 +1453,8 @@ export class MovieRepository {
                   END,
                   'runtimeMinutes', m."runtimeMinutes",
                   'mpaaRating', m."mpaaRating",
-                  'voteAverage', m."voteAverage"
+                  'voteAverage', m."voteAverage",
+                  'youtubeTrailerId', m."youtubeTrailerId"
                 )
                 ORDER BY r.bayes_score DESC, r."voteCount" DESC, r."id" ASC
               )
@@ -1186,7 +1553,12 @@ export class MovieRepository {
     const originGenre = params.origins.length
       ? await this.runReadOnlyAggregateQuery(db, (runner) =>
           runner.$queryRaw<Array<{ originSlug: string; genreSlug: string; count: number }>>(Prisma.sql`
-            WITH origin_code_map AS (
+            WITH published_movies AS MATERIALIZED (
+              SELECT m."id"
+              FROM "movies" m
+              WHERE m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
+            ),
+            origin_code_map AS (
               SELECT item."slug" AS "originSlug", 'country'::text AS "kind", code::text AS "code"
               FROM jsonb_to_recordset(${originsJson}::jsonb)
                 AS item("slug" text, "countryCodes" jsonb, "languageCodes" jsonb)
@@ -1202,12 +1574,14 @@ export class MovieRepository {
               FROM origin_code_map ocm
               JOIN "countries" c ON ocm."kind" = 'country' AND c."isoCode" = ocm."code"
               JOIN "movie_countries" mc ON mc."countryId" = c."id"
+              JOIN published_movies pm ON pm."id" = mc."movieId"
             ),
             matched_languages AS (
               SELECT ocm."originSlug", ml."movieId"
               FROM origin_code_map ocm
               JOIN "languages" l ON ocm."kind" = 'language' AND l."isoCode" = ocm."code"
               JOIN "movie_languages" ml ON ml."languageId" = l."id"
+              JOIN published_movies pm ON pm."id" = ml."movieId"
             ),
             origin_movies AS (
               SELECT "originSlug", "movieId" FROM matched_countries
@@ -1216,12 +1590,9 @@ export class MovieRepository {
             )
             SELECT om."originSlug", g."slug" AS "genreSlug", COUNT(*)::int AS "count"
             FROM origin_movies om
-            JOIN "movies" m ON m."id" = om."movieId"
-            JOIN "movie_genres" mg ON mg."movieId" = m."id"
+            JOIN "movie_genres" mg ON mg."movieId" = om."movieId"
             JOIN "genres" g ON g."id" = mg."genreId"
-            WHERE m."status" = 'PUBLISHED'
-              AND m."deletedAt" IS NULL
-              AND g."description" IS NOT NULL
+            WHERE g."description" IS NOT NULL
               AND BTRIM(g."description") <> ''
             GROUP BY om."originSlug", g."slug"
             HAVING COUNT(*) >= ${minCount}
@@ -1381,20 +1752,25 @@ export class MovieRepository {
   }
 
   static async listUpcomingReleaseYears(db: DbClient = prisma) {
-    const rows = await db.$queryRaw<Array<{ year: number; count: number; updatedAt: Date }>>(Prisma.sql`
-      SELECT
-        EXTRACT(YEAR FROM "releaseDate")::int AS "year",
-        COUNT(*)::int AS "count",
-        MAX("updatedAt") AS "updatedAt"
-      FROM "movies"
-      WHERE "status" = 'PUBLISHED'
-        AND "deletedAt" IS NULL
-        AND "releaseDate" IS NOT NULL
-        AND "releaseDate" > (NOW() AT TIME ZONE 'UTC')
-      GROUP BY EXTRACT(YEAR FROM "releaseDate")
-      HAVING COUNT(*) >= 3
-      ORDER BY "year" ASC
-    `);
+    const rows = await this.runReadOnlyAggregateQuery(
+      db,
+      (runner) =>
+        runner.$queryRaw<Array<{ year: number; count: number; updatedAt: Date }>>(Prisma.sql`
+          SELECT
+            EXTRACT(YEAR FROM "releaseDate")::int AS "year",
+            COUNT(*)::int AS "count",
+            MAX("updatedAt") AS "updatedAt"
+          FROM "movies"
+          WHERE "status" = 'PUBLISHED'
+            AND "deletedAt" IS NULL
+            AND "releaseDate" IS NOT NULL
+            AND "releaseDate" > (NOW() AT TIME ZONE 'UTC')
+          GROUP BY EXTRACT(YEAR FROM "releaseDate")
+          HAVING COUNT(*) >= 3
+          ORDER BY "year" ASC
+        `),
+      30,
+    );
     return rows.map((row) => ({
       year: Number(row.year),
       count: Number(row.count),
@@ -1404,6 +1780,7 @@ export class MovieRepository {
 
   static async findTonightDeckCandidates(
     params: {
+      tmdbIds?: number[];
       genreSlugs?: string[];
       countryCodes?: string[];
       languageCodes?: string[];
@@ -1425,6 +1802,10 @@ export class MovieRepository {
       Prisma.sql`m."releaseDate" IS NOT NULL`,
       Prisma.sql`m."releaseDate" <= (NOW() AT TIME ZONE 'UTC')`,
     ];
+
+    if (params.tmdbIds?.length) {
+      conditions.push(Prisma.sql`m."tmdbId" IN (${Prisma.join(params.tmdbIds)})`);
+    }
 
     if (params.providerTmdbIds?.length) {
       ctes.push(Prisma.sql`

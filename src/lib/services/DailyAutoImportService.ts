@@ -12,6 +12,7 @@ import { coreIndexNowPaths, submitIndexNowUrls } from '../indexnow';
 import { isAllowedRevalidationPath } from '../revalidation';
 import { absoluteUrl } from '../site-config';
 import { logger } from '../logger';
+import { syncTmdbTrendingWithDatabase } from '../tmdb/trending';
 
 export const AUTO_IMPORT_STATE_SNAPSHOT_KEY = 'auto-import-state';
 const AUTO_IMPORT_STATE_MAX_AGE_MS = 365 * 24 * 3_600_000;
@@ -108,6 +109,13 @@ export interface AutoImportDeps {
   getDiscoveryState: () => Promise<{ remaining: number; ready: number; nextRunAt: Date | null }>;
   createDailyBatch: (input: { startDate: string; endDate: string; country?: string }) => Promise<{ created: boolean }>;
   enqueueNewlyReleasedDrafts: (limit: number) => Promise<{ candidates: number; queued: number }>;
+  syncTmdbTrending?: () => Promise<{
+    total: number;
+    updated: number;
+    queued: number;
+    decayed?: number;
+    updatedPaths?: string[];
+  }>;
   processBatch: (throughput: ImportThroughput) => Promise<ImportWorkerSummary>;
   runSeoMaintenance: () => Promise<DailySeoMaintenanceResult>;
   submitIndexNow: (urls: string[]) => Promise<{ submitted: number; ok: boolean }>;
@@ -374,6 +382,8 @@ async function defaultRevalidateCatalog(paths: string[], refreshSitemaps: boolea
   safeRevalidate('/year', 'layout');
   safeRevalidate('/streaming', 'layout');
   safeRevalidate('/popular', 'layout');
+  safeRevalidate('/popular/trending');
+  safeRevalidate('/decade', 'layout');
   safeRevalidate('/feed.xml');
   safeRevalidate('/llms.txt');
 
@@ -457,6 +467,7 @@ function createDefaultDeps(): AutoImportDeps {
     createDailyBatch: (input) => ImportBatchService.createIfNotDuplicateToday(input),
     enqueueNewlyReleasedDrafts: (limit) =>
       ImportRepository.enqueueNewlyReleasedDrafts({ limit, staleHours: 48, lookbackDays: 365 }),
+    syncTmdbTrending: () => syncTmdbTrendingWithDatabase(),
     processBatch: (throughput) => importQueueWorker.processNextBatch({ throughput }),
     runSeoMaintenance: () => SeoGrowthService.runDailyMaintenance({ dryRun: false, submitIndexNow: false }),
     submitIndexNow: (urls) => submitIndexNowUrls(urls),
@@ -586,7 +597,9 @@ export class DailyAutoImportService {
       let remainingDiscoveryBatches = 0;
       let budgetReached = false;
       let fatalError: string | null = null;
+      let trendingUpdatedCount = 0;
       const publishedMoviePaths = new Set<string>();
+      const trendingUpdatedPaths = new Set<string>();
 
       try {
         // Fast idle exit for periodic drain ticks when no manual, stuck, or deferred work exists.
@@ -710,6 +723,29 @@ export class DailyAutoImportService {
             const draftRes = await deps.enqueueNewlyReleasedDrafts(config.releasedDraftLimit);
             releasedDraftsQueued = draftRes.queued;
           }
+
+          const shouldRunTrendingSync =
+            Boolean(options.deps?.syncTmdbTrending) || !options.deps?.processBatch;
+          if (shouldRunTrendingSync && deps.syncTmdbTrending) {
+            try {
+              const trendingSync = await deps.syncTmdbTrending();
+              trendingUpdatedCount = trendingSync.updated || 0;
+              if (Array.isArray(trendingSync.updatedPaths)) {
+                for (const p of trendingSync.updatedPaths) {
+                  trendingUpdatedPaths.add(p);
+                }
+              }
+              logger.info(
+                { trendingSync },
+                '[DailyAutoImportService] Synced TMDB trending snapshot, popularity metrics & missing queue items',
+              );
+            } catch (trendingError) {
+              logger.warn(
+                { err: trendingError },
+                '[DailyAutoImportService] TMDB trending sync failed (non-fatal; continuing daily cycle)',
+              );
+            }
+          }
         }
 
         // Step 2: Gentle micro-batch draining bounded by time + item budget + event-loop lag guard
@@ -828,7 +864,10 @@ export class DailyAutoImportService {
         let indexNowOk = false;
         let sitemapRefreshTriggered = false;
         let revalidatedPathCount = 0;
-        const revalidationPaths = new Set<string>(publishedMoviePaths);
+        const revalidationPaths = new Set<string>([
+          ...publishedMoviePaths,
+          ...trendingUpdatedPaths,
+        ]);
 
         if (shouldRunSeo) {
           seoRan = true;
@@ -841,6 +880,7 @@ export class DailyAutoImportService {
           const hasCatalogChanges =
             completed > 0 ||
             publishedMoviePaths.size > 0 ||
+            trendingUpdatedCount > 0 ||
             upcomingPromoted > 0 ||
             franchisesActivated > 0;
 

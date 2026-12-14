@@ -3,9 +3,14 @@ export type TrendingScoreInput = {
   popularity: number | null;
   voteCount: number | null;
   releaseDate: Date | null;
+  runtimeMinutes?: number | null;
+  tmdbTrendingRank?: number | null;
   views: number;
   trailerPlays: number;
 };
+
+const MIN_SITE_TOTAL_INTERACTIONS = 25;
+const MIN_LEADER_INTERACTIONS = 10;
 
 function normalize(value: number, maximum: number) {
   return maximum > 0 ? Math.max(0, value) / maximum : 0;
@@ -29,12 +34,15 @@ export function rankTrendingCandidates<T extends TrendingScoreInput>(candidates:
     { views: 0, trailerPlays: 0, popularity: 0, voteCount: 0, siteActivity: 0 },
   );
   const interactions = candidates.reduce((total, movie) => total + movie.views + movie.trailerPlays, 0);
-  const coldStart = interactions < 25;
+  // Require both site-wide volume (>=25) AND a real per-movie leader (>=10)
+  // so 1-2 stray clicks on obscure short films can never hijack "Trending now".
+  const coldStart =
+    interactions < MIN_SITE_TOTAL_INTERACTIONS || maximums.siteActivity < MIN_LEADER_INTERACTIONS;
 
   return candidates
     .map((movie) => {
       const freshness = freshnessScore(movie.releaseDate, now);
-      const score = coldStart
+      let baseScore = coldStart
         ? normalize(movie.popularity || 0, maximums.popularity) * 0.45
           + normalize(movie.voteCount || 0, maximums.voteCount) * 0.25
           + freshness * 0.2
@@ -44,6 +52,30 @@ export function rankTrendingCandidates<T extends TrendingScoreInput>(candidates:
           + normalize(movie.popularity || 0, maximums.popularity) * 0.15
           + normalize(movie.voteCount || 0, maximums.voteCount) * 0.1
           + freshness * 0.05;
+
+      const isTmdbTrending =
+        typeof movie.tmdbTrendingRank === 'number' &&
+        Number.isFinite(movie.tmdbTrendingRank) &&
+        movie.tmdbTrendingRank >= 1;
+
+      if (!isTmdbTrending) {
+        const isObscureShort =
+          typeof movie.runtimeMinutes === 'number' &&
+          movie.runtimeMinutes > 0 &&
+          movie.runtimeMinutes < 40 &&
+          (movie.voteCount || 0) < 100;
+        if (isObscureShort) {
+          baseScore *= 0.25;
+        }
+      }
+
+      // Official live TMDB Trending items take top priority in authentic TMDB rank order
+      // (with subtle tie-breaking from local popularity/engagement), falling back smoothly
+      // to local catalog popularity & qualified engagement when TMDB trending is unavailable.
+      const score = isTmdbTrending
+        ? 100 - Math.min(99, movie.tmdbTrendingRank!) + baseScore * 0.5
+        : baseScore;
+
       return { ...movie, trendingScore: score, coldStart };
     })
     .sort((left, right) => right.trendingScore - left.trendingScore || left.id.localeCompare(right.id));

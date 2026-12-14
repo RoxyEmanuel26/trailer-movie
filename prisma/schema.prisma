@@ -393,7 +393,7 @@ model MoviePerson {
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 
   @@id([movieId, personId, roleType])
-  @@index([personId])
+  @@index([personId, movieId], map: "movie_people_person_movie_idx")
   @@map("movie_people")
 }
 

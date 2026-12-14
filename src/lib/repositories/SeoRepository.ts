@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { DbClient } from './base.types';
 import { runReadOnlyCatalogTransaction } from './MovieRepository';
+import { getTmdbTrendingRankMap, readCachedTmdbTrendingFetchedAt } from '../tmdb/trending';
 
 export class SeoRepository {
   static async listSitemapOverrides(db: DbClient = prisma) {
@@ -286,40 +287,92 @@ export class SeoRepository {
   }
 
   static async getRssFeedData(db: DbClient = prisma) {
-    const excluded = await this.sitemapExcludedIds('Movie', db);
-    return db.movie.findMany({
-      where: {
-        status: 'PUBLISHED',
-        deletedAt: null,
-        importQualityStatus: 'READY',
-        releaseDate: { not: null, lte: new Date() },
-        ...(excluded.length ? { id: { notIn: excluded } } : {}),
-      },
-      select: {
-        title: true,
-        slug: true,
-        synopsis: true,
-        posterUrl: true,
-        releaseDate: true,
-        createdAt: true,
-        updatedAt: true,
-        genres: {
-          select: {
-            genre: { select: { name: true } },
-          },
-          take: 4,
+    const [excluded, trendingMap] = await Promise.all([
+      this.sitemapExcludedIds('Movie', db),
+      getTmdbTrendingRankMap().catch(() => new Map<number, number>()),
+    ]);
+    const trendingTmdbIds = [...trendingMap.keys()].slice(0, 15);
+    const now = new Date();
+    const rssSelect = {
+      id: true,
+      tmdbId: true,
+      title: true,
+      slug: true,
+      synopsis: true,
+      posterUrl: true,
+      youtubeTrailerId: true,
+      releaseDate: true,
+      createdAt: true,
+      updatedAt: true,
+      genres: {
+        select: {
+          genre: { select: { name: true } },
         },
+        take: 4,
       },
-      orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }, { createdAt: 'desc' }],
-      take: 25,
-    });
+    } satisfies Prisma.MovieSelect;
+    const baseWhere: Prisma.MovieWhereInput = {
+      status: 'PUBLISHED',
+      deletedAt: null,
+      importQualityStatus: 'READY',
+      ...(excluded.length ? { id: { notIn: excluded } } : {}),
+    };
+
+    const [trendingMovies, qualityRecent] = await Promise.all([
+      trendingTmdbIds.length > 0
+        ? db.movie.findMany({
+            where: { ...baseWhere, tmdbId: { in: trendingTmdbIds } },
+            select: rssSelect,
+          })
+        : Promise.resolve([]),
+      db.movie.findMany({
+        where: {
+          ...baseWhere,
+          releaseDate: { not: null, lte: now },
+          OR: [{ voteCount: { gte: 5 } }, { popularity: { gte: 8 } }],
+        },
+        select: rssSelect,
+        orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }, { createdAt: 'desc' }],
+        take: 25,
+      }),
+    ]);
+
+    const sortedTrending = [...trendingMovies].sort(
+      (a, b) =>
+        (trendingMap.get(a.tmdbId ?? -1) ?? 999) - (trendingMap.get(b.tmdbId ?? -1) ?? 999),
+    );
+    const merged: typeof qualityRecent = [];
+    const seen = new Set<string>();
+    for (const movie of [...sortedTrending.slice(0, 15), ...qualityRecent]) {
+      if (seen.has(movie.id)) continue;
+      seen.add(movie.id);
+      merged.push(movie);
+      if (merged.length >= 25) break;
+    }
+
+    if (merged.length < 10) {
+      const fallback = await db.movie.findMany({
+        where: { ...baseWhere, releaseDate: { not: null, lte: now } },
+        select: rssSelect,
+        orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }, { createdAt: 'desc' }],
+        take: 25,
+      });
+      for (const movie of fallback) {
+        if (seen.has(movie.id)) continue;
+        seen.add(movie.id);
+        merged.push(movie);
+        if (merged.length >= 25) break;
+      }
+    }
+
+    return merged;
   }
 
   static async getHomepageLastModified(db: DbClient = prisma) {
     // Use literal public-ready predicate so PostgreSQL hits the 1.6 MB partial index
     // `movies_public_ready_updated_idx` (`("updatedAt" DESC)`) in <5ms instead of
     // Prisma's parameterized aggregate scanning 80k+ heap rows (~28s -> 57014 timeout).
-    const [movieRows, section] = await Promise.all([
+    const [movieRows, section, trendingFetchedAt] = await Promise.all([
       db.$queryRaw<Array<{ updatedAt: Date | null }>>(Prisma.sql`
         SELECT "updatedAt"
         FROM "movies"
@@ -330,9 +383,10 @@ export class SeoRepository {
         LIMIT 1
       `),
       db.homepageSection.aggregate({ _max: { updatedAt: true } }),
+      readCachedTmdbTrendingFetchedAt().catch(() => null),
     ]);
     const latestMovieAt = movieRows[0]?.updatedAt ? new Date(movieRows[0].updatedAt) : null;
-    const dates = [latestMovieAt, section._max.updatedAt].filter((value): value is Date => Boolean(value));
+    const dates = [latestMovieAt, section._max.updatedAt, trendingFetchedAt].filter((value): value is Date => Boolean(value));
     return dates.sort((left, right) => right.getTime() - left.getTime())[0];
   }
 }

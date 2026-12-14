@@ -34,6 +34,7 @@ export const TONIGHT_REGIONS: TonightRegionOption[] = [
 
 export const TONIGHT_MOODS = [
   { id: 'any', label: 'Any Mood', genreSlugs: [] as string[] },
+  { id: 'trending', label: 'Trending Now', genreSlugs: [] as string[] },
   { id: 'adrenaline', label: 'Adrenaline & Action', genreSlugs: ['action', 'adventure'] },
   { id: 'mind-bending', label: 'Mind-Bending Sci-Fi', genreSlugs: ['science-fiction', 'mystery'] },
   { id: 'edge-of-seat', label: 'Edge-of-Seat Thriller', genreSlugs: ['thriller', 'crime'] },

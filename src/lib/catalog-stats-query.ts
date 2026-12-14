@@ -108,6 +108,12 @@ export function catalogStatsQuery(filters: CatalogFilters) {
       Prisma.sql`m."releaseDate" >= ${new Date(Date.UTC(filters.releaseYear, 0, 1))} AND m."releaseDate" < ${new Date(Date.UTC(filters.releaseYear + 1, 0, 1))}`,
     );
   }
+  if (filters.releaseYearFrom !== undefined) {
+    conditions.push(Prisma.sql`m."releaseDate" >= ${new Date(Date.UTC(filters.releaseYearFrom, 0, 1))}`);
+  }
+  if (filters.releaseYearTo !== undefined) {
+    conditions.push(Prisma.sql`m."releaseDate" < ${new Date(Date.UTC(filters.releaseYearTo + 1, 0, 1))}`);
+  }
   if (filters.upcomingOnly) {
     conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" > (NOW() AT TIME ZONE 'UTC')`);
   } else if (filters.latestReleasesOnly) {
