@@ -16,10 +16,6 @@ interface PageProps {
 
 export const revalidate = 3600;
 
-export function generateStaticParams() {
-  return ORIGIN_CATALOG.map(({ slug }) => ({ slug }));
-}
-
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
   const item = getOriginCatalogItem(slug);
@@ -34,9 +30,9 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     orderBy: [{ popularity: 'desc' }, { releaseDate: 'desc' }, { id: 'asc' }],
   });
   if (isPageOutOfRange(page, total, 24)) notFound();
-  const description = `Browse published movies connected to ${item.label} by production country or spoken language, with trailers, cast, genres, ratings, and release details.`;
+  const description = `Browse movies connected to ${item.label} by production country or spoken language with official trailers, cast credits, ratings, and streaming guides.`;
   return SeoService.generateMetadata('OriginCatalog', slug, {
-    title: `${item.label} Movies${page > 1 ? ` — Page ${page}` : ''}`,
+    title: `${item.label} Movies`,
     description,
     path: pagePath(`/origin/${item.slug}`, page),
     indexable: total >= 3,
@@ -72,6 +68,30 @@ export default async function OriginPage({ params, searchParams }: PageProps) {
     ? getRelatedGuidesForOrigin(item, facetGuides, new Map(genres.map((g) => [g.slug, g])))
     : [];
 
+  const adjective = getOriginAdjective(item);
+  const highlights = (stats.highlights.length > 0 ? stats.highlights : movies.slice(0, 4))
+    .map((m) => m.title)
+    .slice(0, 4)
+    .join(', ');
+  const originFaqs = [
+    {
+      question: `How many ${adjective} movies are listed on MovieFlix?`,
+      answer: `MovieFlix currently indexes ${total.toLocaleString('en-US')} published films connected to ${item.label} through production country or spoken dialogue.`,
+    },
+    ...(highlights
+      ? [
+          {
+            question: `What are the most popular ${adjective} movies right now?`,
+            answer: `Popular ${adjective} titles in our catalog include ${highlights}. Open any movie page to preview its official YouTube trailer, read the synopsis, and compare regional licensed streaming options.`,
+          },
+        ]
+      : []),
+    {
+      question: `How does MovieFlix classify ${item.label} cinema?`,
+      answer: `MovieFlix includes films produced in or featuring spoken dialogue from ${item.label}, allowing international co-productions to be discovered easily across both country and language hubs.`,
+    },
+  ];
+
   return (
     <CatalogPage
       eyebrow="Country and language"
@@ -86,8 +106,11 @@ export default async function OriginPage({ params, searchParams }: PageProps) {
         { label: 'Matching rule', value: 'Production country or spoken language' },
         ...catalogInsightFacts(stats),
       ]}
-      relatedHeading={`Explore ${getOriginAdjective(item)} movies by genre`}
+      showSummaryTable
+      summaryTableTitle={`Top ${Math.min(10, movies.length)} ${item.label} Movies`}
+      relatedHeading={`Explore ${adjective} movies by genre`}
       relatedLinks={relatedLinks}
+      faqs={originFaqs}
     />
   );
 }

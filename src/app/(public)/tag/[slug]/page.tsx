@@ -1,4 +1,5 @@
 import { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { TagService } from '@/lib/services/TagService';
 import { SeoService } from '@/lib/services/SeoService';
@@ -74,9 +75,16 @@ export default async function TagPage({ params, searchParams }: PageProps) {
 
   return (
     <div className="mx-auto max-w-[90rem] px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
-      <div className="mb-10 flex items-center gap-5">
+      <nav aria-label="Breadcrumb" className="mb-7 flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+        <Link href="/" prefetch={false} className="transition-colors hover:text-primary">Home</Link>
+        <span aria-hidden="true">/</span>
+        <Link href="/movies" prefetch={false} className="transition-colors hover:text-primary">Movies</Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" className="text-foreground">{tag.name}</span>
+      </nav>
+      <header className="mb-10 flex items-center gap-5">
         <div className="rounded-2xl bg-primary/10 p-4 text-primary">
-          <Hash className="w-8 h-8" />
+          <Hash className="w-8 h-8" aria-hidden="true" />
         </div>
         <div>
           <p className="eyebrow mb-2">Catalog tag</p>
@@ -87,13 +95,13 @@ export default async function TagPage({ params, searchParams }: PageProps) {
             {totalMovies.toLocaleString()} {totalMovies === 1 ? 'movie' : 'movies'}
           </p>
         </div>
-      </div>
+      </header>
 
       {movies.length > 0 ? (
-        <>
+        <section aria-label={`Movies tagged ${tag.name}`}>
           <div className="mb-10 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:mb-12 lg:grid-cols-6 lg:gap-y-8">
-            {movies.map((movie) => (
-              <MovieCard key={movie.id} movie={movie} />
+            {movies.map((movie, index) => (
+              <MovieCard key={movie.id} movie={movie} priority={index < 2} headingLevel="h2" />
             ))}
           </div>
 
@@ -102,7 +110,7 @@ export default async function TagPage({ params, searchParams }: PageProps) {
             itemsPerPage={itemsPerPage}
             totalItems={totalMovies}
           />
-        </>
+        </section>
       ) : (
         <div className="flex flex-col items-center justify-center py-24 text-center">
           <p className="text-lg text-muted-foreground">No movies found with this tag.</p>

@@ -22,10 +22,6 @@ interface PageProps {
 
 export const revalidate = 3600;
 
-export async function generateStaticParams() {
-  return [];
-}
-
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const [{ slug, genre: genreSlug }, query] = await Promise.all([params, searchParams]);
   const origin = getOriginCatalogItem(slug);

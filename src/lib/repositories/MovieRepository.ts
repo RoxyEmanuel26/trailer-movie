@@ -5,8 +5,9 @@ import { catalogStatsQuery } from '../catalog-stats-query';
 import {
   MOVIES_LIKE_DISPLAY_LIMIT,
   MOVIES_LIKE_MIN_RECOMMENDATIONS,
-  MOVIES_LIKE_MIN_VOTES,
 } from '../movies-like';
+import { getSitemapMoviesLikeMinVotes } from '../seo-indexability';
+import { TIER1_COUNTRY_CODES } from '../tier1-geo';
 
 export interface CatalogFilters {
   search?: string;
@@ -16,6 +17,7 @@ export interface CatalogFilters {
   collectionSlug?: string;
   tagSlug?: string;
   providerTmdbIds?: number[];
+  providerCountryCode?: string;
   companyTmdbIds?: number[];
   keywordTmdbIds?: number[];
   excludeId?: string;
@@ -99,7 +101,10 @@ function buildCatalogWhere(params: CatalogFilters): Prisma.MovieWhereInput {
   if (params.tagSlug) where.tags = { some: { tag: { slug: params.tagSlug } } };
   if (params.providerTmdbIds?.length) {
     where.watchProviderLinks = {
-      some: { provider: { tmdbId: { in: params.providerTmdbIds } } },
+      some: {
+        provider: { tmdbId: { in: params.providerTmdbIds } },
+        ...(params.providerCountryCode ? { countryCode: params.providerCountryCode } : {}),
+      },
     };
   }
   if (params.companyTmdbIds?.length) {
@@ -640,10 +645,29 @@ export class MovieRepository {
       }),
     ]);
 
-    const [watchProviderLinks, images, companies] = await Promise.all([
+    const [tier1ProviderLinks, otherProviderLinks, images, companies] = await Promise.all([
       db.movieWatchProviderLink.findMany({
-        where: { movieId },
-        take: 200,
+        where: { movieId, countryCode: { in: TIER1_COUNTRY_CODES } },
+        orderBy: [{ countryCode: 'asc' }, { accessType: 'asc' }],
+        take: 350,
+        select: {
+          countryCode: true,
+          accessType: true,
+          provider: {
+            select: {
+              id: true,
+              tmdbId: true,
+              name: true,
+              logoUrl: true,
+              displayPriority: true,
+            },
+          },
+        },
+      }),
+      db.movieWatchProviderLink.findMany({
+        where: { movieId, countryCode: { notIn: TIER1_COUNTRY_CODES } },
+        orderBy: [{ countryCode: 'asc' }, { accessType: 'asc' }],
+        take: 150,
         select: {
           countryCode: true,
           accessType: true,
@@ -677,6 +701,7 @@ export class MovieRepository {
         include: { company: true },
       }),
     ]);
+    const watchProviderLinks = [...tier1ProviderLinks, ...otherProviderLinks];
 
     const [keywords, countries, languages] = await Promise.all([
       db.movieKeyword.findMany({
@@ -948,12 +973,16 @@ export class MovieRepository {
     }
 
     if (params.providerTmdbIds?.length) {
+      const countryCondition = params.providerCountryCode
+        ? Prisma.sql`AND mwpl."countryCode" = ${params.providerCountryCode}`
+        : Prisma.empty;
       ctes.push(Prisma.sql`
         provider_ids AS MATERIALIZED (
           SELECT DISTINCT mwpl."movieId"
           FROM "watch_providers" wp
           JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
           WHERE wp."tmdbId" IN (${Prisma.join(params.providerTmdbIds)})
+            ${countryCondition}
         )
       `);
       joins.push(Prisma.sql`JOIN provider_ids p_ref ON p_ref."movieId" = m."id"`);
@@ -1315,6 +1344,7 @@ export class MovieRepository {
       collectionSlug?: string;
       tagSlug?: string;
       providerTmdbIds?: number[];
+      providerCountryCode?: string;
       companyTmdbIds?: number[];
       keywordTmdbIds?: number[];
       countryCodes?: string[];
@@ -1616,6 +1646,58 @@ export class MovieRepository {
     };
   }
 
+  static async listIndexableStreamingTerritoryGuides(
+    params: {
+      platforms: Array<{ slug: string; tmdbIds: number[] }>;
+      countryCodes: string[];
+      minCount?: number;
+    },
+    db: DbClient = prisma,
+  ): Promise<Array<{ streamingSlug: string; countryCode: string; count: number }>> {
+    const minCount = Math.max(10, params.minCount ?? 40);
+    const cleanCountries = [...new Set(params.countryCodes.map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)))];
+    if (!params.platforms.length || !cleanCountries.length) return [];
+
+    const results: Array<{ streamingSlug: string; countryCode: string; count: number }> = [];
+    for (const platform of params.platforms) {
+      const uniqueTmdbIds = [...new Set(platform.tmdbIds)];
+      if (!uniqueTmdbIds.length) continue;
+      const rows = await this.runReadOnlyAggregateQuery(db, (runner) =>
+        runner.$queryRaw<Array<{ countryCode: string; count: number }>>(Prisma.sql`
+          WITH provider_country_movies AS (
+            SELECT DISTINCT mwpl."countryCode", mwpl."movieId"
+            FROM "watch_providers" wp
+            JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
+            WHERE wp."tmdbId" IN (${Prisma.join(uniqueTmdbIds)})
+              AND mwpl."countryCode" IN (${Prisma.join(cleanCountries)})
+          )
+          SELECT pcm."countryCode", COUNT(*)::int AS "count"
+          FROM provider_country_movies pcm
+          JOIN "movies" m ON m."id" = pcm."movieId"
+          WHERE m."status" = 'PUBLISHED'
+            AND m."deletedAt" IS NULL
+          GROUP BY pcm."countryCode"
+          HAVING COUNT(*) >= ${minCount}
+        `),
+      );
+      for (const row of rows) {
+        results.push({
+          streamingSlug: platform.slug,
+          countryCode: row.countryCode,
+          count: Number(row.count),
+        });
+      }
+    }
+
+    results.sort(
+      (a, b) =>
+        b.count - a.count ||
+        a.streamingSlug.localeCompare(b.streamingSlug) ||
+        a.countryCode.localeCompare(b.countryCode),
+    );
+    return results;
+  }
+
   static async countPublishedDirectRecommendations(movieId: string, db: DbClient = prisma) {
     return db.movieRecommendation.count({
       where: {
@@ -1722,6 +1804,7 @@ export class MovieRepository {
   }
 
   static async countIndexableMoviesLike(db: DbClient = prisma) {
+    const minVotes = getSitemapMoviesLikeMinVotes();
     const rows = await this.runReadOnlyAggregateQuery(
       db,
       (runner) =>
@@ -1735,7 +1818,7 @@ export class MovieRepository {
             WHERE src."status" = 'PUBLISHED'
               AND src."deletedAt" IS NULL
               AND src."importQualityStatus" = 'READY'
-              AND COALESCE(src."voteCount", 0) >= ${MOVIES_LIKE_MIN_VOTES}
+              AND COALESCE(src."voteCount", 0) >= ${minVotes}
               AND tgt."status" = 'PUBLISHED'
               AND tgt."deletedAt" IS NULL
               AND NOT EXISTS (
@@ -1966,6 +2049,7 @@ export class MovieRepository {
   ) {
     const skip = Math.max(0, params.skip || 0);
     const take = Math.min(10_000, Math.max(1, params.take || 10_000));
+    const minVotes = getSitemapMoviesLikeMinVotes();
     return this.runReadOnlyAggregateQuery(
       db,
       (runner) =>
@@ -1977,7 +2061,7 @@ export class MovieRepository {
           WHERE src."status" = 'PUBLISHED'
             AND src."deletedAt" IS NULL
             AND src."importQualityStatus" = 'READY'
-            AND COALESCE(src."voteCount", 0) >= ${MOVIES_LIKE_MIN_VOTES}
+            AND COALESCE(src."voteCount", 0) >= ${minVotes}
             AND tgt."status" = 'PUBLISHED'
             AND tgt."deletedAt" IS NULL
             AND NOT EXISTS (

@@ -30,8 +30,8 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   });
   if (isPageOutOfRange(page, total, 24)) notFound();
   return SeoService.generateMetadata('YearCatalog', rawYear, {
-    title: `Movies released in ${year}${page > 1 ? ` — Page ${page}` : ''}`,
-    description: `Browse published movies and trailers released in ${year}, then explore their cast, genres, ratings, production origins, and viewing information.`,
+    title: `${year} Movies & Official Trailers`,
+    description: `Browse ${total.toLocaleString('en-US')} movies released in ${year} with official trailers, cast credits, genres, ratings, and licensed streaming guides.`,
     path: pagePath(`/year/${year}`, page),
     indexable: total >= 3,
   });
@@ -65,6 +65,28 @@ export default async function YearPage({ params, searchParams }: PageProps) {
   const relatedLinks = facetGuides
     ? getRelatedGuidesForYear(year, facetGuides, new Map(genres.map((g) => [g.slug, g])))
     : [];
+  const highlights = (stats.highlights.length > 0 ? stats.highlights : movies.slice(0, 4))
+    .map((m) => m.title)
+    .slice(0, 4)
+    .join(', ');
+  const yearFaqs = [
+    {
+      question: `How many ${year} movies are cataloged on MovieFlix?`,
+      answer: `MovieFlix currently catalogs ${total.toLocaleString('en-US')} published films released in ${year}, each with an official YouTube trailer preview, synopsis, runtime, cast list, and regional streaming information.`,
+    },
+    ...(highlights
+      ? [
+          {
+            question: `What are the most notable movies released in ${year}?`,
+            answer: `Standout ${year} titles in the MovieFlix archive include ${highlights}. Select any film above to watch its official trailer and check licensed streaming availability.`,
+          },
+        ]
+      : []),
+    {
+      question: `Can I browse ${year} movies by genre?`,
+      answer: `Yes. Use the genre guides below to jump directly into ${year} Action, Horror, Drama, Sci-Fi, Thriller, Comedy, or Animation releases.`,
+    },
+  ];
 
   return (
     <CatalogPage
@@ -80,8 +102,11 @@ export default async function YearPage({ params, searchParams }: PageProps) {
         { label: 'Release year', value: String(year) },
         ...catalogInsightFacts(stats),
       ]}
+      showSummaryTable
+      summaryTableTitle={`Top ${Math.min(10, movies.length)} Movies of ${year}`}
       relatedHeading={`Browse ${year} movies by genre`}
       relatedLinks={relatedLinks}
+      faqs={yearFaqs}
     />
   );
 }

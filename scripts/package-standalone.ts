@@ -171,6 +171,10 @@ async function main() {
     rawEnv = upsertEnvVar(rawEnv, 'AUTO_IMPORT_HOUR_UTC', '20', false);
     rawEnv = upsertEnvVar(rawEnv, 'AUTO_IMPORT_LOOKBACK_DAYS', '3', false);
     rawEnv = upsertEnvVar(rawEnv, 'AUTO_IMPORT_LOOKAHEAD_DAYS', '14', false);
+    rawEnv = upsertEnvVar(rawEnv, 'SITEMAP_MOVIE_MIN_VOTES', '25', false);
+    rawEnv = upsertEnvVar(rawEnv, 'SITEMAP_MOVIE_MIN_POPULARITY', '12', false);
+    rawEnv = upsertEnvVar(rawEnv, 'SITEMAP_PERSON_MIN_POPULARITY', '2.5', false);
+    rawEnv = upsertEnvVar(rawEnv, 'SITEMAP_MOVIES_LIKE_MIN_VOTES', '200', false);
     const releaseSha = resolveReleaseSha();
     if (releaseSha) {
       rawEnv = upsertEnvVar(rawEnv, 'APP_RELEASE_SHA', releaseSha, true);
@@ -303,14 +307,14 @@ if [ -s "$ROOT/.next/.movieflix-file-manifest" ] && command -v node >/dev/null 2
   ' 2>/dev/null || true
 fi
 
-# Prune obsolete sitemap snapshot versions (!= v6-*) and orphaned .tmp files
+# Prune obsolete sitemap snapshot versions (!= v7-*) and orphaned .tmp files
 CUSTOM_SM_DIR=""
 if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
   CUSTOM_SM_DIR="$(awk -F= '/^[[:space:]]*SITEMAP_CACHE_DIR=/{val=$2; gsub(/^[[:space:]"]*|[[:space:]"\\r]*$/, "", val); print val; exit}' "$ENV_FILE" 2>/dev/null || true)"
 fi
 for SM_DIR in "$CUSTOM_SM_DIR" "$ROOT/.cache/sitemaps" "$ROOT/shared/sitemaps"; do
   if [ -n "$SM_DIR" ] && [ -d "$SM_DIR" ]; then
-    find "$SM_DIR" -maxdepth 1 -type f -name '*.xml' ! -name 'v6-*' -delete 2>/dev/null || true
+    find "$SM_DIR" -maxdepth 1 -type f -name '*.xml' ! -name 'v7-*' -delete 2>/dev/null || true
     find "$SM_DIR" -maxdepth 2 -type f -name '*.tmp' -delete 2>/dev/null || true
   fi
 done

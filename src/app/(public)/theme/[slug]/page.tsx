@@ -37,8 +37,11 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   });
   if (isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
 
+  const metaTitle =
+    theme.title.length <= 37 ? `${theme.title} & Trailers` : theme.title;
+
   return SeoService.generateMetadata('ThemeCatalog', theme.slug, {
-    title: `${theme.title} — Official Trailers & Streaming Guide${page > 1 ? ` — Page ${page}` : ''}`,
+    title: metaTitle,
     description: theme.description,
     path: pagePath(`/theme/${theme.slug}`, page),
     indexable: total >= MIN_INDEXABLE_GUIDE_MOVIES,
@@ -82,11 +85,13 @@ export default async function ThemeDetailPage({ params, searchParams }: PageProp
       count: themeCounts.get(t.slug) || 0,
     }));
 
+  const dynamicDescription = `${theme.description} Explore ${total.toLocaleString('en-US')} published ${theme.label.toLowerCase()}${highlights.length > 0 ? `, led by ${highlights.slice(0, 3).join(', ')}` : ''}.`;
+
   return (
     <CatalogPage
       eyebrow={THEME_CATEGORY_LABELS[theme.category]}
       title={theme.title}
-      description={theme.description}
+      description={dynamicDescription}
       path={`/theme/${theme.slug}`}
       movies={movies}
       totalMovies={total}
@@ -98,6 +103,8 @@ export default async function ThemeDetailPage({ params, searchParams }: PageProp
         { label: 'Ranking', value: 'Global popularity' },
         ...catalogInsightFacts(stats),
       ]}
+      showSummaryTable
+      summaryTableTitle={`Top ${Math.min(10, movies.length)} ${theme.label}`}
       relatedHeading="Explore related themes & guides"
       relatedLinks={[
         { href: '/themes', label: 'All movie themes' },

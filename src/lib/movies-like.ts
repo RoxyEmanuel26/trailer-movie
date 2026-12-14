@@ -149,15 +149,19 @@ export function buildMoviesLikeGuideContent(
       ? `${topNames[0]}, ${topNames[1]}, and ${topNames[2]}`
       : topNames.join(' and ');
 
+  const longTitle = `${count} Best Movies Like ${titleWithYear}`;
+  const shortTitle = `Best Movies Like ${source.title}`;
   const metaTitle =
-    source.title.length <= 28
-      ? `${count} Best Movies Like ${titleWithYear} — Official Trailers & Streaming Guide`
-      : `Best Movies Like ${source.title} — Ranked & Streaming Guide`;
+    longTitle.length <= 48
+      ? longTitle
+      : shortTitle.length <= 48
+        ? shortTitle
+        : `Movies Like ${source.title.slice(0, 33).trimEnd()}…`;
 
   const heading = `Movies Like ${source.title}`;
   const metaDescription = topHighlightText
-    ? `Looking for movies like ${titleWithYear}? Compare ${count} curated picks including ${topHighlightText} with shared themes, runtimes, ratings, official trailers, and streaming platforms.`
-    : `Discover ${count} curated movies like ${titleWithYear} with official trailers, audience ratings, runtime comparisons, and regional streaming options on MovieFlix.`;
+    ? `Compare ${count} movies like ${titleWithYear}, including ${topHighlightText}. Check shared themes, runtimes, ratings, official trailers, and streaming.`
+    : `Discover ${count} movies like ${titleWithYear} with official trailers, audience ratings, runtime deltas, and licensed streaming guides on MovieFlix.`;
 
   const primaryGenres = source.genres.slice(0, 3).map((g) => g.genre.name.toLowerCase()).join(', ');
   const intro =
@@ -197,8 +201,8 @@ export function buildMoviesLikeGuideContent(
   }
   if (streamingProviders.length > 0) {
     faqs.push({
-      question: `Where can I stream movies like ${source.title}?`,
-      answer: `Across our recommended list, titles are listed across services such as ${streamingProviders.join(', ')} depending on your region. Open any movie page to inspect live country-specific streaming, rental, and purchase options.`,
+      question: `Which platforms stream movies like ${source.title}?`,
+      answer: `Across our recommended list, titles are listed across licensed services such as ${streamingProviders.join(', ')} depending on your region. Open any movie page to inspect live country-specific streaming, rental, and purchase options.`,
     });
   }
 

@@ -3,6 +3,7 @@ import { ThemeProvider } from '@/components/theme-provider';
 import { Toaster } from 'sonner';
 import { Navbar } from '@/components/public/Navbar';
 import { Footer } from '@/components/public/Footer';
+import { MobileBottomNav } from '@/components/public/MobileBottomNav';
 import { AnalyticsTracker } from '@/components/public/AnalyticsTracker';
 import { WebVitalsTracker } from '@/components/public/WebVitalsTracker';
 import { AnalyticsConsentProvider } from '@/components/public/AnalyticsConsentProvider';
@@ -29,6 +30,7 @@ export default function PublicLayout({
             {children}
           </main>
           <Footer />
+          <MobileBottomNav />
         </div>
         <Toaster />
       </AnalyticsConsentProvider>

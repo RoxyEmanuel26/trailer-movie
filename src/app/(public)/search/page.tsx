@@ -141,8 +141,8 @@ export default async function SearchPage({ searchParams }: PageProps) {
         {movies.length > 0 ? (
           <>
             <div className="mb-10 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:mb-12 lg:grid-cols-6 lg:gap-y-8">
-              {movies.map((movie) => (
-                <MovieCard key={movie.id} movie={movie} />
+              {movies.map((movie, index) => (
+                <MovieCard key={movie.id} movie={movie} priority={index < 2} headingLevel="h2" />
               ))}
             </div>
 

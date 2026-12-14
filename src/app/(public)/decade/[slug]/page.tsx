@@ -30,10 +30,6 @@ function parseDecadeSort(raw: string | string[] | undefined): DecadeSort {
   return val === 'top-rated' ? 'top-rated' : 'popular';
 }
 
-export function generateStaticParams() {
-  return DECADE_CATALOG.map((item) => ({ slug: item.slug }));
-}
-
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
   const item = getDecadeCatalogItem(slug);
@@ -62,10 +58,10 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   const titleBase =
     sort === 'top-rated'
       ? `Top Rated ${item.label} (${item.startYear}–${item.endYear})`
-      : `Best ${item.label} (${item.startYear}–${item.endYear}) — Trailers & Streaming Guide`;
+      : `Best ${item.label} (${item.startYear}–${item.endYear})`;
 
   return SeoService.generateMetadata('Decade', slug, {
-    title: `${titleBase}${page > 1 ? ` — Page ${page}` : ''}`,
+    title: titleBase,
     description: item.description,
     path: pagePath(`/decade/${item.slug}`, page),
     indexable: sort === 'popular' && total >= 3,
@@ -190,6 +186,13 @@ export default async function DecadePage({ params, searchParams }: PageProps) {
     movies.slice(0, 3).map((m) => m.title),
   );
 
+  const latestDecadeUpdated = yearStats
+    .filter((row) => row.year >= item.startYear && row.year <= item.endYear && row.updatedAt)
+    .reduce<Date | null>(
+      (latest, row) => (!latest || row.updatedAt > latest ? row.updatedAt : latest),
+      null,
+    );
+
   return (
     <CatalogPage
       eyebrow={`Cinema era · ${item.startYear}–${item.endYear}`}
@@ -201,8 +204,10 @@ export default async function DecadePage({ params, searchParams }: PageProps) {
       currentPage={currentPage}
       itemsPerPage={ITEMS_PER_PAGE}
       breadcrumbs={[{ name: 'Years & Decades', path: '/years' }]}
-      dateModified={new Date().toISOString()}
+      dateModified={latestDecadeUpdated ? latestDecadeUpdated.toISOString() : null}
       itemListOrder="descending"
+      showSummaryTable
+      summaryTableTitle={`Top ${Math.min(10, movies.length)} ${item.label} at a Glance`}
       headerControls={headerControls}
       facts={[
         { label: 'Era span', value: `${item.startYear}–${item.endYear}` },

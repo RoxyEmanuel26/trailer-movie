@@ -23,8 +23,15 @@ export const AI_SEARCH_CRAWLERS = [
   'ChatGPT-User',
   'GPTBot',
   'PerplexityBot',
+  'Perplexity-User',
   'ClaudeBot',
   'Claude-SearchBot',
+  'Claude-User',
+  'anthropic-ai',
+  'Amazonbot',
+  'Meta-ExternalAgent',
+  'Meta-ExternalFetcher',
+  'MistralAI-User',
   'DuckAssistBot',
 ];
 

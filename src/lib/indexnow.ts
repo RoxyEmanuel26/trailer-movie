@@ -113,5 +113,17 @@ export function coreIndexNowPaths() {
     absoluteUrl('/years'),
     absoluteUrl('/decade/2020s'),
     absoluteUrl('/countries'),
+    absoluteUrl('/streaming/netflix/in/us'),
+    absoluteUrl('/streaming/netflix/in/uk'),
+    absoluteUrl('/streaming/netflix/in/canada'),
+    absoluteUrl('/streaming/netflix/in/australia'),
+    absoluteUrl('/streaming/netflix/in/germany'),
+    absoluteUrl('/streaming/netflix/in/france'),
+    absoluteUrl('/streaming/netflix/in/japan'),
+    absoluteUrl('/streaming/netflix/in/south-korea'),
+    absoluteUrl('/streaming/prime-video/in/us'),
+    absoluteUrl('/streaming/prime-video/in/uk'),
+    absoluteUrl('/streaming/disney-plus/in/us'),
+    absoluteUrl('/streaming/disney-plus/in/uk'),
   ];
 }

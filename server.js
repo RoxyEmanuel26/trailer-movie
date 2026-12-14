@@ -753,7 +753,7 @@ function scheduleSitemapWarmup(port) {
 }
 
 // 5. Periodic Async Disk Housekeeper (prevents cache bloat on small VPS/Pterodactyl disks)
-const ACTIVE_SITEMAP_PREFIX = 'v6-';
+const ACTIVE_SITEMAP_PREFIX = 'v7-';
 
 async function collectFilesRecursive(rootDir, maxDepth = 4, depth = 0, out = []) {
   if (depth > maxDepth) return out;
@@ -873,7 +873,7 @@ async function runDiskHousekeeping() {
   await pruneEmptyDirs(fetchCacheDir);
   await pruneEmptyDirs(imageCacheDir);
 
-  // 4. Prune obsolete sitemap snapshot versions (!= v6-*) and orphaned .tmp files
+  // 4. Prune obsolete sitemap snapshot versions (!= v7-*) and orphaned .tmp files
   const tmpCutoffMs = now - 30 * 60 * 1000;
   const sitemapDirs = Array.from(
     new Set(

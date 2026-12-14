@@ -53,11 +53,17 @@ export function trailerSchema(input: {
   const name = input.movieTitle
     ? formatTrailerTitle(input.movieTitle, input.title, input.year)
     : input.title;
+  const thumbnailUrl = input.thumbnailUrl?.trim()
+    ? input.thumbnailUrl.trim()
+    : [
+        `https://i.ytimg.com/vi/${input.videoId}/maxresdefault.jpg`,
+        `https://i.ytimg.com/vi/${input.videoId}/hqdefault.jpg`,
+      ];
   return {
     '@type': 'VideoObject',
     name,
     description: input.description,
-    thumbnailUrl: input.thumbnailUrl || `https://i.ytimg.com/vi/${input.videoId}/hqdefault.jpg`,
+    thumbnailUrl,
     contentUrl: `https://www.youtube.com/watch?v=${input.videoId}`,
     embedUrl: `https://www.youtube.com/embed/${input.videoId}`,
     publisher: { '@id': organizationSchemaId() },

@@ -9,7 +9,7 @@ import { isValidNextRouterStateTreeHeader } from '@/lib/security/router-state';
 
 const legacyIdPattern = /^c[a-z0-9]{20,}$/i;
 const paginatedPublicPath =
-  /^\/(?:movies(?:\/(?:under-90-minutes|under-2-hours))?|upcoming(?:\/\d{4})?|search|genre\/[^/]+(?:\/\d{4})?|origin\/[^/]+(?:\/[^/]+)?|streaming\/[^/]+(?:\/[^/]+)?|studio\/[^/]+|theme\/[^/]+|decade\/[^/]+|year\/[^/]+|popular\/[^/]+|collection\/[^/]+|tag\/[^/]+)$/;
+  /^\/(?:movies(?:\/(?:under-90-minutes|under-2-hours))?|upcoming(?:\/\d{4})?|search|collections|genre\/[^/]+(?:\/\d{4})?|origin\/[^/]+(?:\/[^/]+)?|streaming\/[^/]+(?:\/(?:in\/[^/]+|[^/]+))?|studio\/[^/]+|theme\/[^/]+|decade\/[^/]+|year\/[^/]+|popular\/[^/]+|collection\/[^/]+|tag\/[^/]+)$/;
 
 function invalidPaginationResponse() {
   return new NextResponse(
@@ -206,7 +206,7 @@ export async function proxy(request: NextRequest) {
     pathname === '/person-not-found';
   if (!siteConfig.indexingEnabled || requestHost !== canonicalHost || nonIndexableRoute) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
-  } else if (pathname.startsWith('/tag/')) {
+  } else if (pathname.startsWith('/tag/') || pathname === '/watchlist') {
     response.headers.set('X-Robots-Tag', 'noindex, follow');
   }
   return response;

@@ -11,6 +11,7 @@ import { TrailerGalleryPlayer, type TrailerGalleryItem } from '@/components/movi
 import { getTmdbTrendingRankMap } from '@/lib/tmdb/trending';
 import { MovieCard } from '@/components/public/MovieCard';
 import { WatchProviders } from '@/components/movie/dynamic/WatchProviders';
+import { AdSlot } from '@/components/monetization/AdSlot';
 import { MovieReviews } from '@/components/movie/dynamic/MovieReviews';
 import { MovieExtraInfo } from '@/components/movie/dynamic/MovieExtraInfo';
 import { MovieGallery } from '@/components/movie/dynamic/MovieGallery';
@@ -25,7 +26,7 @@ import {
   siteConfig,
   websiteSchemaId,
 } from '@/lib/site-config';
-import { buildWatchMetaTitle } from '@/lib/seo-metadata';
+import { buildSpeakableJsonLd, buildWatchMetaTitle } from '@/lib/seo-metadata';
 import { ORIGIN_CATALOG } from '@/lib/public-catalog';
 import { getOriginAdjective } from '@/lib/programmatic-guides';
 import { cleanFranchiseName } from '@/lib/franchise-guides';
@@ -39,16 +40,24 @@ import { ShareMovieButton } from '@/components/public/ShareMovieButton';
 import { WatchlistButton } from '@/components/public/WatchlistButton';
 import { EmbedCodeButton } from '@/components/public/EmbedCodeButton';
 import { extractYouTubeId } from '@/lib/utils/youtube';
-import { MovieQuickFactsFaq } from '@/components/movie/MovieQuickFactsFaq';
+import { MovieFaqSection, MovieQuickAnswerBox } from '@/components/movie/MovieQuickFactsFaq';
 import {
   buildFaqJsonLd,
   buildMovieQuickFactsAndFaq,
+  buildRegionalStreamingSummary,
   extractUniqueProviders,
 } from '@/lib/movie-aeo';
 import {
   formatReleaseCountdown,
   isUpcomingReleaseDate,
 } from '@/lib/upcoming-guides';
+import { isMovieIndexableForPublicSeo } from '@/lib/seo-indexability';
+import {
+  getTier1StreamingTerritoryByCode,
+  isTier1MultiCountryPlatform,
+  streamingTerritoryPath,
+} from '@/lib/tier1-geo';
+import { matchStreamingCatalogSlug } from '@/lib/streaming-catalog';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -72,7 +81,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     ),
     useRouteOpenGraphImage: true,
     path: canonicalPath,
-    indexable: movie.importQualityStatus === 'READY',
+    indexable: isMovieIndexableForPublicSeo(movie),
   });
 }
 
@@ -209,7 +218,11 @@ export default async function MovieDetailPage({ params }: PageProps) {
     movie.watchProviderLinks as any,
     movie.watchProviders,
   );
-  const { quickSummary, faqs } = buildMovieQuickFactsAndFaq({
+  const regionalSummary = buildRegionalStreamingSummary(movie.watchProviderLinks as any);
+  const activeCollections = movie.collections.filter(
+    (c) => c.collection.isActive && Boolean(c.collection.slug?.trim()),
+  );
+  const { quickSummary, faqs, postCreditsLabel } = buildMovieQuickFactsAndFaq({
     title: movie.title,
     year,
     releaseDate: movie.releaseDate,
@@ -225,23 +238,40 @@ export default async function MovieDetailPage({ params }: PageProps) {
     languages: movie.languages.map(({ language }) => language.name),
     hasActiveTrailer: Boolean(youtubeId),
     providerNames,
+    keywords: movie.keywords.map(({ keyword }) => keyword.name),
+    franchises: activeCollections.map((c) => ({
+      name: cleanFranchiseName(c.collection.title),
+      slug: c.collection.slug,
+    })),
+    relatedTitles: relatedMovies.map((rm) => rm.title),
+    budget: typeof movie.budget === 'number' ? movie.budget : null,
+    revenue: typeof movie.revenue === 'number' ? movie.revenue : null,
+    regionalSummary,
   });
   const faqSchema = buildFaqJsonLd(movieUrl, faqs);
   const primaryGenre = movie.genres[0]?.genre || null;
-  const activeCollections = movie.collections.filter(
-    (c) => c.collection.isActive && Boolean(c.collection.slug?.trim()),
-  );
   const breadcrumbItems = [
     { name: 'Home', path: '/' },
     { name: 'Movies', path: '/movies' },
     ...(primaryGenre ? [{ name: primaryGenre.name, path: `/genre/${primaryGenre.slug}` }] : []),
     { name: movie.title, path: canonicalPath },
   ];
+  const safeHomepageUrl = (() => {
+    const raw = movie.homepage?.trim();
+    if (!raw) return null;
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : null;
+    } catch {
+      return null;
+    }
+  })();
   const sameAs = [
     movie.imdbId && /^tt\d+$/.test(movie.imdbId.trim())
       ? `https://www.imdb.com/title/${movie.imdbId.trim()}/`
       : null,
     movie.tmdbId ? `https://www.themoviedb.org/movie/${movie.tmdbId}` : null,
+    safeHomepageUrl,
   ].filter((value): value is string => Boolean(value));
   const alternateName =
     movie.originalTitle?.trim() &&
@@ -256,6 +286,28 @@ export default async function MovieDetailPage({ params }: PageProps) {
     : movie.originalLanguage || undefined;
 
   const contextualGuideLinks: Array<{ href: string; label: string }> = [];
+  const seenTerritoryHrefs = new Set<string>();
+  const priorityTerritoryCodes = ['US', 'GB', 'CA', 'AU', 'DE', 'FR', 'JP', 'KR'];
+  const providerLinksList = Array.isArray(movie.watchProviderLinks) ? movie.watchProviderLinks : [];
+  for (const code of priorityTerritoryCodes) {
+    if (seenTerritoryHrefs.size >= 2) break;
+    const territory = getTier1StreamingTerritoryByCode(code);
+    if (!territory) continue;
+    for (const link of providerLinksList) {
+      if (link.countryCode !== code || !link.provider?.name) continue;
+      const platformSlug = matchStreamingCatalogSlug(link.provider.name);
+      if (!platformSlug || !isTier1MultiCountryPlatform(platformSlug)) continue;
+      const href = streamingTerritoryPath(platformSlug, territory.slug);
+      if (seenTerritoryHrefs.has(href)) continue;
+      seenTerritoryHrefs.add(href);
+      const hubMatch = hubLinks.find((h) => h.slug === platformSlug);
+      contextualGuideLinks.push({
+        href,
+        label: `${hubMatch?.name || link.provider.name} ${territory.shortName}`,
+      });
+      break;
+    }
+  }
   if (primaryGenre && facetGuides) {
     if (
       year &&
@@ -341,6 +393,72 @@ export default async function MovieDetailPage({ params }: PageProps) {
     );
   });
 
+  const writers = movie.people.filter((p) => p.roleType === 'WRITER');
+  const composers = movie.people.filter((p) => p.roleType === 'COMPOSER');
+  const editors = movie.people.filter((p) => p.roleType === 'EDITOR');
+  const dedupeSchemaPeople = (list: typeof movie.people) => {
+    const seen = new Set<string>();
+    return list.flatMap(({ personId, person }) => {
+      if (seen.has(personId)) return [];
+      seen.add(personId);
+      const url = absoluteUrl(personPath(person.slug));
+      return [{ '@type': 'Person', '@id': `${url}#person`, name: person.name, url }];
+    });
+  };
+  const writerNodes = dedupeSchemaPeople(writers);
+  const composerNodes = dedupeSchemaPeople(composers);
+  const editorNodes = dedupeSchemaPeople(editors);
+
+  const schemaTrailers = activeYoutubeTrailers
+    .slice(0, 4)
+    .map((trailer) =>
+      trailerSchema({
+        videoId: extractYouTubeId(trailer.sourceId),
+        movieTitle: movie.title,
+        year,
+        title: trailer.title || `${movie.title} Official Trailer`,
+        description,
+        thumbnailUrl: trailer.thumbnailUrl,
+        publishedDate: trailer.publishedDate,
+        fallbackCreatedAt: trailer.createdAt ?? movie.createdAt,
+        durationSeconds: trailer.durationSeconds,
+        isFamilyFriendly: !movie.adult,
+        inLanguage: movie.originalLanguage,
+      }),
+    )
+    .filter(Boolean);
+  const fallbackTrailerNode =
+    schemaTrailers.length === 0
+      ? trailerSchema({
+          videoId: youtubeId,
+          movieTitle: movie.title,
+          year,
+          title: primaryTrailer?.title || `${movie.title} Official Trailer`,
+          description,
+          thumbnailUrl: primaryTrailer?.thumbnailUrl,
+          publishedDate: primaryTrailer?.publishedDate,
+          fallbackCreatedAt: primaryTrailer?.createdAt ?? movie.createdAt,
+          durationSeconds: primaryTrailer?.durationSeconds,
+          isFamilyFriendly: !movie.adult,
+          inLanguage: movie.originalLanguage,
+        })
+      : undefined;
+  const resolvedTrailerSchema =
+    schemaTrailers.length > 1
+      ? schemaTrailers
+      : schemaTrailers[0] || fallbackTrailerNode;
+
+  const syncedAtDate = movie.tmdbSyncedAt || movie.updatedAt;
+  const syncedAtIso = syncedAtDate.toISOString();
+  const formattedSyncedAt = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(syncedAtDate);
+  const releaseDateIso = movie.releaseDate ? movie.releaseDate.toISOString().slice(0, 10) : undefined;
+  const breadcrumbId = `${movieUrl}#breadcrumb`;
+
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -350,14 +468,17 @@ export default async function MovieDetailPage({ params }: PageProps) {
         url: movieUrl,
         name: movie.title,
         description,
-        dateModified: movie.updatedAt.toISOString(),
+        inLanguage: 'en',
+        dateModified: syncedAtIso,
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
+        breadcrumb: { '@id': breadcrumbId },
         mainEntity: { '@id': `${movieUrl}#movie` },
+        speakable: buildSpeakableJsonLd(),
       },
       {
         '@type': 'BreadcrumbList',
-        '@id': `${movieUrl}#breadcrumb`,
+        '@id': breadcrumbId,
         itemListElement: breadcrumbItems.map((item, index) => ({
           '@type': 'ListItem',
           position: index + 1,
@@ -372,13 +493,25 @@ export default async function MovieDetailPage({ params }: PageProps) {
         mainEntityOfPage: { '@id': `${movieUrl}#webpage` },
         name: movie.title,
         alternateName,
+        ...(movie.tagline?.trim() ? { slogan: movie.tagline.trim() } : {}),
         description,
-        dateModified: movie.updatedAt.toISOString(),
+        dateModified: syncedAtIso,
         image:
           movieImageObjects.length > 1
             ? movieImageObjects
             : movieImageObjects[0] || movie.posterUrl || movie.backdropUrl || undefined,
-        datePublished: movie.releaseDate?.toISOString(),
+        datePublished: releaseDateIso,
+        ...(releaseDateIso
+          ? {
+              releasedEvent: {
+                '@type': 'PublicationEvent',
+                startDate: releaseDateIso,
+                ...(movie.countries[0]
+                  ? { location: { '@type': 'Country', name: movie.countries[0].country.name } }
+                  : {}),
+              },
+            }
+          : {}),
         duration: movie.runtimeMinutes && movie.runtimeMinutes > 0 ? `PT${movie.runtimeMinutes}M` : undefined,
         contentRating: movie.ageRating || movie.mpaaRating || undefined,
         countryOfOrigin,
@@ -391,23 +524,23 @@ export default async function MovieDetailPage({ params }: PageProps) {
         actor: cast.length
           ? cast.map(({ person }) => ({ '@type': 'Person', '@id': `${absoluteUrl(personPath(person.slug))}#person`, name: person.name, url: absoluteUrl(personPath(person.slug)) }))
           : undefined,
+        ...(writerNodes.length ? { author: writerNodes } : {}),
+        ...(composerNodes.length ? { musicBy: composerNodes } : {}),
+        ...(editorNodes.length ? { editor: editorNodes } : {}),
+        ...(activeCollections.length
+          ? {
+              isPartOf: activeCollections.map((c) => ({
+                '@type': 'CreativeWorkSeries',
+                name: cleanFranchiseName(c.collection.title),
+                url: absoluteUrl(`/collection/${c.collection.slug}`),
+              })),
+            }
+          : {}),
         productionCompany: movie.companies.length
           ? movie.companies.map(({ company }) => ({ '@type': 'Organization', name: company.name }))
           : undefined,
         keywords: movie.keywords.map(({ keyword }) => keyword.name).join(', ') || undefined,
-        trailer: trailerSchema({
-          videoId: youtubeId,
-          movieTitle: movie.title,
-          year,
-          title: primaryTrailer?.title || `${movie.title} Official Trailer`,
-          description,
-          thumbnailUrl: primaryTrailer?.thumbnailUrl,
-          publishedDate: primaryTrailer?.publishedDate,
-          fallbackCreatedAt: primaryTrailer?.createdAt,
-          durationSeconds: primaryTrailer?.durationSeconds,
-          isFamilyFriendly: !movie.adult,
-          inLanguage: movie.originalLanguage,
-        }),
+        trailer: resolvedTrailerSchema,
       },
       ...(faqSchema ? [faqSchema] : []),
     ],
@@ -467,7 +600,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
         </div>
       </section>
 
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8 lg:py-14">
+      <article className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8 lg:py-14">
         <nav
           aria-label="Breadcrumb"
           className="mb-6 flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground sm:mb-8"
@@ -490,87 +623,107 @@ export default async function MovieDetailPage({ params }: PageProps) {
 
         <div className="grid gap-6 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] lg:gap-10">
           <div className="order-1 min-w-0 lg:col-start-2 lg:row-start-1">
-            {isUpcoming || liveTrendingRank ? (
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                {liveTrendingRank ? (
-                  <Link
-                    href="/popular/trending"
-                    prefetch={false}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/12 px-3 py-1 text-xs font-semibold text-amber-600 transition hover:bg-amber-500/20 dark:text-amber-400"
-                  >
-                    <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>#{liveTrendingRank} Trending Today</span>
-                  </Link>
-                ) : null}
-                {isUpcoming ? (
-                  <Link
-                    href="/upcoming"
-                    prefetch={false}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/12 px-3 py-1 text-xs font-semibold text-primary transition hover:bg-primary/20"
-                  >
-                    <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Upcoming Release{upcomingCountdown ? ` · ${upcomingCountdown}` : ''}</span>
-                  </Link>
-                ) : null}
-              </div>
-            ) : null}
-            {movie.logoUrl ? (
-              <div className="relative mb-6 h-14 w-full max-w-xs">
-                <Image
-                  src={movie.logoUrl}
-                  alt={`${movie.title} logo`}
-                  fill
-                  className="object-contain object-left"
-                  sizes="320px"
-                />
-              </div>
-            ) : (
-              <p className="eyebrow mb-3">{isUpcoming ? 'Upcoming trailer spotlight' : 'Movie spotlight'}</p>
-            )}
-            <h1 className="mb-3 break-words text-balance text-[2.15rem] font-semibold leading-[1.04] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
-              {movie.title}{' '}
-              {year && <span className="font-normal text-muted-foreground">({year})</span>}
-            </h1>
-
-            {movie.tagline && (
-              <p className="mb-2 max-w-2xl text-pretty text-lg italic text-muted-foreground">
-                “{movie.tagline}”
-              </p>
-            )}
-
-            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2.5 text-sm text-muted-foreground sm:gap-4">
-              {movie.voteAverage ? (
-                <div className="flex items-center gap-1.5 font-semibold text-foreground bg-muted/60 px-2.5 py-1 rounded-md border text-sm">
-                  <Star className="w-4 h-4 fill-yellow-500 text-yellow-500" />
-                  <span>{movie.voteAverage.toFixed(1)}</span>
-                  {movie.voteCount ? (
-                    <span className="text-xs text-muted-foreground font-normal">
-                      ({movie.voteCount.toLocaleString()} votes)
-                    </span>
-                  ) : null}
+            <div className="flex items-start gap-4 lg:block">
+              {/* Compact Poster beside Title on Phone & Tablet (< lg) */}
+              {movie.posterUrl ? (
+                <div className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl bg-muted shadow-lg ring-1 ring-black/10 sm:w-28 lg:hidden dark:ring-white/10">
+                  <Image
+                    src={movie.posterUrl}
+                    alt={`${titleWithYear} official movie poster`}
+                    fill
+                    sizes="(max-width: 639px) 96px, 112px"
+                    className="object-cover"
+                  />
                 </div>
               ) : null}
 
-              {movie.releaseDate && (
-                <div className="flex items-center gap-1">
-                  <Calendar className="w-4 h-4" />
-                  <span>
-                    {new Intl.DateTimeFormat('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                      year: 'numeric',
-                      timeZone: 'UTC',
-                    }).format(new Date(movie.releaseDate))}
-                  </span>
+              <div className="min-w-0 flex-1">
+                {isUpcoming || liveTrendingRank ? (
+                  <div className="mb-2.5 flex flex-wrap items-center gap-1.5 sm:mb-3 sm:gap-2">
+                    {liveTrendingRank ? (
+                      <Link
+                        href="/popular/trending"
+                        prefetch={false}
+                        className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-amber-600 transition hover:bg-amber-500/20 sm:px-3 sm:py-1 sm:text-xs dark:text-amber-400"
+                      >
+                        <Flame className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                        <span>#{liveTrendingRank} Trending</span>
+                      </Link>
+                    ) : null}
+                    {isUpcoming ? (
+                      <Link
+                        href="/upcoming"
+                        prefetch={false}
+                        className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/12 px-2.5 py-0.5 text-[11px] font-semibold text-primary transition hover:bg-primary/20 sm:px-3 sm:py-1 sm:text-xs"
+                      >
+                        <Calendar className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                        <span>Upcoming{upcomingCountdown ? ` · ${upcomingCountdown}` : ''}</span>
+                      </Link>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {movie.logoUrl ? (
+                  <div className="relative mb-4 hidden h-14 w-full max-w-xs lg:block">
+                    <Image
+                      src={movie.logoUrl}
+                      alt={`${movie.title} logo`}
+                      fill
+                      className="object-contain object-left"
+                      sizes="320px"
+                    />
+                  </div>
+                ) : null}
+
+                <h1 className="break-words text-balance text-[1.6rem] font-semibold leading-[1.08] tracking-[-0.04em] sm:text-4xl lg:text-5xl xl:text-[3.5rem]">
+                  {movie.title}{' '}
+                  {year ? <span className="font-normal text-muted-foreground">({year})</span> : null}
+                </h1>
+
+                {movie.tagline ? (
+                  <p className="mt-1.5 max-w-2xl text-pretty text-sm italic text-muted-foreground sm:mt-2 sm:text-base lg:text-lg">
+                    “{movie.tagline}”
+                  </p>
+                ) : null}
+
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground sm:mt-4 sm:gap-x-4 sm:text-sm">
+                  {movie.voteAverage ? (
+                    <div className="inline-flex items-center gap-1 rounded-lg border bg-muted/65 px-2 py-0.5 font-semibold text-foreground sm:px-2.5 sm:py-1">
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400 sm:h-4 sm:w-4" />
+                      <span className="tabular-nums">{movie.voteAverage.toFixed(1)}</span>
+                      {movie.voteCount ? (
+                        <span className="hidden text-xs font-normal text-muted-foreground sm:inline">
+                          ({movie.voteCount.toLocaleString()} votes)
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {movie.releaseDate ? (
+                    <div className="flex items-center gap-1">
+                      <Calendar className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                      <span>
+                        {new Intl.DateTimeFormat('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                          timeZone: 'UTC',
+                        }).format(new Date(movie.releaseDate))}
+                      </span>
+                    </div>
+                  ) : null}
+                  {movie.runtimeMinutes ? (
+                    <div className="flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                      <span className="tabular-nums">{movie.runtimeMinutes} min</span>
+                    </div>
+                  ) : null}
                 </div>
-              )}
-              {movie.runtimeMinutes && (
-                <div className="flex items-center gap-1">
-                  <Clock className="w-4 h-4" />
-                  <span>{movie.runtimeMinutes} min</span>
-                </div>
-              )}
-              <div className="flex items-center gap-2 flex-wrap">
+              </div>
+            </div>
+
+            {movie.genres.length > 0 ? (
+              <div className="mt-4 flex flex-wrap items-center gap-1.5 sm:gap-2">
                 {movie.genres.map((g) => (
                   <Link
                     key={g.genreId}
@@ -582,7 +735,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
                   </Link>
                 ))}
               </div>
-            </div>
+            ) : null}
 
             <div className="mt-4 flex flex-wrap items-start gap-2">
               <WatchlistButton
@@ -606,50 +759,93 @@ export default async function MovieDetailPage({ params }: PageProps) {
             </div>
 
             <ShareMovieButton title={movie.title} year={year} url={movieUrl} />
-          </div>
 
-          <div className="order-2 max-w-none lg:col-start-2 lg:row-start-2 lg:prose-base dark:prose-invert">
-            <h2 className="mb-3 text-2xl font-semibold tracking-[-0.035em]">The story</h2>
-            <p className="max-w-[68ch] text-base leading-7 text-muted-foreground sm:leading-8">
-              {movie.synopsis || 'A synopsis has not been added yet.'}
+            <p className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+              <span>
+                Metadata verified <time dateTime={syncedAtIso}>{formattedSyncedAt}</time>
+              </span>
+              {movie.tmdbId ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <a
+                    href={`https://www.themoviedb.org/movie/${movie.tmdbId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-primary hover:underline"
+                  >
+                    TMDB ↗
+                  </a>
+                </>
+              ) : null}
+              {movie.imdbId && /^tt\d+$/.test(movie.imdbId.trim()) ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <a
+                    href={`https://www.imdb.com/title/${movie.imdbId.trim()}/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-primary hover:underline"
+                  >
+                    IMDb ↗
+                  </a>
+                </>
+              ) : null}
             </p>
-            <div className="mt-5 flex flex-wrap gap-2 text-sm">
-              {isUpcoming ? <Link href={year ? `/upcoming/${year}` : '/upcoming'} prefetch={false} className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 font-medium text-foreground transition hover:border-primary hover:text-primary">{year ? `Upcoming ${year} movies` : 'Upcoming releases'}</Link> : null}
-              {year ? <Link href={`/year/${year}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">More from {year}</Link> : null}
-              {matchingOrigins.map((origin) => <Link key={origin.slug} href={`/origin/${origin.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">{origin.label}</Link>)}
-              {hubLinks.slice(0, 4).map((hub) => <Link key={hub.slug} href={`/streaming/${hub.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">On {hub.name}</Link>)}
-              {matchedStudios.map((studio) => (
-                <Link key={studio.slug} href={`/studio/${studio.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">
-                  {studio.name} movies
-                </Link>
-              ))}
-              {matchedThemes.map((theme) => (
-                <Link key={theme.slug} href={`/theme/${theme.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">
-                  {theme.label}
-                </Link>
-              ))}
-              {contextualGuideLinks.map((guide) => (
-                <Link key={guide.href} href={guide.href} prefetch={false} className="rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 font-medium text-foreground transition hover:border-primary hover:text-primary">
-                  {guide.label}
-                </Link>
-              ))}
-            </div>
           </div>
 
-          {/* Sidebar / Poster */}
-          <aside className="order-3 flex flex-col lg:col-start-1 lg:row-span-3 lg:row-start-1">
-            <div className="relative order-3 mx-auto aspect-[2/3] w-full max-w-[10rem] overflow-hidden rounded-[1.15rem] shadow-2xl ring-1 ring-black/10 sm:max-w-[14rem] lg:max-w-none lg:rounded-[1.35rem] dark:ring-white/10">
+          <div className="order-2 flex flex-col gap-6 max-w-none lg:col-start-2 lg:row-start-2 lg:prose-base dark:prose-invert">
+            <section aria-labelledby="movie-story-heading">
+              <h2 id="movie-story-heading" className="mb-3 text-2xl font-semibold tracking-[-0.035em]">The story</h2>
+              <p className="max-w-[68ch] text-base leading-7 text-muted-foreground sm:leading-8">
+                {movie.synopsis || 'A synopsis has not been added yet.'}
+              </p>
+              <div className="mt-5 flex flex-wrap gap-2 text-sm">
+                {isUpcoming ? <Link href={year ? `/upcoming/${year}` : '/upcoming'} prefetch={false} className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 font-medium text-foreground transition hover:border-primary hover:text-primary">{year ? `Upcoming ${year} movies` : 'Upcoming releases'}</Link> : null}
+                {year ? <Link href={`/year/${year}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">More from {year}</Link> : null}
+                {matchingOrigins.map((origin) => <Link key={origin.slug} href={`/origin/${origin.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">{origin.label}</Link>)}
+                {hubLinks.slice(0, 4).map((hub) => <Link key={hub.slug} href={`/streaming/${hub.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">On {hub.name}</Link>)}
+                {matchedStudios.map((studio) => (
+                  <Link key={studio.slug} href={`/studio/${studio.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">
+                    {studio.name} movies
+                  </Link>
+                ))}
+                {matchedThemes.map((theme) => (
+                  <Link key={theme.slug} href={`/theme/${theme.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">
+                    {theme.label}
+                  </Link>
+                ))}
+                {contextualGuideLinks.map((guide) => (
+                  <Link key={guide.href} href={guide.href} prefetch={false} className="rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 font-medium text-foreground transition hover:border-primary hover:text-primary">
+                    {guide.label}
+                  </Link>
+                ))}
+              </div>
+            </section>
+
+            <MovieQuickAnswerBox
+              movieTitle={movie.title}
+              quickSummary={quickSummary}
+              streamingHubLinks={hubLinks}
+              regionalSummary={regionalSummary}
+              postCreditsLabel={postCreditsLabel}
+            />
+          </div>
+
+          {/* Sidebar / Poster (Desktop Sticky Poster; Mobile/Tablet already shows compact poster above) */}
+          <aside aria-labelledby="movie-sidebar-heading" className="order-3 flex flex-col lg:col-start-1 lg:row-span-3 lg:row-start-1">
+            <h2 id="movie-sidebar-heading" className="sr-only">Movie details and streaming options</h2>
+            <div className="relative order-3 hidden aspect-[2/3] w-full overflow-hidden rounded-[1.35rem] shadow-2xl ring-1 ring-black/10 lg:block dark:ring-white/10">
               {movie.posterUrl ? (
                 <Image
                   src={movie.posterUrl}
-                  alt={movie.title}
+                  alt={`${titleWithYear} official movie poster`}
                   fill
                   priority={!youtubeId}
-                  sizes="(max-width: 639px) 160px, (max-width: 1023px) 224px, 25vw"
+                  sizes="25vw"
                   className="object-cover"
                 />
               ) : (
-                <div className="flex items-center justify-center w-full h-full bg-muted">
+                <div className="flex h-full w-full items-center justify-center bg-muted">
                   <Film className="h-12 w-12 text-muted-foreground opacity-50" />
                 </div>
               )}
@@ -724,9 +920,10 @@ export default async function MovieDetailPage({ params }: PageProps) {
 
           {/* Main Content */}
           <div className="order-4 flex min-w-0 flex-col gap-8 lg:col-start-2 lg:row-start-3">
+            <AdSlot slot="movie_mid" />
             {directors.length > 0 && (
-              <div className="order-5 lg:order-none">
-                <h2 className="text-xl font-semibold mb-3">Directed By</h2>
+              <section aria-labelledby="movie-directors-heading" className="order-5 lg:order-none">
+                <h2 id="movie-directors-heading" className="text-xl font-semibold mb-3">Directed By</h2>
                 <div className="flex flex-wrap gap-4">
                   {directors.map((d) => (
                     <Link
@@ -738,27 +935,27 @@ export default async function MovieDetailPage({ params }: PageProps) {
                       {d.person.headshotUrl ? (
                         <Image
                           src={d.person.headshotUrl}
-                          alt={d.person.name}
+                          alt={`${d.person.name}, director of ${movie.title}`}
                           width={32}
                           height={32}
                           className="rounded-full object-cover w-8 h-8"
                         />
                       ) : (
                         <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center">
-                          <Users className="w-4 h-4 text-muted-foreground" />
+                          <Users className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                         </div>
                       )}
                       <span className="text-sm font-medium">{d.person.name}</span>
                     </Link>
                   ))}
                 </div>
-              </div>
+              </section>
             )}
 
             {cast.length > 0 && (
-              <div className="order-6 lg:order-none">
+              <section aria-labelledby="movie-cast-heading" className="order-6 lg:order-none">
                 <div className="mb-3 flex items-end justify-between gap-3">
-                  <h2 className="text-xl font-semibold">Top Cast</h2>
+                  <h2 id="movie-cast-heading" className="text-xl font-semibold">Top Cast</h2>
                   <span className="text-xs text-muted-foreground sm:hidden">Swipe to explore</span>
                 </div>
                 <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
@@ -772,14 +969,14 @@ export default async function MovieDetailPage({ params }: PageProps) {
                       {c.person.headshotUrl ? (
                         <Image
                           src={c.person.headshotUrl}
-                          alt={c.person.name}
+                          alt={c.characterName ? `${c.person.name} as ${c.characterName} in ${movie.title}` : `${c.person.name} portrait`}
                           width={48}
                           height={48}
                           className="rounded-md object-cover w-12 h-12"
                         />
                       ) : (
                         <div className="w-12 h-12 rounded-md bg-muted flex items-center justify-center">
-                          <Users className="w-6 h-6 text-muted-foreground" />
+                          <Users className="w-6 h-6 text-muted-foreground" aria-hidden="true" />
                         </div>
                       )}
                       <div className="flex flex-col min-w-0">
@@ -791,13 +988,13 @@ export default async function MovieDetailPage({ params }: PageProps) {
                     </Link>
                   ))}
                 </div>
-              </div>
+              </section>
             )}
 
             {otherCrew.length > 0 && (
-              <div className="order-7 lg:order-none">
+              <section aria-labelledby="movie-crew-heading" className="order-7 lg:order-none">
                 <div className="mb-3 flex items-end justify-between gap-3">
-                  <h2 className="text-xl font-semibold">Key Crew</h2>
+                  <h2 id="movie-crew-heading" className="text-xl font-semibold">Key Crew</h2>
                   <span className="text-xs text-muted-foreground sm:hidden">Swipe to explore</span>
                 </div>
                 <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
@@ -811,14 +1008,14 @@ export default async function MovieDetailPage({ params }: PageProps) {
                       {c.person.headshotUrl ? (
                         <Image
                           src={c.person.headshotUrl}
-                          alt={c.person.name}
+                          alt={`${c.person.name} (${c.roles.join(', ')})`}
                           width={48}
                           height={48}
                           className="rounded-md object-cover w-12 h-12"
                         />
                       ) : (
                         <div className="w-12 h-12 rounded-md bg-muted flex items-center justify-center">
-                          <Users className="w-6 h-6 text-muted-foreground" />
+                          <Users className="w-6 h-6 text-muted-foreground" aria-hidden="true" />
                         </div>
                       )}
                       <div className="flex flex-col min-w-0">
@@ -830,7 +1027,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
                     </Link>
                   ))}
                 </div>
-              </div>
+              </section>
             )}
 
             {movie.images && movie.images.length > 0 && (
@@ -840,8 +1037,8 @@ export default async function MovieDetailPage({ params }: PageProps) {
             )}
 
             {activeCollections.length > 0 && (
-              <div className="order-9 mt-4 lg:order-none">
-                <h2 className="text-xl font-semibold mb-3">Franchise Watch Order</h2>
+              <section aria-labelledby="movie-franchise-heading" className="order-9 mt-4 lg:order-none">
+                <h2 id="movie-franchise-heading" className="text-xl font-semibold mb-3">Franchise Watch Order</h2>
                 <div className="flex flex-wrap gap-2">
                   {activeCollections.map((c) => (
                     <Link
@@ -855,7 +1052,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
                     </Link>
                   ))}
                 </div>
-              </div>
+              </section>
             )}
 
             {resolvedReviews.length > 0 && (
@@ -868,16 +1065,11 @@ export default async function MovieDetailPage({ params }: PageProps) {
             )}
 
             <div className="order-11 lg:order-none">
-              <MovieQuickFactsFaq
-                movieTitle={movie.title}
-                quickSummary={quickSummary}
-                faqs={faqs}
-                streamingHubLinks={hubLinks}
-              />
+              <MovieFaqSection movieTitle={movie.title} faqs={faqs} />
             </div>
           </div>
         </div>
-      </div>
+      </article>
 
       {/* Related Movies */}
       {relatedMovies.length > 0 && (

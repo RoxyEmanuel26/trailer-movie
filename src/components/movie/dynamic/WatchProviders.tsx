@@ -2,8 +2,16 @@
 
 import * as React from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { ExternalLink, ChevronDown, ChevronUp } from 'lucide-react';
 import { providerRegion, providerRegionCodes } from '@/lib/provider-region';
+import {
+  detectTier1CountryFromClient,
+  getTier1StreamingTerritoryByCode,
+  isTier1MultiCountryPlatform,
+  streamingTerritoryPath,
+} from '@/lib/tier1-geo';
+import { matchStreamingCatalogSlug } from '@/lib/streaming-catalog';
 
 export interface WatchProvidersProps {
   providers?: any;
@@ -36,18 +44,33 @@ function normalizeProviderName(rawName: string): string {
   if (/google/i.test(norm)) return 'Google Play';
   if (/youtube/i.test(norm)) return 'YouTube';
   if (/hbo|max/i.test(norm) && !/maxdome/i.test(norm)) return 'Max';
-  if (/sky/i.test(norm)) return 'Sky';
+  if (/sky|now tv/i.test(norm)) return 'Sky';
   if (/canal/i.test(norm)) return 'CANAL+';
   if (/^wow/i.test(norm)) return 'WOW';
   if (/paramount/i.test(norm)) return 'Paramount+';
   if (/peacock/i.test(norm)) return 'Peacock';
+  if (/roku channel/i.test(norm)) return 'The Roku Channel';
+  if (/kanopy/i.test(norm)) return 'Kanopy';
+  if (/fubo/i.test(norm)) return 'fuboTV';
+  if (/filmin/i.test(norm)) return 'Filmin';
+  if (/movistar/i.test(norm)) return 'Movistar Plus+';
+  if (/molotov/i.test(norm)) return 'Molotov TV';
+  if (/maxdome/i.test(norm)) return 'maxdome';
+  if (/viaplay/i.test(norm)) return 'Viaplay';
+  if (/u-next/i.test(norm)) return 'U-NEXT';
+  if (/^fod/i.test(norm)) return 'FOD';
+  if (/watcha/i.test(norm)) return 'Watcha';
+  if (/wavve/i.test(norm)) return 'wavve';
+  if (/tving/i.test(norm)) return 'TVING';
+  if (/stan/i.test(norm)) return 'Stan';
+  if (/sbs on demand/i.test(norm)) return 'SBS On Demand';
   if (/vidio/i.test(norm)) return 'Vidio';
   if (/catchplay/i.test(norm)) return 'Catchplay+';
   if (/viu/i.test(norm)) return 'Viu';
   if (/bioskop/i.test(norm)) return 'Bioskop Online';
   if (/plex/i.test(norm)) return 'Plex';
   if (/rakuten/i.test(norm)) return 'Rakuten TV';
-  if (/vudu|fandango/i.test(norm)) return 'Vudu';
+  if (/vudu|fandango/i.test(norm)) return 'Fandango at Home';
   if (/tubi/i.test(norm)) return 'Tubi';
   if (/pluto/i.test(norm)) return 'Pluto TV';
   if (/crunchyroll/i.test(norm)) return 'Crunchyroll';
@@ -172,6 +195,38 @@ export function getDirectWatchUrl(providerName: string, movieTitle: string): str
   if (norm.includes('viaplay')) {
     return `https://viaplay.com/search?query=${titleEnc}`;
   }
+  // 28. The Roku Channel
+  if (norm.includes('roku')) {
+    return `https://therokuchannel.roku.com/search/${titleEnc}`;
+  }
+  // 29. Kanopy
+  if (norm.includes('kanopy')) {
+    return `https://www.kanopy.com/en/search?query=${titleEnc}`;
+  }
+  // 30. Stan (Australia)
+  if (norm === 'stan') {
+    return `https://www.stan.com.au/watch?search=${titleEnc}`;
+  }
+  // 31. Filmin (Spain)
+  if (norm.includes('filmin')) {
+    return `https://www.filmin.es/buscar?q=${titleEnc}`;
+  }
+  // 32. U-NEXT (Japan)
+  if (norm.includes('u-next')) {
+    return `https://video.unext.jp/freeword?query=${titleEnc}`;
+  }
+  // 33. Watcha (South Korea)
+  if (norm.includes('watcha')) {
+    return `https://watcha.com/search?query=${titleEnc}`;
+  }
+  // 34. wavve (South Korea)
+  if (norm.includes('wavve')) {
+    return `https://www.wavve.com/search?searchWord=${titleEnc}`;
+  }
+  // 35. TVING (South Korea)
+  if (norm.includes('tving')) {
+    return `https://www.tving.com/search?keyword=${titleEnc}`;
+  }
 
   // Fallback: Official provider search query without piracy phrasing
   return `https://www.google.com/search?q=${encodeURIComponent(`"${movieTitle}" ${providerName} official streaming`)}`;
@@ -181,22 +236,41 @@ const POPULAR_WEIGHTS: Record<string, number> = {
   netflix: 100,
   'prime video': 95,
   'disney+': 90,
-  'apple tv': 85,
-  max: 80,
-  youtube: 75,
-  'google play': 70,
-  vidio: 68,
-  'catchplay+': 67,
-  viu: 66,
-  hulu: 65,
-  'paramount+': 64,
-  peacock: 63,
-  plex: 60,
-  tubi: 58,
-  'pluto tv': 57,
-  sky: 55,
-  'rakuten tv': 50,
-  'canal+': 45,
+  'apple tv': 86,
+  max: 84,
+  hulu: 80,
+  'paramount+': 78,
+  peacock: 76,
+  sky: 74,
+  'canal+': 72,
+  crave: 71,
+  stan: 70,
+  'u-next': 69,
+  watcha: 68,
+  wavve: 67,
+  tving: 66,
+  viaplay: 65,
+  filmin: 64,
+  'movistar plus+': 63,
+  'the roku channel': 62,
+  kanopy: 61,
+  tubi: 60,
+  'pluto tv': 59,
+  'fandango at home': 58,
+  fubotv: 57,
+  crunchyroll: 56,
+  mubi: 55,
+  'rakuten tv': 54,
+  'sbs on demand': 53,
+  maxdome: 52,
+  'molotov tv': 51,
+  fod: 50,
+  youtube: 49,
+  'google play': 48,
+  plex: 46,
+  vidio: 40,
+  'catchplay+': 39,
+  viu: 38,
 };
 
 function getProviderScore(normalizedName: string, displayPriority?: number): number {
@@ -211,7 +285,17 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
   const [filter, setFilter] = React.useState<'all' | 'stream' | 'rent_buy'>('all');
   const [isExpanded, setIsExpanded] = React.useState(false);
   const [preferredCountry, setPreferredCountry] = React.useState('US');
-  const countryCodes = providerRegionCodes(links);
+  const countryCodes = React.useMemo(() => providerRegionCodes(links), [links]);
+
+  // Client-only Tier-1 locale/timezone auto-selection after mount.
+  // SSR remains deterministically 'US' so Googlebot never sees locale-cloaked HTML.
+  React.useEffect(() => {
+    const detected = detectTier1CountryFromClient();
+    if (detected && countryCodes.includes(detected)) {
+      setPreferredCountry(detected);
+    }
+  }, [countryCodes]);
+
   const countryCode = providerRegion(countryCodes, preferredCountry);
   const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
   const regionalLinks = countryCode ? links?.filter((link) => link.countryCode === countryCode) : links;
@@ -471,9 +555,36 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
         </button>
       )}
 
+      {(() => {
+        const activeTerritory = getTier1StreamingTerritoryByCode(countryCode);
+        const topHubProvider = allProviders.find((p) => {
+          const slug = matchStreamingCatalogSlug(p.normalizedName);
+          return Boolean(slug && activeTerritory && isTier1MultiCountryPlatform(slug));
+        });
+        const topHubSlug = topHubProvider ? matchStreamingCatalogSlug(topHubProvider.normalizedName) : null;
+        return topHubProvider && topHubSlug && activeTerritory ? (
+          <div className="border-t bg-muted/10 px-4 py-2.5 text-xs">
+            <Link
+              href={streamingTerritoryPath(topHubSlug, activeTerritory.slug)}
+              prefetch={false}
+              className="font-medium text-primary hover:underline"
+            >
+              Explore more movies on {topHubProvider.name} {activeTerritory.shortName} →
+            </Link>
+          </div>
+        ) : null;
+      })()}
+
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t bg-muted/20 px-4 py-3 text-[10px] leading-4 text-muted-foreground">
         <span>Licensed services only · MovieFlix does not host full movies</span>
-        <span className="opacity-70">Data by JustWatch</span>
+        <a
+          href="https://www.justwatch.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium opacity-80 transition hover:text-primary hover:underline"
+        >
+          Data by JustWatch ↗
+        </a>
       </div>
     </section>
   );

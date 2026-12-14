@@ -15,12 +15,16 @@ export function catalogStatsQuery(filters: CatalogFilters) {
   if (filters.excludeId) conditions.push(Prisma.sql`m."id" <> ${filters.excludeId}`);
 
   if (filters.providerTmdbIds?.length) {
+    const countryCondition = filters.providerCountryCode
+      ? Prisma.sql`AND mwpl."countryCode" = ${filters.providerCountryCode}`
+      : Prisma.empty;
     ctes.push(Prisma.sql`
       provider_ids AS MATERIALIZED (
         SELECT DISTINCT mwpl."movieId"
         FROM "watch_providers" wp
         JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
         WHERE wp."tmdbId" IN (${Prisma.join(filters.providerTmdbIds)})
+          ${countryCondition}
       )
     `);
     joins.push(Prisma.sql`JOIN provider_ids p_ref ON p_ref."movieId" = m."id"`);

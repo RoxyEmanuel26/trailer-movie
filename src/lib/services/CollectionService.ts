@@ -32,6 +32,22 @@ const activeFranchisesCache = createMemoryCache<Awaited<ReturnType<typeof Collec
   ttlMs: 15 * 60_000,
 });
 
+const collectionChronologicalMoviesCache = createMemoryCache<
+  Array<{
+    id: string;
+    title: string;
+    slug: string;
+    posterUrl: string | null;
+    releaseDate: Date | null;
+    runtimeMinutes: number | null;
+    voteAverage: number | null;
+    mpaaRating: string | null;
+  }>
+>({
+  maxEntries: 150,
+  ttlMs: 15 * 60_000,
+});
+
 export interface CollectionData {
   title: string;
   description?: string | null;
@@ -66,6 +82,40 @@ export class CollectionService {
     );
     if (!collection) throw new NotFoundError(`Collection with slug ${slug} not found`);
     return collection;
+  }
+
+  /**
+   * Lightweight full chronological list of published films in a franchise so
+   * marathon totals, year spans, and the watch-order checklist table stay 100%
+   * accurate even for >24-film franchises or when viewing ?sort=top-rated.
+   */
+  static async listChronologicalMovies(collectionId: string) {
+    return collectionChronologicalMoviesCache.getOrLoad(collectionId, async () => {
+      const rows = await prisma.movie.findMany({
+        where: {
+          status: 'PUBLISHED',
+          deletedAt: null,
+          collections: { some: { collectionId } },
+        },
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          posterUrl: true,
+          releaseDate: true,
+          runtimeMinutes: true,
+          voteAverage: true,
+          mpaaRating: true,
+        },
+        orderBy: [
+          { releaseDate: { sort: 'asc', nulls: 'last' } },
+          { title: 'asc' },
+          { id: 'asc' },
+        ],
+        take: 100,
+      });
+      return rows;
+    });
   }
 
   static async createCollection(data: CollectionData) {

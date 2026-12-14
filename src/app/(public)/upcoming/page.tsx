@@ -8,6 +8,7 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 import { moviePath } from '@/lib/public-routes';
 import { buildFaqJsonLd } from '@/lib/movie-aeo';
@@ -55,9 +56,9 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
         : String(new Date().getUTCFullYear());
 
   return SeoService.generateMetadata('Page', 'upcoming', {
-    title: `Upcoming Movies & Official Trailers (${yearSpan}) — Release Calendar${page > 1 ? ` — Page ${page}` : ''}`,
+    title: `Upcoming Movies & Trailers (${yearSpan})`,
     description:
-      'Watch verified official trailers for the most anticipated upcoming movies across the US, Europe, and Asia. Track theatrical release dates, countdowns, casts, and synopses.',
+      'Watch official trailers for upcoming movies across the US, Europe, and Asia. Track theatrical release dates, countdowns, and cast guides.',
     useRouteOpenGraphImage: true,
     path: pagePath('/upcoming', page),
     indexable: region === 'all' && total > 0,
@@ -107,6 +108,19 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
     ...(currentPage > 1 ? [{ name: `Page ${currentPage}`, path: canonicalPath }] : []),
   ];
 
+  const latestUpcomingUpdate = upcomingYears.reduce<Date | null>(
+    (latest, entry) => (!latest || entry.updatedAt > latest ? entry.updatedAt : latest),
+    null,
+  );
+  const dateModifiedIso = latestUpcomingUpdate ? latestUpcomingUpdate.toISOString() : undefined;
+  const formattedUpdated = latestUpcomingUpdate
+    ? new Intl.DateTimeFormat('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }).format(latestUpcomingUpdate)
+    : null;
   const faqNode = currentPage === 1 && region === 'all' ? buildFaqJsonLd(canonicalFullUrl, faqs) : null;
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -121,10 +135,13 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
             : 'Upcoming Movies & Official Trailers',
         description:
           'Verified upcoming theatrical releases with official YouTube trailers, release dates, and cast guides across the US, Europe, and Asia.',
-        dateModified: new Date().toISOString().slice(0, 10),
+        inLanguage: 'en',
+        ...(dateModifiedIso ? { dateModified: dateModifiedIso } : {}),
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
+        breadcrumb: { '@id': `${canonicalFullUrl}#breadcrumb` },
         mainEntity: { '@id': listId },
+        speakable: buildSpeakableJsonLd(),
       },
       {
         '@type': 'BreadcrumbList',
@@ -142,13 +159,25 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
         name: 'Upcoming Movies Release Calendar',
         itemListOrder: 'https://schema.org/ItemListOrderAscending',
         numberOfItems: movies.length,
-        itemListElement: movies.map((movie, index) => ({
-          '@type': 'ListItem',
-          position: (currentPage - 1) * ITEMS_PER_PAGE + index + 1,
-          url: absoluteUrl(moviePath(movie.slug)),
-          name: movie.title,
-          ...(movie.posterUrl ? { image: movie.posterUrl } : {}),
-        })),
+        itemListElement: movies.map((movie, index) => {
+          const movieUrl = absoluteUrl(moviePath(movie.slug));
+          const datePublished = movie.releaseDate
+            ? new Date(movie.releaseDate).toISOString().slice(0, 10)
+            : undefined;
+          return {
+            '@type': 'ListItem',
+            position: (currentPage - 1) * ITEMS_PER_PAGE + index + 1,
+            url: movieUrl,
+            name: movie.title,
+            item: {
+              '@type': 'Movie',
+              name: movie.title,
+              url: movieUrl,
+              ...(datePublished ? { datePublished } : {}),
+              ...(movie.posterUrl ? { image: movie.posterUrl } : {}),
+            },
+          };
+        }),
       },
       ...(faqNode ? [faqNode] : []),
     ],
@@ -189,15 +218,28 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
           <h1 className="text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
             Upcoming Movies &amp; Official Trailers
           </h1>
-          <p className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
+          <p
+            data-speakable="summary"
+            className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg"
+          >
             Every upcoming movie below already has a verified official trailer, poster, synopsis, and scheduled release window across North America, Europe, and Asia.
           </p>
-          <p className="mt-4 text-sm text-muted-foreground">
-            <span className="font-semibold tabular-nums text-foreground">
-              {total.toLocaleString('en-US')}
-            </span>{' '}
-            verified upcoming {total === 1 ? 'release' : 'releases'}
-            {region !== 'all' ? ` in ${regionCfg.label}` : ' worldwide'}
+          <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+            <span>
+              <span className="font-semibold tabular-nums text-foreground">
+                {total.toLocaleString('en-US')}
+              </span>{' '}
+              verified upcoming {total === 1 ? 'release' : 'releases'}
+              {region !== 'all' ? ` in ${regionCfg.label}` : ' worldwide'}
+            </span>
+            {dateModifiedIso && formattedUpdated ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-xs">
+                  Schedule updated <time dateTime={dateModifiedIso}>{formattedUpdated}</time>
+                </span>
+              </>
+            ) : null}
           </p>
         </div>
 
@@ -278,7 +320,7 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
               <MovieCard
                 key={`spotlight-${movie.id}`}
                 movie={movie}
-                priority={index < 6}
+                priority={index < 2}
                 badge={formatReleaseCountdown(movie.releaseDate) || formatUpcomingDateShort(movie.releaseDate)}
               />
             ))}
@@ -306,7 +348,7 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
                 <MovieCard
                   key={movie.id}
                   movie={movie}
-                  priority={currentPage > 1 && index < 6}
+                  priority={currentPage > 1 && index < 2}
                   badge={formatUpcomingDateShort(movie.releaseDate)}
                 />
               ))}
@@ -332,6 +374,62 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
           </div>
         )}
       </section>
+
+      {/* Next 10 Releases Quick Schedule Table (Page 1, AI-Extractable) */}
+      {currentPage === 1 && movies.length >= 3 ? (
+        <section
+          aria-labelledby="upcoming-table-heading"
+          className="mt-10 overflow-hidden rounded-2xl border bg-card/55"
+        >
+          <div className="border-b px-5 py-4">
+            <h2 id="upcoming-table-heading" className="text-lg font-semibold tracking-tight">
+              Next {Math.min(10, movies.length)} Upcoming Movie Release Dates
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">
+                Upcoming theatrical movie release dates, runtimes, and countdowns on MovieFlix
+              </caption>
+              <thead className="border-b bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th scope="col" className="px-4 py-3 font-semibold">Release Date</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Title</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Runtime</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Countdown</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {movies.slice(0, 10).map((movie) => {
+                  const isoDate = movie.releaseDate ? new Date(movie.releaseDate).toISOString().slice(0, 10) : null;
+                  return (
+                    <tr key={`upcoming-row-${movie.id}`} className="transition-colors hover:bg-muted/30">
+                      <td className="whitespace-nowrap px-4 py-3 text-xs font-medium tabular-nums text-muted-foreground">
+                        {isoDate ? <time dateTime={isoDate}>{formatUpcomingDateShort(movie.releaseDate) || isoDate}</time> : 'TBA'}
+                      </td>
+                      <td className="px-4 py-3 font-medium">
+                        <Link
+                          href={moviePath(movie.slug)}
+                          prefetch={false}
+                          className="text-foreground transition-colors hover:text-primary hover:underline"
+                        >
+                          {movie.title}
+                        </Link>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
+                        {movie.runtimeMinutes ? `${movie.runtimeMinutes} min` : 'TBA'}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-primary">
+                        {formatReleaseCountdown(movie.releaseDate) || 'Scheduled'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       {/* Related Guides */}
       <section
@@ -394,10 +492,10 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
             Frequently asked questions
           </h2>
           <div className="divide-y overflow-hidden rounded-2xl border bg-card/50">
-            {faqs.map((faq, index) => (
+            {faqs.map((faq) => (
               <details
                 key={faq.question}
-                open={index === 0}
+                open
                 className="group/faq px-5 py-4 transition-colors open:bg-card/90"
               >
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">

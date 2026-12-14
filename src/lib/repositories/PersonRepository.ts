@@ -2,6 +2,10 @@ import { Prisma, PersonRoleType } from '@prisma/client';
 import { prisma } from '../prisma';
 import { DbClient } from './base.types';
 import { runReadOnlyCatalogTransaction } from './MovieRepository';
+import {
+  getSitemapPersonMinPopularity,
+  isPersonIndexableForPublicSeo,
+} from '../seo-indexability';
 
 const publicProfileInclude = {
   movies: {
@@ -84,49 +88,31 @@ export class PersonRepository {
   }
 
   static async countIndexableForSitemap(db: DbClient = prisma) {
+    const minPop = getSitemapPersonMinPopularity();
     const rows = await runReadOnlyCatalogTransaction(
       db,
       (runner) =>
         runner.$queryRaw<Array<{ count: bigint }>>(Prisma.sql`
-          WITH headshot_people AS MATERIALIZED (
-            SELECT p."id"
-            FROM "people" p
-            WHERE p."headshotUrl" IS NOT NULL AND BTRIM(p."headshotUrl") <> ''
-              AND NOT EXISTS (
-                SELECT 1 FROM "seo_pages" s
-                WHERE s."seoableType" = 'Person' AND s."seoableId" = p."id" AND (s."isNoindex" OR NOT s."inSitemap")
-              )
-          ),
-          bio_people AS MATERIALIZED (
-            SELECT p."id"
-            FROM "people" p
-            WHERE p."headshotUrl" IS NOT NULL
-              AND BTRIM(p."headshotUrl") <> ''
-              AND LENGTH(BTRIM(COALESCE(p."biography", ''))) >= 160
-          ),
-          published_movies AS MATERIALIZED (
-            SELECT m."id"
-            FROM "movies" m
-            WHERE m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
-          ),
-          distinct_pairs AS (
-            SELECT mp."personId", mp."movieId"
-            FROM "movie_people" mp
-            JOIN published_movies pm ON pm."id" = mp."movieId"
-            JOIN headshot_people hp ON hp."id" = mp."personId"
-            GROUP BY mp."personId", mp."movieId"
-          ),
-          published_credits AS (
-            SELECT dp."personId", COUNT(*)::int AS credit_count
-            FROM distinct_pairs dp
-            GROUP BY dp."personId"
-          )
           SELECT COUNT(*)::bigint AS "count"
-          FROM published_credits pc
-          LEFT JOIN bio_people bp ON bp."id" = pc."personId"
-          WHERE pc.credit_count >= 3 OR (pc.credit_count >= 1 AND bp."id" IS NOT NULL)
+          FROM "people" p
+          WHERE p."headshotUrl" IS NOT NULL
+            AND BTRIM(p."headshotUrl") <> ''
+            AND LENGTH(BTRIM(COALESCE(p."biography", ''))) >= 160
+            AND p."popularity" >= ${minPop}
+            AND EXISTS (
+              SELECT 1
+              FROM "movie_people" mp
+              JOIN "movies" m ON m."id" = mp."movieId"
+              WHERE mp."personId" = p."id"
+                AND m."status" = 'PUBLISHED'
+                AND m."deletedAt" IS NULL
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM "seo_pages" s
+              WHERE s."seoableType" = 'Person' AND s."seoableId" = p."id" AND (s."isNoindex" OR NOT s."inSitemap")
+            )
         `),
-      { timeoutSec: 90, workMemMb: 64 },
+      { timeoutSec: 45, workMemMb: 32 },
     );
     return Number(rows[0]?.count || 0);
   }
@@ -137,73 +123,44 @@ export class PersonRepository {
   ) {
     const skip = Math.max(0, params.skip || 0);
     const take = Math.min(45_000, Math.max(1, params.take || 45_000));
+    const minPop = getSitemapPersonMinPopularity();
     return runReadOnlyCatalogTransaction(
       db,
       (runner) =>
         runner.$queryRaw<Array<{ slug: string; name: string; headshotUrl: string | null; updatedAt: Date }>>(Prisma.sql`
-          WITH headshot_people AS MATERIALIZED (
-            SELECT p."id", p."slug"
-            FROM "people" p
-            WHERE p."headshotUrl" IS NOT NULL AND BTRIM(p."headshotUrl") <> ''
-              AND NOT EXISTS (
-                SELECT 1 FROM "seo_pages" s
-                WHERE s."seoableType" = 'Person' AND s."seoableId" = p."id" AND (s."isNoindex" OR NOT s."inSitemap")
-              )
-          ),
-          bio_people AS MATERIALIZED (
-            SELECT p."id"
-            FROM "people" p
-            WHERE p."headshotUrl" IS NOT NULL
-              AND BTRIM(p."headshotUrl") <> ''
-              AND LENGTH(BTRIM(COALESCE(p."biography", ''))) >= 160
-          ),
-          published_movies AS MATERIALIZED (
-            SELECT m."id"
-            FROM "movies" m
-            WHERE m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
-          ),
-          distinct_pairs AS (
-            SELECT mp."personId", mp."movieId"
-            FROM "movie_people" mp
-            JOIN published_movies pm ON pm."id" = mp."movieId"
-            JOIN headshot_people hp ON hp."id" = mp."personId"
-            GROUP BY mp."personId", mp."movieId"
-          ),
-          published_credits AS (
-            SELECT dp."personId", COUNT(*)::int AS credit_count
-            FROM distinct_pairs dp
-            GROUP BY dp."personId"
-          ),
-          eligible_ids AS (
-            SELECT hp."id", hp."slug"
-            FROM published_credits pc
-            JOIN headshot_people hp ON hp."id" = pc."personId"
-            LEFT JOIN bio_people bp ON bp."id" = pc."personId"
-            WHERE pc.credit_count >= 3 OR (pc.credit_count >= 1 AND bp."id" IS NOT NULL)
-            ORDER BY hp."slug" ASC
-            OFFSET ${skip}
-            LIMIT ${take}
-          )
           SELECT p."slug", p."name", p."headshotUrl", p."updatedAt"
-          FROM eligible_ids e
-          JOIN "people" p ON p."id" = e."id"
-          ORDER BY p."slug" ASC
+          FROM "people" p
+          WHERE p."headshotUrl" IS NOT NULL
+            AND BTRIM(p."headshotUrl") <> ''
+            AND LENGTH(BTRIM(COALESCE(p."biography", ''))) >= 160
+            AND p."popularity" >= ${minPop}
+            AND EXISTS (
+              SELECT 1
+              FROM "movie_people" mp
+              JOIN "movies" m ON m."id" = mp."movieId"
+              WHERE mp."personId" = p."id"
+                AND m."status" = 'PUBLISHED'
+                AND m."deletedAt" IS NULL
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM "seo_pages" s
+              WHERE s."seoableType" = 'Person' AND s."seoableId" = p."id" AND (s."isNoindex" OR NOT s."inSitemap")
+            )
+          ORDER BY p."popularity" DESC, p."id" ASC
+          OFFSET ${skip}
+          LIMIT ${take}
         `),
-      { timeoutSec: 90, workMemMb: 64 },
+      { timeoutSec: 45, workMemMb: 32 },
     );
   }
 
   static isIndexableProfile(person: {
     headshotUrl: string | null;
     biography: string | null;
+    popularity?: number | null;
     movies: Array<{ movieId?: string; movie: { id: string } }>;
   }) {
-    const creditCount = new Set(person.movies.map((credit) => credit.movie.id)).size;
-    return Boolean(
-      person.headshotUrl?.trim() &&
-        creditCount > 0 &&
-        ((person.biography?.trim().length || 0) >= 160 || creditCount >= 3)
-    );
+    return isPersonIndexableForPublicSeo(person);
   }
 
   static async upsert(

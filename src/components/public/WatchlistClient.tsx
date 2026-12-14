@@ -142,18 +142,7 @@ export function WatchlistClient({
     );
   };
 
-  if (!isSharedView && !hydrated) {
-    return (
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-        {Array.from({ length: 6 }).map((_, idx) => (
-          <div key={idx} className="space-y-2">
-            <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-muted" />
-            <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
-          </div>
-        ))}
-      </div>
-    );
-  }
+  // Render stable SSR content immediately (zero skeleton flash / zero CLS for crawlers and visitors)
 
   return (
     <div className="space-y-8">
@@ -262,7 +251,7 @@ export function WatchlistClient({
                   {movie.posterUrl ? (
                     <Image
                       src={movie.posterUrl}
-                      alt={movie.title}
+                      alt={`${movie.title}${movie.releaseYear ? ` (${movie.releaseYear})` : ''} official movie poster`}
                       fill
                       sizes="(max-width: 640px) 46vw, (max-width: 1024px) 23vw, 220px"
                       className="object-cover transition duration-500 group-hover:scale-[1.04] group-hover:brightness-75"

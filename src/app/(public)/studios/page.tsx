@@ -11,13 +11,13 @@ import {
 import { JsonLd } from '@/components/seo/JsonLd';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'studios', {
-    title: 'Movies by Film Studio — A24, Blumhouse, TOHO, StudioCanal, Pixar & More',
+    title: 'Movies by Film Studio — A24, Pixar & More',
     description:
-      'Browse movies from iconic US, European, and Asian film studios including A24, Blumhouse, Marvel Studios, Pixar, BBC Film, StudioCanal, TOHO, CJ ENM, and Toei Animation.',
+      'Browse movies from iconic US, European, and Asian studios including A24, Blumhouse, Pixar, BBC Film, StudioCanal, TOHO, and CJ ENM.',
     path: '/studios',
   });
 }
@@ -39,6 +39,8 @@ export default async function StudiosHubPage() {
         '@id': `${canonicalUrl}#webpage`,
         url: canonicalUrl,
         name: 'Movies by Film Studio',
+        inLanguage: 'en',
+        breadcrumb: { '@id': `${canonicalUrl}#breadcrumb` },
         description:
           'Curated index of iconic American, European, and Asian film production studios on MovieFlix.',
         isPartOf: { '@id': websiteSchemaId() },

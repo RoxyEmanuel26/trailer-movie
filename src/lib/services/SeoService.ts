@@ -13,13 +13,23 @@ import { PersonRepository } from '../repositories/PersonRepository';
 import { ORIGIN_CATALOG, POPULAR_CATALOG } from '../public-catalog';
 import { DECADE_CATALOG } from '../decade-catalog';
 import { STREAMING_CATALOG } from '../streaming-catalog';
+import {
+  getTier1StreamingTerritoryByCode,
+  streamingTerritoryPath,
+} from '../tier1-geo';
 import { STUDIO_CATALOG } from '../studio-catalog';
 import { THEME_CATALOG } from '../theme-catalog';
 import { moviePath, moviesLikePath, personPath } from '../public-routes';
 import { absoluteUrl, isValidContactEmail, normalizeMetaDescription, siteConfig } from '../site-config';
 import { escapeXml, type SitemapEntry, type SitemapImage } from '../sitemap-xml';
 import { getTmdbImageUrl } from '../tmdb-image-loader';
-import { catalogMetadataCanonical, paginatedMetadataTitle, socialImage } from '../seo-metadata';
+import {
+  catalogMetadataCanonical,
+  extractCatalogPageNumber,
+  paginatedMetadataDescription,
+  paginatedMetadataTitle,
+  socialImage,
+} from '../seo-metadata';
 import { formatTrailerTitle, trailerSchema } from '../trailer-schema';
 import { clearAllPublicMemoryCaches, createMemoryCache } from '../memory-cache';
 import { MIN_INDEXABLE_GUIDE_MOVIES } from '../programmatic-guides';
@@ -215,15 +225,18 @@ export class SeoService {
       ),
     ]);
 
-    const title = paginatedMetadataTitle(normalizeLegacyBrand(pageSeo?.metaTitle || fallback.title || globalSettings.defaultTitle), fallback.path || '/');
-    const description = normalizeMetaDescription(
+    const requestedPath = fallback.path || '/';
+    const pageNumber = extractCatalogPageNumber(requestedPath);
+    const title = paginatedMetadataTitle(normalizeLegacyBrand(pageSeo?.metaTitle || fallback.title || globalSettings.defaultTitle), requestedPath);
+    const baseDescription = normalizeMetaDescription(
       normalizeLegacyBrand(pageSeo?.metaDescription || fallback.description || ''),
       globalSettings.defaultDescription
     );
+    const description = paginatedMetadataDescription(baseDescription, requestedPath);
     const ogImage = pageSeo?.ogImageUrl || fallback.image;
 
     // Canonical URL
-    const canonical = catalogMetadataCanonical(pageSeo?.canonicalUrl, fallback.path || '/');
+    const canonical = catalogMetadataCanonical(pageSeo?.canonicalUrl, requestedPath);
     // When a route provides a colocated opengraph-image.tsx (compiled with a route hash in Next.js 16),
     // omitting `images` when no explicit CMS/fallback image override exists lets Next.js auto-inject
     // the exact hashed URL into both OpenGraph and Twitter metadata.
@@ -231,7 +244,14 @@ export class SeoService {
     const image = deferToRouteOpenGraphImage ? null : socialImage(ogImage, title);
 
     const isNoindex =
-      !siteConfig.indexingEnabled || pageSeo?.isNoindex === true || fallback.indexable === false;
+      !siteConfig.indexingEnabled ||
+      pageSeo?.isNoindex === true ||
+      fallback.indexable === false ||
+      pageNumber > 1;
+    // Do not combine `noindex` with a canonical pointing to a different indexable base URL
+    // on filtered/sorted variants (?sort=, ?window=, ?region=, ?room=, ?ids=, ?q=).
+    const omitConflictingCanonical =
+      isNoindex && fallback.indexable === false && pageNumber === 1;
 
     const bingCode = globalSettings.bingVerification?.trim() || '';
     const googleCode = globalSettings.googleVerification?.trim() || '';
@@ -243,7 +263,18 @@ export class SeoService {
       description,
       ...(fallback.keywords?.length ? { keywords: fallback.keywords } : {}),
       alternates: {
-        canonical,
+        ...(!omitConflictingCanonical ? { canonical } : {}),
+        types: {
+          'application/rss+xml': [
+            { url: '/feed.xml', title: `${siteConfig.name} Latest Movies & Trailers RSS` },
+          ],
+          'text/plain': [
+            { url: '/llms.txt', title: `${siteConfig.name} LLMs Guide` },
+          ],
+          'text/markdown': [
+            { url: '/llms-full.txt', title: `${siteConfig.name} LLMs Full Catalog Guide` },
+          ],
+        },
       },
       robots: {
         index: !isNoindex,
@@ -301,6 +332,7 @@ export class SeoService {
         '@type': 'WebSite',
         name: data.name,
         url: siteConfig.url,
+        inLanguage: 'en',
         potentialAction: {
           '@type': 'SearchAction',
           target: absoluteUrl('/search?q={search_term_string}'),
@@ -333,7 +365,13 @@ export class SeoService {
           : data.genre?.name,
       };
 
-      schema.trailer = trailerSchema({ videoId: data.youtubeTrailerId, title: `${data.title} Trailer`, description: data.description || `Trailer for ${data.title}`, publishedDate: data.trailerPublishedDate });
+      schema.trailer = trailerSchema({
+        videoId: data.youtubeTrailerId,
+        movieTitle: data.title,
+        title: `${data.title} Official Trailer`,
+        description: data.description || `Trailer for ${data.title}`,
+        publishedDate: data.trailerPublishedDate,
+      });
       // Imported third-party ratings remain visible catalog information, not
       // MovieFlix review-snippet claims (Google's review-snippet guidelines).
 
@@ -353,7 +391,7 @@ export class SeoService {
         gender: data.gender || undefined,
         birthDate: data.birthDate || undefined,
         deathDate: data.deathDate || undefined,
-        birthPlace: data.birthPlace || undefined,
+        birthPlace: data.birthPlace ? { '@type': 'Place', name: data.birthPlace } : undefined,
         jobTitle: data.jobTitle || undefined,
         sameAs: data.sameAs?.length ? data.sameAs : undefined,
       };
@@ -407,6 +445,9 @@ export class SeoService {
     const themeCountMap = await MovieService.countThemeGroups(THEME_CATALOG);
     const upcomingYears = await MovieService.listUpcomingReleaseYears();
     const facetGuides = (await MovieService.getIndexableFacetGuides({ throwOnFailure: true }))!;
+    const territoryGuides = await MovieService.getIndexableStreamingTerritoryGuides({
+      throwOnFailure: true,
+    });
     const originCounts = ORIGIN_CATALOG.map((item) => ({ item, total: originCountMap.get(item.slug) || 0 }));
     const streamingCounts = STREAMING_CATALOG.map((item) => ({ item, total: streamingCountMap.get(item.slug) || 0 }));
     const studioCounts = STUDIO_CATALOG.map((item) => ({ item, total: studioCountMap.get(item.slug) || 0 }));
@@ -417,7 +458,6 @@ export class SeoService {
       { url: absoluteUrl('/movies'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.8 },
       { url: absoluteUrl('/upcoming'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.8 },
       { url: absoluteUrl('/tonight'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
-      { url: absoluteUrl('/watchlist'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.5 },
       { url: absoluteUrl('/movies/under-90-minutes'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
       { url: absoluteUrl('/movies/under-2-hours'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
       { url: absoluteUrl('/collections'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
@@ -430,8 +470,6 @@ export class SeoService {
       { url: absoluteUrl('/popular'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.7 },
       { url: absoluteUrl('/about'), changeFrequency: 'monthly', priority: 0.4 },
       { url: absoluteUrl('/methodology'), changeFrequency: 'monthly', priority: 0.4 },
-      { url: absoluteUrl('/privacy'), changeFrequency: 'monthly', priority: 0.2 },
-      { url: absoluteUrl('/terms'), changeFrequency: 'monthly', priority: 0.2 },
       ...(isValidContactEmail(siteConfig.contactEmail)
         ? [
             { url: absoluteUrl('/contact'), changeFrequency: 'monthly', priority: 0.3 },
@@ -528,6 +566,18 @@ export class SeoService {
       })
     );
 
+    // High-CPM Tier-1 Territory-Verified Streaming Guides (/streaming/[platform]/in/[country])
+    territoryGuides.forEach((entry) => {
+      const territory = getTier1StreamingTerritoryByCode(entry.countryCode);
+      if (!territory) return;
+      sitemap.push({
+        url: absoluteUrl(streamingTerritoryPath(entry.streamingSlug, territory.slug)),
+        lastModified: homepageLastModified,
+        changeFrequency: 'weekly',
+        priority: 0.8,
+      });
+    });
+
     // High-intent 2-facet programmatic SEO guides (strict >= 10 published movies quality gate)
     facetGuides.streamingGenre.forEach((entry) =>
       sitemap.push({
@@ -572,10 +622,12 @@ export class SeoService {
       if (!path && override.seoableType === 'StreamingCatalog') path = `/streaming/${override.seoableId}`;
       if (!path && override.seoableType === 'StudioCatalog') path = `/studio/${override.seoableId}`;
       if (!path && override.seoableType === 'ThemeCatalog') path = `/theme/${override.seoableId}`;
+      if (!path && override.seoableType === 'Decade') path = `/decade/${override.seoableId}`;
       if (!path && override.seoableType === 'YearCatalog') path = `/year/${override.seoableId}`;
       if (!path && override.seoableType === 'UpcomingCatalog') path = `/upcoming/${override.seoableId}`;
       if (!path && override.seoableType === 'PopularCatalog') path = `/popular/${override.seoableId}`;
       if (!path && override.seoableType === 'StreamingGenreGuide') path = `/streaming/${override.seoableId}`;
+      if (!path && override.seoableType === 'StreamingTerritoryGuide') path = `/streaming/${override.seoableId}`;
       if (!path && override.seoableType === 'GenreYearGuide') path = `/genre/${override.seoableId}`;
       if (!path && override.seoableType === 'OriginGenreGuide') path = `/origin/${override.seoableId}`;
       return path ? [absoluteUrl(path)] : [];
@@ -707,29 +759,62 @@ export class SeoService {
    * Generate RSS Feed XML
    */
   static async generateRssFeed() {
-    return rssFeedCache.getOrLoad('rss-feed-v3', async () => {
+    return rssFeedCache.getOrLoad('rss-feed-v4', async () => {
       const movies = await SeoRepository.getRssFeedData();
       const feedUrl = absoluteUrl('/feed.xml');
+      const now = new Date();
       const latestActivity = movies.reduce<Date | null>((latest, movie) => {
         const candidate = movie.updatedAt || movie.createdAt;
         return !latest || candidate > latest ? candidate : latest;
       }, null);
-      const lastBuildDate = (latestActivity || new Date()).toUTCString();
+      const lastBuildDate = (latestActivity || now).toUTCString();
 
       const items = movies
         .map((m) => {
           const year = m.releaseDate ? new Date(m.releaseDate).getUTCFullYear() : null;
+          const isUpcoming = Boolean(m.releaseDate && m.releaseDate > now);
           const itemTitle = year ? `${m.title} (${year})` : m.title;
           const itemUrl = escapeXml(absoluteUrl(moviePath(m.slug)));
           const poster = m.posterUrl ? getTmdbImageUrl(m.posterUrl, 500) : null;
-          const pubDate = (m.updatedAt || (m.releaseDate && m.releaseDate > m.createdAt ? m.releaseDate : m.createdAt)).toUTCString();
-          const categories = (m.genres || [])
-            .map((g) => `<category><![CDATA[${escapeCdata(g.genre.name)}]]></category>`)
+          const youtubeId = extractYouTubeId(m.youtubeTrailerId || '');
+          // Stabilize pubDate so daily TMDB metadata syncs do not fabricate date churn.
+          const stableDate =
+            !isUpcoming && m.releaseDate && m.releaseDate <= now
+              ? m.releaseDate > m.createdAt
+                ? m.releaseDate
+                : m.createdAt
+              : m.createdAt;
+          const pubDate = stableDate.toUTCString();
+          const genreNames = (m.genres || []).map((g) => g.genre.name).filter(Boolean);
+          const categories = genreNames
+            .map((name) => `<category><![CDATA[${escapeCdata(name)}]]></category>`)
             .join('');
-          const mediaTag = poster
-            ? `<media:thumbnail url="${escapeXml(poster)}" width="500" />`
-            : '';
-          const trailerNote = m.youtubeTrailerId
+          const mediaTags = [
+            poster ? `<media:thumbnail url="${escapeXml(poster)}" width="500" />` : '',
+            poster
+              ? `<media:content url="${escapeXml(poster)}" medium="image" type="image/jpeg" width="500" />`
+              : '',
+            youtubeId
+              ? `<media:player url="https://www.youtube.com/embed/${escapeXml(youtubeId)}" />`
+              : '',
+          ]
+            .filter(Boolean)
+            .join('\n        ');
+          const factBits = [
+            isUpcoming && m.releaseDate
+              ? `Upcoming release: ${m.releaseDate.toISOString().slice(0, 10)}`
+              : year
+                ? `Released: ${year}`
+                : null,
+            m.runtimeMinutes && m.runtimeMinutes > 0 ? `Runtime: ${m.runtimeMinutes}m` : null,
+            m.mpaaRating ? `Rated: ${m.mpaaRating}` : null,
+            typeof m.voteAverage === 'number' && m.voteAverage > 0
+              ? `TMDB Score: ${m.voteAverage.toFixed(1)}/10`
+              : null,
+            genreNames.length > 0 ? `Genres: ${genreNames.join(', ')}` : null,
+          ].filter(Boolean);
+          const factPrefix = factBits.length > 0 ? `${factBits.join(' · ')}. ` : '';
+          const trailerNote = youtubeId
             ? ` Official YouTube trailer preview & licensed streaming guide available on ${siteConfig.name}.`
             : '';
 
@@ -739,9 +824,9 @@ export class SeoService {
         <link>${itemUrl}</link>
         <guid isPermaLink="true">${itemUrl}</guid>
         <pubDate>${escapeXml(pubDate)}</pubDate>
-        <description><![CDATA[${escapeCdata((m.synopsis || `Preview the official trailer for ${itemTitle} on MovieFlix.`) + trailerNote)}]]></description>
+        <description><![CDATA[${escapeCdata(factPrefix + (m.synopsis || `Preview the official trailer for ${itemTitle} on MovieFlix.`) + trailerNote)}]]></description>
         ${categories}
-        ${mediaTag}
+        ${mediaTags}
       </item>`;
         })
         .join('');

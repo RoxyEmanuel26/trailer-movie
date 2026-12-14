@@ -3,6 +3,7 @@ import { prisma } from '../prisma';
 import { DbClient } from './base.types';
 import { runReadOnlyCatalogTransaction } from './MovieRepository';
 import { getTmdbTrendingRankMap, readCachedTmdbTrendingFetchedAt } from '../tmdb/trending';
+import { getSitemapMovieThresholds } from '../seo-indexability';
 
 export class SeoRepository {
   static async listSitemapOverrides(db: DbClient = prisma) {
@@ -101,11 +102,58 @@ export class SeoRepository {
     }
   }
 
+  private static buildSitemapMovieDemandClause(): Prisma.Sql {
+    const t = getSitemapMovieThresholds();
+    return Prisma.sql`
+      AND (
+        COALESCE("voteCount", 0) >= ${t.minVotes}
+        OR COALESCE("popularity", 0) >= ${t.minPopularity}
+        OR ("releaseDate" IS NOT NULL AND "releaseDate" > (NOW() AT TIME ZONE 'UTC'))
+      )
+      AND NOT (
+        COALESCE("runtimeMinutes", 999) < ${t.shortFilmMaxRuntimeMinutes}
+        AND COALESCE("voteCount", 0) < ${t.shortFilmMinVotes}
+      )
+    `;
+  }
+
+  static async countTotalPublishedReadyMovies(db: DbClient = prisma) {
+    const rows = await runReadOnlyCatalogTransaction(
+      db,
+      (runner) =>
+        runner.$queryRaw<Array<{ count: bigint }>>(Prisma.sql`
+          SELECT COUNT(*)::bigint AS "count"
+          FROM "movies"
+          WHERE "status" = 'PUBLISHED'
+            AND "deletedAt" IS NULL
+            AND "importQualityStatus" = 'READY'
+        `),
+      { timeoutSec: 30, workMemMb: 8 },
+    );
+    return Number(rows[0]?.count || 0);
+  }
+
   static async countIndexableMovies(db: DbClient = prisma) {
     const excluded = await this.sitemapExcludedIds('Movie', db);
-    return db.movie.count({
-      where: { status: 'PUBLISHED', deletedAt: null, importQualityStatus: 'READY', ...(excluded.length ? { id: { notIn: excluded } } : {}) },
-    });
+    const excludeCondition = excluded.length
+      ? Prisma.sql`AND "id" NOT IN (${Prisma.join(excluded)})`
+      : Prisma.empty;
+    const demandClause = this.buildSitemapMovieDemandClause();
+    const rows = await runReadOnlyCatalogTransaction(
+      db,
+      (runner) =>
+        runner.$queryRaw<Array<{ count: bigint }>>(Prisma.sql`
+          SELECT COUNT(*)::bigint AS "count"
+          FROM "movies"
+          WHERE "status" = 'PUBLISHED'
+            AND "deletedAt" IS NULL
+            AND "importQualityStatus" = 'READY'
+            ${demandClause}
+            ${excludeCondition}
+        `),
+      { timeoutSec: 45, workMemMb: 16 },
+    );
+    return Number(rows[0]?.count || 0);
   }
 
   static async listMovieSitemapShardStats(pageSize = 10_000, db: DbClient = prisma) {
@@ -114,17 +162,19 @@ export class SeoRepository {
     const excludeCondition = excluded.length
       ? Prisma.sql`AND "id" NOT IN (${Prisma.join(excluded)})`
       : Prisma.empty;
+    const demandClause = this.buildSitemapMovieDemandClause();
     const rows = await runReadOnlyCatalogTransaction(
       db,
       (runner) =>
         runner.$queryRaw<Array<{ shard: number; count: number; lastModified: Date | null }>>(Prisma.sql`
           WITH ranked AS (
             SELECT "updatedAt",
-                   ((ROW_NUMBER() OVER (ORDER BY "createdAt" ASC, "id" ASC) - 1) / ${safeSize})::int AS shard
+                   ((ROW_NUMBER() OVER (ORDER BY "popularity" DESC, "voteCount" DESC, "id" ASC) - 1) / ${safeSize})::int AS shard
             FROM "movies"
             WHERE "status" = 'PUBLISHED'
               AND "deletedAt" IS NULL
               AND "importQualityStatus" = 'READY'
+              ${demandClause}
               ${excludeCondition}
           )
           SELECT shard, COUNT(*)::int AS count, MAX("updatedAt") AS "lastModified"
@@ -151,10 +201,11 @@ export class SeoRepository {
     const excludeCondition = excluded.length
       ? Prisma.sql`AND "id" NOT IN (${Prisma.join(excluded)})`
       : Prisma.empty;
+    const demandClause = this.buildSitemapMovieDemandClause();
 
-    // Step 1: Select exact shard IDs using literal public-ready predicate so PostgreSQL
-    // scans `idx_movies_sitemap_chrono_updated` ("createdAt" ASC, "id" ASC) cleanly
-    // instead of sorting 80k+ rows via parameterized Prisma enum casts.
+    // Step 1: Select exact shard IDs ordered by demand (`popularity DESC, voteCount DESC, id ASC`)
+    // using covering partial index `idx_movies_sitemap_demand_v7` so movies-0.xml feeds Googlebot
+    // top search-demand & upcoming trailer titles first.
     const pageRows = await runReadOnlyCatalogTransaction(
       db,
       (runner) =>
@@ -164,8 +215,9 @@ export class SeoRepository {
           WHERE "status" = 'PUBLISHED'
             AND "deletedAt" IS NULL
             AND "importQualityStatus" = 'READY'
+            ${demandClause}
             ${excludeCondition}
-          ORDER BY "createdAt" ASC, "id" ASC
+          ORDER BY "popularity" DESC, "voteCount" DESC, "id" ASC
           OFFSET ${skip}
           LIMIT ${take}
         `),
@@ -302,6 +354,9 @@ export class SeoRepository {
       posterUrl: true,
       youtubeTrailerId: true,
       releaseDate: true,
+      runtimeMinutes: true,
+      voteAverage: true,
+      mpaaRating: true,
       createdAt: true,
       updatedAt: true,
       genres: {
@@ -318,13 +373,23 @@ export class SeoRepository {
       ...(excluded.length ? { id: { notIn: excluded } } : {}),
     };
 
-    const [trendingMovies, qualityRecent] = await Promise.all([
+    const [trendingMovies, upcomingTrailers, qualityRecent] = await Promise.all([
       trendingTmdbIds.length > 0
         ? db.movie.findMany({
             where: { ...baseWhere, tmdbId: { in: trendingTmdbIds } },
             select: rssSelect,
           })
         : Promise.resolve([]),
+      db.movie.findMany({
+        where: {
+          ...baseWhere,
+          releaseDate: { gt: now },
+          youtubeTrailerId: { not: null },
+        },
+        select: rssSelect,
+        orderBy: [{ popularity: 'desc' }, { releaseDate: 'asc' }],
+        take: 5,
+      }),
       db.movie.findMany({
         where: {
           ...baseWhere,
@@ -343,11 +408,11 @@ export class SeoRepository {
     );
     const merged: typeof qualityRecent = [];
     const seen = new Set<string>();
-    for (const movie of [...sortedTrending.slice(0, 15), ...qualityRecent]) {
+    for (const movie of [...sortedTrending.slice(0, 12), ...upcomingTrailers, ...qualityRecent]) {
       if (seen.has(movie.id)) continue;
       seen.add(movie.id);
       merged.push(movie);
-      if (merged.length >= 25) break;
+      if (merged.length >= 30) break;
     }
 
     if (merged.length < 10) {
@@ -361,7 +426,7 @@ export class SeoRepository {
         if (seen.has(movie.id)) continue;
         seen.add(movie.id);
         merged.push(movie);
-        if (merged.length >= 25) break;
+        if (merged.length >= 30) break;
       }
     }
 

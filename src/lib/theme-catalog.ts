@@ -26,7 +26,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
   {
     slug: 'christmas',
     label: 'Christmas Movies',
-    title: 'Best Christmas Movies & Holiday Trailers',
+    title: 'Best Christmas & Holiday Movies',
     category: 'seasonal-favorites',
     keywordTmdbIds: [207317],
     keywordNames: ['christmas'],
@@ -201,7 +201,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['found footage'],
     tagline: 'Raw handheld terror, mockumentary nightmares, and screenlife thrillers.',
     description:
-      'Browse over a thousand found footage horror movies with official trailers, ratings, runtimes, and streaming options.',
+      'Browse verified found footage horror movies with official trailers, ratings, runtimes, and licensed streaming guides.',
   },
   {
     slug: 'psychological-thriller',
@@ -313,7 +313,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     keywordNames: ['based on true story'],
     tagline: 'Unbelievable real-life dramas, historic triumphs, and gripping true events.',
     description:
-      'Discover over 1,000 movies based on true stories with official trailers, casts, audience scores, and streaming guides.',
+      'Discover verified movies based on true stories with official trailers, casts, audience scores, and licensed streaming guides.',
   },
   {
     slug: 'based-on-a-book',
@@ -510,7 +510,7 @@ export function buildThemeFaqs(input: {
       ? [
           {
             question: `What are the top ${input.theme.label.toLowerCase()} to watch right now?`,
-            answer: `Popular ${input.theme.label.toLowerCase()} trending on MovieFlix include ${topList}. Click any movie to watch its official trailer and see where it is streaming in the US, Europe, or Asia.`,
+            answer: `Popular ${input.theme.label.toLowerCase()} trending on MovieFlix include ${topList}. Click any movie to watch its official trailer and compare licensed streaming availability in the US, Europe, or Asia.`,
           },
         ]
       : []),

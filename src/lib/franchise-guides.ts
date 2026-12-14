@@ -32,11 +32,14 @@ export interface FranchiseWatchGuide {
   heading: string;
   metaDescription: string;
   intro: string;
+  quickAnswer: string;
+  chronologicalMovies: FranchiseMovieSummary[];
   totalRuntimeMinutes: number;
   marathonLabel: string | null;
   yearRange: string | null;
   firstMovie: FranchiseMovieSummary | null;
   latestMovie: FranchiseMovieSummary | null;
+  upcomingMovie: FranchiseMovieSummary | null;
   highestRatedMovie: FranchiseMovieSummary | null;
   faqs: MovieFaqItem[];
   indexable: boolean;
@@ -50,8 +53,8 @@ export function buildFranchiseWatchGuide(input: {
   page?: number;
 }): FranchiseWatchGuide {
   const franchiseName = cleanFranchiseName(input.title);
-  const page = input.page ?? 1;
   const count = Math.max(input.totalMovies, input.movies.length);
+  const nowMs = Date.now();
 
   const chronologicallySorted = [...input.movies].sort((a, b) => {
     const aTime = a.releaseDate ? new Date(a.releaseDate).getTime() : Number.POSITIVE_INFINITY;
@@ -61,10 +64,20 @@ export function buildFranchiseWatchGuide(input: {
   });
 
   const dated = chronologicallySorted.filter((m) => m.releaseDate && Number.isFinite(new Date(m.releaseDate).getTime()));
+  const releasedDated = dated.filter((m) => new Date(m.releaseDate!).getTime() <= nowMs);
+  const upcomingDated = dated.filter((m) => new Date(m.releaseDate!).getTime() > nowMs);
   const firstMovie = dated[0] ?? chronologicallySorted[0] ?? null;
-  const latestMovie = dated.length > 0 ? dated[dated.length - 1] : chronologicallySorted[chronologicallySorted.length - 1] ?? null;
+  const latestMovie =
+    releasedDated.length > 0
+      ? releasedDated[releasedDated.length - 1]
+      : dated.length > 0
+        ? dated[dated.length - 1]
+        : chronologicallySorted[chronologicallySorted.length - 1] ?? null;
+  const upcomingMovie = upcomingDated[0] ?? null;
   const firstYear = firstMovie?.releaseDate ? new Date(firstMovie.releaseDate).getUTCFullYear() : null;
-  const latestYear = latestMovie?.releaseDate ? new Date(latestMovie.releaseDate).getUTCFullYear() : null;
+  const latestYear = (dated.length > 0 ? dated[dated.length - 1] : latestMovie)?.releaseDate
+    ? new Date((dated.length > 0 ? dated[dated.length - 1] : latestMovie)!.releaseDate!).getUTCFullYear()
+    : null;
   const yearRange =
     firstYear && latestYear
       ? firstYear === latestYear
@@ -72,39 +85,51 @@ export function buildFranchiseWatchGuide(input: {
         : `${firstYear}–${latestYear}`
       : null;
 
-  const totalRuntimeMinutes = input.movies.reduce(
+  const totalRuntimeMinutes = chronologicallySorted.reduce(
     (sum, movie) => sum + (typeof movie.runtimeMinutes === 'number' && movie.runtimeMinutes > 0 ? movie.runtimeMinutes : 0),
     0,
   );
   const marathonLabel = totalRuntimeMinutes > 0 ? formatMarathonRuntime(totalRuntimeMinutes) : null;
 
-  const ratedMovies = input.movies.filter((m) => typeof m.voteAverage === 'number' && m.voteAverage > 0);
+  const ratedMovies = chronologicallySorted.filter((m) => typeof m.voteAverage === 'number' && m.voteAverage > 0);
   const highestRatedMovie = ratedMovies.length > 0
     ? [...ratedMovies].sort((a, b) => (b.voteAverage || 0) - (a.voteAverage || 0))[0]
     : null;
 
-  const metaTitle = `${franchiseName} Movies in Order — Watch Guide & Trailers${page > 1 ? ` (Page ${page})` : ''}`;
+  const titleWithGuide = `${franchiseName} Movies in Order & Guide`;
+  const titleBase = `${franchiseName} Movies in Order`;
+  const metaTitle =
+    titleWithGuide.length <= 48
+      ? titleWithGuide
+      : titleBase.length <= 48
+        ? titleBase
+        : `${franchiseName.slice(0, 30).trimEnd()}… Watch Order`;
   const heading = `${franchiseName} Movies in Order`;
 
   const runtimeBit = marathonLabel ? ` Total marathon runtime: ${marathonLabel}.` : '';
   const firstBit = firstMovie && firstYear ? ` Start with ${firstMovie.title} (${firstYear})` : '';
   const latestBit =
     latestMovie && latestYear && latestMovie.id !== firstMovie?.id
-      ? ` through ${latestMovie.title} (${latestYear}).`
+      ? ` through ${latestMovie.title} (${new Date(latestMovie.releaseDate!).getUTCFullYear()}).`
       : firstBit
         ? '.'
         : '';
 
   const fallbackDescription =
-    `Complete release order for all ${count} ${franchiseName} movies${yearRange ? ` (${yearRange})` : ''}.${firstBit}${latestBit}${runtimeBit} Preview official trailers, ratings, and licensed streaming guides on MovieFlix.`;
+    `Release order for all ${count} ${franchiseName} movies${yearRange ? ` (${yearRange})` : ''}.${runtimeBit} Official trailers, ratings, and streaming guides.`;
 
   const metaDescription = input.description?.trim()
-    ? `${input.description.trim()} Explore all ${count} ${franchiseName} movies in release order with official trailers and licensed streaming guides.`
+    ? `${input.description.trim()} Explore all ${count} ${franchiseName} movies in order with trailers and streaming guides.`
     : fallbackDescription;
 
   const intro = input.description?.trim()
     ? input.description.trim()
     : `Follow the complete chronological release order for all ${count} published ${franchiseName} films${yearRange ? ` spanning ${yearRange}` : ''}.${runtimeBit} Open any entry below to preview its official trailer, check cast credits, and compare regional licensed streaming platforms.`;
+
+  const quickAnswer =
+    `There are ${count} published ${franchiseName} movies${yearRange ? ` released between ${yearRange}` : ''}.` +
+    `${firstBit}${latestBit}${runtimeBit}` +
+    `${highestRatedMovie && highestRatedMovie.voteAverage ? ` Highest-rated entry: ${highestRatedMovie.title} (${highestRatedMovie.voteAverage.toFixed(1)}/10).` : ''}`;
 
   const faqs: MovieFaqItem[] = [];
   if (chronologicallySorted.length > 0) {
@@ -136,7 +161,13 @@ export function buildFranchiseWatchGuide(input: {
     });
   }
 
-  if (latestMovie) {
+  if (upcomingMovie && upcomingMovie.releaseDate) {
+    const dateStr = new Date(upcomingMovie.releaseDate).toISOString().slice(0, 10);
+    faqs.push({
+      question: `Is there a new upcoming ${franchiseName} movie?`,
+      answer: `Yes. ${upcomingMovie.title} is currently scheduled for release on ${dateStr}. Open its MovieFlix page to preview the official trailer and track regional availability.`,
+    });
+  } else if (latestMovie) {
     const y = latestMovie.releaseDate ? new Date(latestMovie.releaseDate).getUTCFullYear() : null;
     faqs.push({
       question: `What is the latest ${franchiseName} movie?`,
@@ -150,11 +181,14 @@ export function buildFranchiseWatchGuide(input: {
     heading,
     metaDescription,
     intro,
+    quickAnswer,
+    chronologicalMovies: chronologicallySorted,
     totalRuntimeMinutes,
     marathonLabel,
     yearRange,
     firstMovie,
     latestMovie,
+    upcomingMovie,
     highestRatedMovie,
     faqs,
     indexable: count >= 2,

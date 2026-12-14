@@ -3,7 +3,9 @@ import Link from 'next/link';
 import { ChevronDown, Compass, Film } from 'lucide-react';
 import { MovieCard } from './MovieCard';
 import { Pagination } from './Pagination';
+import { AdSlot } from '@/components/monetization/AdSlot';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 import { moviePath } from '@/lib/public-routes';
 import { pagePath } from '@/lib/pagination';
@@ -16,6 +18,7 @@ interface CatalogPageProps {
   eyebrow: string;
   title: string;
   description: string;
+  quickAnswer?: string;
   path: string;
   movies: CatalogMovie[];
   totalMovies: number;
@@ -29,6 +32,8 @@ interface CatalogPageProps {
   faqs?: MovieFaqItem[];
   dateModified?: string | null;
   itemListOrder?: 'ascending' | 'descending';
+  showSummaryTable?: boolean;
+  summaryTableTitle?: string;
   cardBadges?: Array<string | null>;
   getCardBadge?: (movie: CatalogMovie, index: number) => string | null;
   headerSlot?: ReactNode;
@@ -39,6 +44,7 @@ export function CatalogPage({
   eyebrow,
   title,
   description,
+  quickAnswer,
   path,
   movies,
   totalMovies,
@@ -52,6 +58,8 @@ export function CatalogPage({
   faqs = [],
   dateModified = null,
   itemListOrder = 'descending',
+  showSummaryTable = false,
+  summaryTableTitle,
   cardBadges,
   getCardBadge,
   headerSlot,
@@ -59,6 +67,7 @@ export function CatalogPage({
 }: CatalogPageProps) {
   const canonicalPath = pagePath(path, currentPage);
   const canonicalFullUrl = absoluteUrl(canonicalPath);
+  const breadcrumbId = `${canonicalFullUrl}#breadcrumb`;
   const breadcrumbItems = [
     { name: 'Home', path: '/' },
     ...breadcrumbs,
@@ -72,6 +81,20 @@ export function CatalogPage({
   const pageTitle = currentPage > 1 ? `${title} — Page ${currentPage}` : title;
   const listId = `${canonicalFullUrl}#movies`;
   const faqNode = currentPage === 1 && faqs.length > 0 ? buildFaqJsonLd(canonicalFullUrl, faqs) : null;
+  const formattedUpdated = dateModified
+    ? (() => {
+        const parsed = new Date(dateModified);
+        return Number.isFinite(parsed.getTime())
+          ? new Intl.DateTimeFormat('en-US', {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+              timeZone: 'UTC',
+            }).format(parsed)
+          : null;
+      })()
+    : null;
+
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -81,14 +104,17 @@ export function CatalogPage({
         url: canonicalFullUrl,
         name: pageTitle,
         description,
+        inLanguage: 'en',
         ...(dateModified ? { dateModified } : {}),
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
+        breadcrumb: { '@id': breadcrumbId },
         mainEntity: { '@id': listId },
+        speakable: buildSpeakableJsonLd(),
       },
       {
         '@type': 'BreadcrumbList',
-        '@id': `${canonicalFullUrl}#breadcrumb`,
+        '@id': breadcrumbId,
         itemListElement: breadcrumbItems.map((item, index) => ({
           '@type': 'ListItem',
           position: index + 1,
@@ -109,25 +135,37 @@ export function CatalogPage({
             }
           : {}),
         numberOfItems: movies.length,
-        itemListElement: movies.map((movie, index) => ({
-          '@type': 'ListItem',
-          position: (currentPage - 1) * itemsPerPage + index + 1,
-          url: absoluteUrl(moviePath(movie.slug)),
-          name: movie.title,
-          ...(movie.posterUrl ? { image: movie.posterUrl } : {}),
-        })),
+        itemListElement: movies.map((movie, index) => {
+          const movieUrl = absoluteUrl(moviePath(movie.slug));
+          const datePublished = movie.releaseDate
+            ? new Date(movie.releaseDate).toISOString().slice(0, 10)
+            : undefined;
+          return {
+            '@type': 'ListItem',
+            position: (currentPage - 1) * itemsPerPage + index + 1,
+            url: movieUrl,
+            name: movie.title,
+            item: {
+              '@type': 'Movie',
+              name: movie.title,
+              url: movieUrl,
+              ...(datePublished ? { datePublished } : {}),
+              ...(movie.posterUrl ? { image: movie.posterUrl } : {}),
+            },
+          };
+        }),
       },
       ...(faqNode ? [faqNode] : []),
     ],
   };
 
   return (
-    <div className="mx-auto max-w-[90rem] px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
+    <div className="mx-auto max-w-[90rem] px-4 py-6 sm:px-6 sm:py-10 lg:px-8 lg:py-14">
       <JsonLd data={jsonLd} />
 
       <nav
         aria-label="Breadcrumb"
-        className="mb-7 flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground"
+        className="mb-5 flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground sm:mb-7"
       >
         {breadcrumbItems.map((item, index) => (
           <span key={item.path} className="flex items-center gap-2">
@@ -145,19 +183,40 @@ export function CatalogPage({
         ))}
       </nav>
 
-      <header className="mb-8 max-w-3xl sm:mb-10">
-        <p className="eyebrow mb-3">{eyebrow}</p>
-        <h1 className="text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
+      <header className="mb-7 max-w-3xl sm:mb-10">
+        <p className="eyebrow mb-2.5 sm:mb-3">{eyebrow}</p>
+        <h1 className="text-balance text-3xl font-semibold leading-[1.06] tracking-[-0.045em] sm:text-5xl lg:text-[3.5rem]">
           {title}
         </h1>
-        <p className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
+        <p
+          data-speakable={quickAnswer ? undefined : 'summary'}
+          className="mt-3.5 max-w-[65ch] text-sm leading-6 text-muted-foreground sm:mt-4 sm:text-lg sm:leading-7"
+        >
           {description}
         </p>
-        <p className="mt-4 text-sm text-muted-foreground">
-          <span className="font-semibold tabular-nums text-foreground">
-            {totalMovies.toLocaleString()}
-          </span>{' '}
-          {totalMovies === 1 ? 'movie' : 'movies'}
+        {quickAnswer && currentPage === 1 ? (
+          <p
+            data-speakable="summary"
+            className="mt-4 rounded-xl border bg-card/60 px-4 py-3 text-sm leading-6 text-foreground/90"
+          >
+            {quickAnswer}
+          </p>
+        ) : null}
+        <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+          <span>
+            <span className="font-semibold tabular-nums text-foreground">
+              {totalMovies.toLocaleString()}
+            </span>{' '}
+            {totalMovies === 1 ? 'movie' : 'movies'}
+          </span>
+          {dateModified && formattedUpdated ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="text-xs">
+                Updated <time dateTime={dateModified}>{formattedUpdated}</time>
+              </span>
+            </>
+          ) : null}
         </p>
         {facts.length ? (
           <dl className="mt-5 flex flex-wrap gap-x-6 gap-y-3 border-t pt-5 text-sm">
@@ -173,13 +232,14 @@ export function CatalogPage({
       </header>
 
       {movies.length ? (
-        <>
+        <section aria-label={title}>
           <div className="mb-10 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:mb-12 lg:grid-cols-6 lg:gap-y-8">
             {movies.map((movie, index) => (
               <MovieCard
                 key={movie.id}
                 movie={movie}
-                priority={index < 6}
+                priority={index < 2}
+                headingLevel="h2"
                 badge={getCardBadge ? getCardBadge(movie, index) : cardBadges ? (cardBadges[index] ?? null) : null}
               />
             ))}
@@ -189,7 +249,8 @@ export function CatalogPage({
             itemsPerPage={itemsPerPage}
             totalItems={totalMovies}
           />
-        </>
+          <AdSlot slot="catalog_bottom" />
+        </section>
       ) : (
         <div className="cinema-panel flex flex-col items-center justify-center rounded-2xl px-5 py-16 text-center sm:px-6 sm:py-24">
           <span className="mb-5 grid h-14 w-14 place-items-center rounded-2xl bg-muted">
@@ -202,6 +263,69 @@ export function CatalogPage({
           </Link>
         </div>
       )}
+
+      {showSummaryTable && currentPage === 1 && movies.length >= 3 ? (
+        <section
+          aria-labelledby="catalog-summary-table-heading"
+          className="mt-10 overflow-hidden rounded-2xl border bg-card/55 sm:mt-12"
+        >
+          <div className="border-b px-5 py-4">
+            <h2 id="catalog-summary-table-heading" className="text-lg font-semibold tracking-tight">
+              {summaryTableTitle || `Top ${Math.min(10, movies.length)} ${title} at a Glance`}
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">
+                Quick comparison table of top titles in {title}, including release year, runtime, and audience score
+              </caption>
+              <thead className="border-b bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th scope="col" className="px-4 py-3 font-semibold">#</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Title</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Year</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Runtime</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Audience Score</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {movies.slice(0, 10).map((movie, idx) => {
+                  const year = movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null;
+                  const score =
+                    typeof movie.voteAverage === 'number' && movie.voteAverage > 0
+                      ? `${movie.voteAverage.toFixed(1)}/10`
+                      : '—';
+                  return (
+                    <tr key={`summary-${movie.id}`} className="transition-colors hover:bg-muted/30">
+                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
+                        {idx + 1}
+                      </td>
+                      <td className="px-4 py-3 font-medium">
+                        <Link
+                          href={moviePath(movie.slug)}
+                          prefetch={false}
+                          className="text-foreground transition-colors hover:text-primary hover:underline"
+                        >
+                          {movie.title}
+                        </Link>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
+                        {year || 'TBA'}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
+                        {movie.runtimeMinutes ? `${movie.runtimeMinutes} min` : 'TBA'}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 tabular-nums font-medium text-foreground">
+                        {score}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       {relatedLinks.length > 0 ? (
         <section
@@ -241,10 +365,10 @@ export function CatalogPage({
             Frequently asked questions
           </h2>
           <div className="divide-y overflow-hidden rounded-2xl border bg-card/50">
-            {faqs.map((faq, index) => (
+            {faqs.map((faq) => (
               <details
                 key={faq.question}
-                open={index === 0}
+                open
                 className="group/faq px-5 py-4 transition-colors open:bg-card/90"
               >
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">

@@ -20,10 +20,6 @@ interface PageProps {
 
 export const revalidate = 3600;
 
-export async function generateStaticParams() {
-  return [];
-}
-
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const [{ slug, year: rawYear }, query, years] = await Promise.all([
     params,

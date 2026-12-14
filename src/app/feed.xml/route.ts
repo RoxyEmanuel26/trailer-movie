@@ -12,6 +12,7 @@ export async function GET() {
       'Cache-Control': 'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600',
       'CDN-Cache-Control': 'public, max-age=1800, stale-while-revalidate=3600',
       'Cloudflare-CDN-Cache-Control': 'public, max-age=1800, stale-while-revalidate=3600',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
     },
   });
 }

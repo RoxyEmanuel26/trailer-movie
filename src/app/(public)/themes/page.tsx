@@ -12,13 +12,13 @@ import { MIN_INDEXABLE_GUIDE_MOVIES } from '@/lib/programmatic-guides';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'themes', {
-    title: 'Movies by Theme & Trope — Time Travel, True Stories, Heist, Cyberpunk & More',
+    title: 'Movies by Theme & Story Trope',
     description:
-      'Discover movies by theme, mood, and story trope—including Christmas classics, movies based on true stories, time travel, found footage horror, plot twists, heist, anime, and folk horror.',
+      'Discover movies by theme and trope—Christmas classics, true stories, time travel, found footage horror, plot twists, heist, and anime.',
     path: '/themes',
   });
 }

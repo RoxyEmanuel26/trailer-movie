@@ -1,24 +1,36 @@
-import { absoluteUrl, canonicalUrl } from './site-config';
+import { absoluteUrl, canonicalUrl, normalizeMetaDescription, organizationSchemaId, siteConfig } from './site-config';
 import { getTmdbImageUrl } from './tmdb-image-loader';
+
+export function extractCatalogPageNumber(path: string): number {
+  const page = new URL(path, 'https://movieflix.invalid').searchParams.get('page');
+  if (page && /^[1-9]\d*$/.test(page)) return Number(page);
+  return 1;
+}
 
 /** A CMS override for page one must not collapse every paginated URL into it. */
 export function catalogMetadataCanonical(candidate: string | null | undefined, path: string) {
-  const page = new URL(path, 'https://movieflix.invalid').searchParams.get('page');
-  return page && /^[1-9]\d*$/.test(page) && Number(page) > 1
+  return extractCatalogPageNumber(path) > 1
     ? absoluteUrl(path)
     : canonicalUrl(candidate, path);
 }
 
 export function paginatedMetadataTitle(title: string, path: string) {
-  const page = new URL(path, 'https://movieflix.invalid').searchParams.get('page');
-  if (!page || !/^[1-9]\d*$/.test(page) || Number(page) <= 1) return title;
+  const page = extractCatalogPageNumber(path);
+  if (page <= 1) return title;
   return new RegExp(`\\bPage\\s+${page}\\b`, 'i').test(title) ? title : `${title} — Page ${page}`;
 }
 
+export function paginatedMetadataDescription(description: string, path: string) {
+  const page = extractCatalogPageNumber(path);
+  if (page <= 1) return description;
+  if (new RegExp(`\\bPage\\s+${page}\\b`, 'i').test(description)) return description;
+  return normalizeMetaDescription(`Page ${page}: ${description}`, description);
+}
+
 /**
- * Builds a SERP-friendly movie page title (before `| MovieFlix` template suffix)
- * emphasizing informational catalog & official trailer intent while avoiding
- * piracy-associated "Watch Online / Where to Watch" phrasing.
+ * Builds a crisp SERP-friendly movie page title (`<= 48` chars before ` | MovieFlix`,
+ * staying within Google's 60-character display budget) emphasizing official trailer &
+ * licensed catalog intent while avoiding piracy phrasing.
  */
 export function buildWatchMetaTitle(
   rawTitle: string,
@@ -27,19 +39,77 @@ export function buildWatchMetaTitle(
 ): string {
   const title = rawTitle.replace(/\s+/g, ' ').trim();
   const yearPart = year ? ` (${year})` : '';
+  const baseLen = title.length + yearPart.length;
   if (options.isUpcoming) {
-    if (title.length <= 26) {
-      return `${title}${yearPart} Official Trailer, Release Date & Cast`;
+    if (baseLen <= 23) {
+      return `${title}${yearPart} Trailer & Release Date`;
     }
-    return `${title}${yearPart} Official Trailer & Release Date`;
+    if (baseLen <= 31) {
+      return `${title}${yearPart} Official Trailer`;
+    }
+    return `${title}${yearPart} Trailer`;
   }
-  if (title.length <= 24) {
-    return `${title}${yearPart} Official Trailer, Cast & Streaming Guide`;
+  if (baseLen <= 21) {
+    return `${title}${yearPart} Trailer, Cast & Streaming`;
   }
-  if (title.length <= 38) {
-    return `${title}${yearPart} Official Trailer & Cast`;
+  if (baseLen <= 32) {
+    return `${title}${yearPart} Trailer & Cast`;
   }
-  return `${title}${yearPart} — Trailer & Info`;
+  if (baseLen <= 39) {
+    return `${title}${yearPart} Trailer`;
+  }
+  return `${title}${yearPart}`;
+}
+
+/**
+ * Shared E-E-A-T Organization JSON-LD node used consistently on homepage and info pages.
+ */
+export function buildOrganizationJsonLd() {
+  const handle = siteConfig.twitterHandle?.replace(/^@/, '').trim();
+  const sameAs = handle ? [`https://x.com/${handle}`] : [];
+  return {
+    '@type': 'Organization',
+    '@id': organizationSchemaId(),
+    name: siteConfig.name,
+    url: siteConfig.url,
+    description: siteConfig.description,
+    logo: {
+      '@type': 'ImageObject',
+      url: absoluteUrl('/brand/movieflix-icon-512.png'),
+      width: 512,
+      height: 512,
+    },
+    publishingPrinciples: absoluteUrl('/methodology'),
+    correctionsPolicy: absoluteUrl('/contact'),
+    actionableFeedbackPolicy: absoluteUrl('/dmca'),
+    knowsAbout: [
+      'Movies',
+      'Official Film Trailers',
+      'Cinema',
+      'Licensed Streaming Availability',
+      'Movie Franchises & Watch Orders',
+    ],
+    contactPoint: {
+      '@type': 'ContactPoint',
+      contactType: 'customer support',
+      url: absoluteUrl('/contact'),
+      ...(siteConfig.contactEmail ? { email: siteConfig.contactEmail } : {}),
+    },
+    ...(siteConfig.contactEmail ? { email: siteConfig.contactEmail } : {}),
+    ...(sameAs.length ? { sameAs } : {}),
+  };
+}
+
+/**
+ * Shared SpeakableSpecification node for Google Assistant / AI Overviews passage extraction.
+ */
+export function buildSpeakableJsonLd(
+  selectors: string[] = ['h1', '[data-speakable="summary"]'],
+) {
+  return {
+    '@type': 'SpeakableSpecification',
+    cssSelector: selectors,
+  };
 }
 
 /**

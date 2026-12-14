@@ -133,15 +133,16 @@ test('trailer schema never invents an upload date from the movie release', () =>
   assert.equal(trailerSchema({ ...video, videoId: 'not-a-valid-video-id' }), undefined);
 });
 
-test('person indexability requires at least one published credit even with a biography', () => {
-  const person = { headshotUrl: '/headshot.jpg', biography: 'A'.repeat(200), movies: [] };
+test('person indexability requires at least one published credit and notable popularity even with a biography', () => {
+  const person = { headshotUrl: '/headshot.jpg', biography: 'A'.repeat(200), popularity: 4.5, movies: [] };
   assert.equal(PersonRepository.isIndexableProfile(person), false);
   assert.equal(PersonRepository.isIndexableProfile({ ...person, movies: [{ movie: { id: 'published-1' } }] }), true);
+  assert.equal(PersonRepository.isIndexableProfile({ ...person, popularity: 0.4, movies: [{ movie: { id: 'published-1' } }] }), false);
 });
 
-test('viewing availability selects one explicit country rather than merging territories', () => {
+test('viewing availability selects one explicit country with Tier-1 markets prioritized', () => {
   const codes = providerRegionCodes([{ countryCode: 'GB' }, { countryCode: 'US' }, { countryCode: 'US' }, { countryCode: null }]);
-  assert.deepEqual(codes, ['GB', 'US']);
+  assert.deepEqual(codes, ['US', 'GB']);
   assert.equal(providerRegion(codes, 'FR'), 'US');
   assert.equal(providerRegion(codes, 'GB'), 'GB');
   assert.equal(providerRegion(['FR', 'GB'], 'US'), 'GB');
@@ -338,15 +339,15 @@ test('formatTrailerTitle prefixes movie title on generic trailer names without d
 test('buildWatchMetaTitle keeps SERP titles crisp across short, medium, and long movie names without piracy triggers', () => {
   assert.equal(
     buildWatchMetaTitle('Dune: Part Two', 2024),
-    'Dune: Part Two (2024) Official Trailer, Cast & Streaming Guide',
+    'Dune: Part Two (2024) Trailer, Cast & Streaming',
   );
   assert.equal(
     buildWatchMetaTitle('Spider-Man: Brand New Day', 2026),
-    'Spider-Man: Brand New Day (2026) Official Trailer & Cast',
+    'Spider-Man: Brand New Day (2026) Trailer & Cast',
   );
   assert.equal(
     buildWatchMetaTitle('The Lord of the Rings: The Fellowship of the Ring', 2001),
-    'The Lord of the Rings: The Fellowship of the Ring (2001) — Trailer & Info',
+    'The Lord of the Rings: The Fellowship of the Ring (2001)',
   );
 });
 

@@ -41,33 +41,45 @@ export function TrailerGalleryPlayer({
 
   if (!active) return null;
 
+  const panelId = `trailer-player-panel-${movieId}`;
+  const activeTabId = `trailer-tab-${active.id || active.sourceId}`;
+
   return (
     <div className="w-full">
-      <YouTubePlayer
-        key={active.sourceId}
-        videoId={active.sourceId}
-        movieId={movieId}
-        movieTitle={`${movieTitle}${active.title && !active.title.toLowerCase().includes(movieTitle.toLowerCase()) ? ` — ${active.title}` : ''}`}
-        backdropUrl={active.isPrimary ? backdropUrl : null}
-        className={className}
-      />
+      <div
+        id={panelId}
+        role={trailers.length > 1 ? 'tabpanel' : undefined}
+        aria-labelledby={trailers.length > 1 ? activeTabId : undefined}
+      >
+        <YouTubePlayer
+          key={active.sourceId}
+          videoId={active.sourceId}
+          movieId={movieId}
+          movieTitle={`${movieTitle}${active.title && !active.title.toLowerCase().includes(movieTitle.toLowerCase()) ? ` — ${active.title}` : ''}`}
+          backdropUrl={active.isPrimary ? backdropUrl : null}
+          className={className}
+        />
+      </div>
 
       {trailers.length > 1 ? (
         <div
-          className="mt-3 flex items-center gap-2 overflow-x-auto px-4 pb-1 sm:px-0"
+          className="mt-3 flex items-center gap-2 overflow-x-auto px-4 pb-1 no-scrollbar sm:px-0"
           role="tablist"
           aria-label="Official trailers and clips"
         >
           {trailers.map((item, idx) => {
             const isSelected = item.sourceId === active.sourceId;
+            const tabId = `trailer-tab-${item.id || item.sourceId}`;
             const typeLabel = VIDEO_TYPE_LABEL[item.videoType] || 'Video';
             const cleanTitle = item.title?.trim() || `${typeLabel} ${idx + 1}`;
             return (
               <button
                 key={item.id || item.sourceId}
+                id={tabId}
                 type="button"
                 role="tab"
                 aria-selected={isSelected}
+                aria-controls={panelId}
                 onClick={() => setSelectedId(item.sourceId)}
                 className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition ${
                   isSelected

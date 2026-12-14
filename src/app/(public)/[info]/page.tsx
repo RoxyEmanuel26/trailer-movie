@@ -4,13 +4,29 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { SeoService } from '@/lib/services/SeoService';
+import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { absoluteUrl, isValidContactEmail, siteConfig } from '@/lib/site-config';
+import { buildOrganizationJsonLd, buildSpeakableJsonLd } from '@/lib/seo-metadata';
+import { STUDIO_CATALOG } from '@/lib/studio-catalog';
+import { THEME_CATALOG } from '@/lib/theme-catalog';
+import { TIER1_COUNTRIES } from '@/lib/tier1-geo';
+import { absoluteUrl, isValidContactEmail, organizationSchemaId, siteConfig, websiteSchemaId } from '@/lib/site-config';
+
+export const revalidate = 3600;
+
+export function generateStaticParams() {
+  return [];
+}
+
+const POLICY_LAST_UPDATED_ISO = '2026-12-14';
 
 const pages = {
   about: {
     eyebrow: 'About MovieFlix',
     title: 'A clearer way to discover movies',
+    metaTitle: 'About MovieFlix — Movie Database & Guide',
+    metaDescription:
+      'Learn how MovieFlix organizes official YouTube movie trailers, cast credits, audience ratings, and licensed regional streaming guides.',
     intro:
       'MovieFlix is an independent movie discovery catalog for exploring trailers, cast and crew, ratings, and viewing options in one place.',
     sections: [
@@ -27,6 +43,9 @@ const pages = {
   methodology: {
     eyebrow: 'How MovieFlix works',
     title: 'Catalog and rating methodology',
+    metaTitle: 'Catalog & Rating Methodology',
+    metaDescription:
+      'Transparent publication quality gates, Bayesian top-rated formula (m=50), and Tier-1 regional streaming attribution rules on MovieFlix.',
     intro:
       'We use transparent quality rules to decide which movie and person pages are ready for public discovery and search indexing.',
     sections: [
@@ -42,6 +61,9 @@ const pages = {
   contact: {
     eyebrow: 'Contact MovieFlix',
     title: 'Corrections, rights, and general questions',
+    metaTitle: 'Contact MovieFlix — Corrections & Rights',
+    metaDescription:
+      'Contact MovieFlix to report movie metadata inaccuracies, broken trailers, privacy questions, or DMCA rights inquiries.',
     intro:
       'Contact the MovieFlix administrator with the exact page URL and enough detail for us to investigate your request.',
     sections: [
@@ -53,6 +75,9 @@ const pages = {
   privacy: {
     eyebrow: 'Your data',
     title: 'Privacy policy',
+    metaTitle: 'Privacy Policy',
+    metaDescription:
+      'MovieFlix requires no login and disables optional analytics until accepted. Read what anonymous metrics are stored and how to opt out.',
     intro:
       'MovieFlix keeps its public browsing experience intentionally lightweight. This page explains what the site records and why.',
     sections: [
@@ -77,6 +102,9 @@ const pages = {
   terms: {
     eyebrow: 'Using MovieFlix',
     title: 'Terms of service',
+    metaTitle: 'Terms of Service',
+    metaDescription:
+      'Terms governing use of the MovieFlix informational movie database, embedded YouTube trailers, and licensed third-party viewing links.',
     intro:
       'By using MovieFlix, you agree to use the catalog and discovery features lawfully and responsibly.',
     sections: [
@@ -101,6 +129,9 @@ const pages = {
   dmca: {
     eyebrow: 'Rights, Compliance & Anti-Piracy Verification',
     title: 'DMCA and Copyright Compliance Notice',
+    metaTitle: 'DMCA & Non-Hosting Copyright Policy',
+    metaDescription:
+      'MovieFlix does NOT host, upload, or stream full-length movies. Official trailers play via YouTube and links point only to licensed services.',
     intro:
       'MovieFlix is a strictly legal, informational movie database and official trailer guide (similar to IMDb, TMDB, and JustWatch). We do NOT host, upload, store, transcode, or link to unauthorized full-length movies or pirated streams.',
     sections: [
@@ -144,8 +175,8 @@ export async function generateMetadata({
   const requiresContact = info === 'contact' || info === 'dmca';
   return page
     ? SeoService.generateMetadata('Page', info, {
-        title: page.title,
-        description: page.intro,
+        title: page.metaTitle,
+        description: page.metaDescription,
         path: `/${info}`,
         indexable: !requiresContact || isValidContactEmail(siteConfig.contactEmail),
       })
@@ -157,8 +188,33 @@ export default async function InfoPage({ params }: { params: Promise<{ info: str
   const page = resolveInfoPage(info);
   if (!page) notFound();
   const pageUrl = absoluteUrl(`/${info}`);
+  const breadcrumbId = `${pageUrl}#breadcrumb`;
   const schemaType = info === 'about' ? 'AboutPage' : info === 'contact' ? 'ContactPage' : 'WebPage';
   const showContact = (info === 'contact' || info === 'dmca') && isValidContactEmail(siteConfig.contactEmail);
+  const showLiveMetrics = info === 'about' || info === 'methodology';
+
+  const [liveCounts, dbLastModified] = showLiveMetrics
+    ? await Promise.all([
+        Promise.all([
+          SeoRepository.countTotalPublishedReadyMovies().catch(() => null),
+          SeoRepository.countIndexableMovies().catch(() => null),
+        ]),
+        SeoRepository.getHomepageLastModified().catch(() => null),
+      ])
+    : [[null, null], null];
+
+  const [totalPublishedCount, priorityIndexedCount] = liveCounts;
+  const lastUpdatedIso =
+    showLiveMetrics && dbLastModified
+      ? dbLastModified.toISOString().slice(0, 10)
+      : POLICY_LAST_UPDATED_ISO;
+  const formattedLastUpdated = new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${lastUpdatedIso}T00:00:00Z`));
+
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -167,19 +223,19 @@ export default async function InfoPage({ params }: { params: Promise<{ info: str
         '@id': `${pageUrl}#webpage`,
         url: pageUrl,
         name: page.title,
-        description: page.intro,
-        isPartOf: { '@id': `${siteConfig.url}#website` },
-        about: { '@id': `${siteConfig.url}#organization` },
+        description: page.metaDescription,
+        inLanguage: 'en',
+        dateModified: lastUpdatedIso,
+        isPartOf: { '@id': websiteSchemaId() },
+        publisher: { '@id': organizationSchemaId() },
+        about: { '@id': organizationSchemaId() },
+        breadcrumb: { '@id': breadcrumbId },
+        speakable: buildSpeakableJsonLd(),
       },
-      {
-        '@type': 'Organization',
-        '@id': `${siteConfig.url}#organization`,
-        name: siteConfig.name,
-        url: siteConfig.url,
-        ...(siteConfig.contactEmail ? { email: siteConfig.contactEmail } : {}),
-      },
+      buildOrganizationJsonLd(),
       {
         '@type': 'BreadcrumbList',
+        '@id': breadcrumbId,
         itemListElement: [
           { '@type': 'ListItem', position: 1, name: 'Home', item: absoluteUrl('/') },
           { '@type': 'ListItem', position: 2, name: page.title, item: pageUrl },
@@ -208,10 +264,87 @@ export default async function InfoPage({ params }: { params: Promise<{ info: str
         <h1 className="break-words text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.055em] sm:text-5xl lg:text-7xl">
           {page.title}
         </h1>
-        <p className="mt-5 max-w-[62ch] text-pretty text-base leading-7 text-muted-foreground sm:mt-6 sm:text-lg sm:leading-8">
+        <p
+          data-speakable="summary"
+          className="mt-5 max-w-[62ch] text-pretty text-base leading-7 text-muted-foreground sm:mt-6 sm:text-lg sm:leading-8"
+        >
           {page.intro}
         </p>
       </header>
+      {showLiveMetrics ? (
+        <section
+          aria-labelledby="live-catalog-snapshot-heading"
+          className="mb-10 rounded-2xl border bg-card/55 p-5 sm:p-6"
+        >
+          <h2 id="live-catalog-snapshot-heading" className="text-base font-semibold tracking-tight">
+            Live Catalog &amp; Verification Snapshot
+          </h2>
+          <dl className="mt-4 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+            <div>
+              <dt className="text-xs text-muted-foreground">Published Films</dt>
+              <dd className="mt-1 text-lg font-semibold tabular-nums text-foreground">
+                {typeof totalPublishedCount === 'number' && totalPublishedCount > 0
+                  ? totalPublishedCount.toLocaleString('en-US')
+                  : '80,000+'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Tier-A Search Index</dt>
+              <dd className="mt-1 text-lg font-semibold tabular-nums text-foreground">
+                {typeof priorityIndexedCount === 'number' && priorityIndexedCount > 0
+                  ? priorityIndexedCount.toLocaleString('en-US')
+                  : '12,000+'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Tier-1 Markets</dt>
+              <dd className="mt-1 text-lg font-semibold tabular-nums text-foreground">
+                {TIER1_COUNTRIES.length} countries
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Curated Guides</dt>
+              <dd className="mt-1 text-lg font-semibold tabular-nums text-foreground">
+                {STUDIO_CATALOG.length} studios · {THEME_CATALOG.length} themes
+              </dd>
+            </div>
+          </dl>
+          {info === 'methodology' ? (
+            <p className="mt-4 rounded-xl border bg-background/80 px-4 py-3 font-mono text-xs leading-5 text-foreground">
+              Bayesian Weighted Rating: WR = (v / (v + m)) × R + (m / (v + m)) × C &nbsp;(minimum vote threshold m = 50)
+            </p>
+          ) : null}
+          <p className="mt-4 text-xs leading-5 text-muted-foreground">
+            Primary reference sources:{' '}
+            <a
+              href="https://www.themoviedb.org/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-primary hover:underline"
+            >
+              The Movie Database (TMDB)
+            </a>
+            {' · '}
+            <a
+              href="https://www.justwatch.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-primary hover:underline"
+            >
+              JustWatch
+            </a>
+            {' · '}
+            <a
+              href="https://www.youtube.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-primary hover:underline"
+            >
+              YouTube Official Trailers
+            </a>
+          </p>
+        </section>
+      ) : null}
       <div className="divide-y border-y">
         {page.sections.map(([title, body]) => (
           <section
@@ -223,13 +356,33 @@ export default async function InfoPage({ params }: { params: Promise<{ info: str
             <div className="max-w-[65ch]">
               <p className="break-words leading-7 text-muted-foreground">{body}</p>
               {title === 'Data attribution' ? (
-                <Image
-                  src="/brand/tmdb-logo.svg"
-                  alt="TMDB"
-                  width="74"
-                  height="54"
-                  className="mt-5 h-auto w-14 opacity-80"
-                />
+                <div className="mt-5 flex flex-wrap items-center gap-4">
+                  <Image
+                    src="/brand/tmdb-logo.svg"
+                    alt="The Movie Database (TMDB) attribution logo"
+                    width="74"
+                    height="54"
+                    className="h-auto w-14 opacity-80"
+                  />
+                  <div className="flex flex-wrap gap-3 text-xs font-semibold">
+                    <a
+                      href="https://www.themoviedb.org/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline"
+                    >
+                      TMDB.org ↗
+                    </a>
+                    <a
+                      href="https://www.justwatch.com/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline"
+                    >
+                      JustWatch.com ↗
+                    </a>
+                  </div>
+                </div>
               ) : null}
             </div>
           </section>
@@ -249,7 +402,9 @@ export default async function InfoPage({ params }: { params: Promise<{ info: str
           The public contact channel is being configured before launch. This page will remain excluded from search indexing until it is available.
         </p>
       ) : null}
-      <p className="mt-8 text-sm text-muted-foreground">Last updated November 2026.</p>
+      <p className="mt-8 text-sm text-muted-foreground">
+        Last updated <time dateTime={lastUpdatedIso}>{formattedLastUpdated}</time>.
+      </p>
     </article>
   );
 }

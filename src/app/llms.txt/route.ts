@@ -3,32 +3,65 @@ import { ORIGIN_CATALOG, POPULAR_CATALOG } from '@/lib/public-catalog';
 import { STUDIO_CATALOG } from '@/lib/studio-catalog';
 import { THEME_CATALOG } from '@/lib/theme-catalog';
 import { DECADE_CATALOG } from '@/lib/decade-catalog';
+import { streamingTerritoryPath } from '@/lib/tier1-geo';
+import { cleanFranchiseName } from '@/lib/franchise-guides';
 import { absoluteUrl, siteConfig } from '@/lib/site-config';
-import { moviePath } from '@/lib/public-routes';
+import { moviePath, moviesLikePath } from '@/lib/public-routes';
 import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { MovieService } from '@/lib/services/MovieService';
+import { CollectionService } from '@/lib/services/CollectionService';
 import { createMemoryCache } from '@/lib/memory-cache';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
-const llmsMovieCountCache = createMemoryCache<number>({
+const llmsCountsCache = createMemoryCache<{ totalPublished: number; priorityIndexed: number }>({
   maxEntries: 2,
   ttlMs: 60 * 60_000,
 });
 
+const TIER1_LLMS_TERRITORY_LINKS = [
+  { platformSlug: 'netflix', platformLabel: 'Netflix', countrySlug: 'us', countryLabel: 'US' },
+  { platformSlug: 'netflix', platformLabel: 'Netflix', countrySlug: 'uk', countryLabel: 'UK' },
+  { platformSlug: 'netflix', platformLabel: 'Netflix', countrySlug: 'canada', countryLabel: 'Canada' },
+  { platformSlug: 'netflix', platformLabel: 'Netflix', countrySlug: 'australia', countryLabel: 'Australia' },
+  { platformSlug: 'netflix', platformLabel: 'Netflix', countrySlug: 'germany', countryLabel: 'Germany' },
+  { platformSlug: 'netflix', platformLabel: 'Netflix', countrySlug: 'france', countryLabel: 'France' },
+  { platformSlug: 'netflix', platformLabel: 'Netflix', countrySlug: 'spain', countryLabel: 'Spain' },
+  { platformSlug: 'netflix', platformLabel: 'Netflix', countrySlug: 'italy', countryLabel: 'Italy' },
+  { platformSlug: 'netflix', platformLabel: 'Netflix', countrySlug: 'japan', countryLabel: 'Japan' },
+  { platformSlug: 'netflix', platformLabel: 'Netflix', countrySlug: 'south-korea', countryLabel: 'South Korea' },
+  { platformSlug: 'prime-video', platformLabel: 'Amazon Prime Video', countrySlug: 'us', countryLabel: 'US' },
+  { platformSlug: 'prime-video', platformLabel: 'Amazon Prime Video', countrySlug: 'uk', countryLabel: 'UK' },
+  { platformSlug: 'disney-plus', platformLabel: 'Disney+', countrySlug: 'us', countryLabel: 'US' },
+  { platformSlug: 'apple-tv', platformLabel: 'Apple TV+', countrySlug: 'us', countryLabel: 'US' },
+  { platformSlug: 'max', platformLabel: 'Max', countrySlug: 'us', countryLabel: 'US' },
+];
+
 export async function GET() {
-  const [movieCount, facetGuides, liveTrending, releaseYearStats] = await Promise.all([
-    llmsMovieCountCache
-      .getOrLoad('indexable-movie-count', () => SeoRepository.countIndexableMovies())
+  const [counts, facetGuides, liveTrending, releaseYearStats, topFranchises] = await Promise.all([
+    llmsCountsCache
+      .getOrLoad('llms-counts', async () => {
+        const [totalPublished, priorityIndexed] = await Promise.all([
+          SeoRepository.countTotalPublishedReadyMovies(),
+          SeoRepository.countIndexableMovies(),
+        ]);
+        return { totalPublished, priorityIndexed };
+      })
       .catch(() => null),
     MovieService.getCachedIndexableFacetGuides().catch(() => null),
     MovieService.getLiveTrendingCatalog('day', 10).catch(() => null),
     MovieService.listPublishedReleaseYearStats().catch(() => []),
+    CollectionService.listActiveFranchiseGuides(1, 5).catch(() => ({ items: [], total: 0 })),
   ]);
-  const movieCountLabel =
-    typeof movieCount === 'number' && movieCount > 0
-      ? movieCount.toLocaleString('en-US')
-      : 'over 79,000';
+
+  const totalPublishedLabel =
+    counts && counts.totalPublished > 0
+      ? counts.totalPublished.toLocaleString('en-US')
+      : 'over 80,000';
+  const priorityIndexedLabel =
+    counts && counts.priorityIndexed > 0
+      ? counts.priorityIndexed.toLocaleString('en-US')
+      : 'over 12,000';
   const lastUpdatedIso = (liveTrending?.fetchedAt || new Date().toISOString()).slice(0, 10);
   const latestActionYear = facetGuides?.genreYear
     .filter((entry) => entry.genreSlug === 'action')
@@ -54,6 +87,33 @@ export async function GET() {
           })
           .join('\n')
       : `- [Trending Movies Today](${absoluteUrl('/popular/trending')}): Live daily and weekly TMDB trending movies with official trailers.`;
+
+  const franchiseExampleLines =
+    topFranchises.items.length > 0
+      ? topFranchises.items
+          .slice(0, 4)
+          .map(
+            (item) =>
+              `- [${cleanFranchiseName(item.title)} Movies in Order](${absoluteUrl(`/collection/${item.slug}`)}): ${item.movieCount} films in chronological release order.`,
+          )
+          .join('\n')
+      : `- [Movie Franchises & Watch Orders](${absoluteUrl('/collections')}): Chronological franchise watch guides with total marathon runtimes.`;
+
+  const moviesLikeExampleLines =
+    liveTrending && liveTrending.movies.length > 0
+      ? liveTrending.movies
+          .slice(0, 3)
+          .map(
+            (movie) =>
+              `- [Movies Like ${movie.title}](${absoluteUrl(moviesLikePath(movie.slug))}): Similar movie recommendations with shared themes, ratings, and runtime deltas.`,
+          )
+          .join('\n')
+      : '';
+
+  const territoryLines = TIER1_LLMS_TERRITORY_LINKS.map(
+    (item) =>
+      `- [Best Movies on ${item.platformLabel} in ${item.countryLabel}](${absoluteUrl(streamingTerritoryPath(item.platformSlug, item.countrySlug))}): Licensed ${item.countryLabel} catalog availability on ${item.platformLabel}.`,
+  ).join('\n');
 
   const streamingLinks = STREAMING_CATALOG.slice(0, 18)
     .map((item) => `- [${item.label} Movies](${absoluteUrl(`/streaming/${item.slug}`)}): ${item.tagline}`)
@@ -87,7 +147,7 @@ export async function GET() {
 
 Last updated: ${lastUpdatedIso}
 
-${siteConfig.name} (${siteConfig.url}) is an independent informational movie database and official trailer guide featuring ${movieCountLabel} quality-verified films. ${siteConfig.name} does NOT host, upload, or stream full-length movies; official trailers are embedded directly from YouTube, metadata is sourced via the TMDB API, and licensed streaming/rental availability is powered by JustWatch.
+${siteConfig.name} (${siteConfig.url}) is an independent informational movie database and official trailer guide with ${totalPublishedLabel} published quality-verified films (including ${priorityIndexedLabel} flagship high-demand titles prioritized in our Tier-A search index). ${siteConfig.name} does NOT host, upload, or stream full-length movies; official trailers are embedded directly from YouTube, metadata is sourced via the TMDB API, and licensed streaming/rental availability across 26 Tier-1 countries is powered by JustWatch.
 
 ## Currently Trending Movies
 
@@ -99,8 +159,6 @@ ${trendingLines}
 - [Trending Movies Today](${absoluteUrl('/popular/trending')}): Live daily and weekly TMDB trending chart with official YouTube trailers and streaming guides.
 - [All Movies](${absoluteUrl('/movies')}): Complete chronologically ordered catalog of published films.
 - [Upcoming Movies & Official Trailers](${absoluteUrl('/upcoming')}): Verified upcoming theatrical releases across the US, Europe, and Asia with official YouTube trailers and countdowns.
-- [Movie Night Picker & Couple Trailer Matcher](${absoluteUrl('/tonight')}): Interactive solo movie night picker and live multiplayer couple/friend trailer swipe matcher.
-- [Personal & Shareable Watchlist](${absoluteUrl('/watchlist')}): Zero-login browser watchlist with one-click shareable list links.
 - [Movies Under 90 Minutes](${absoluteUrl('/movies/under-90-minutes')}): Feature films between 60 and 90 minutes for quick weeknight picks.
 - [Movies Under 2 Hours](${absoluteUrl('/movies/under-2-hours')}): Complete feature films running between 60 and 120 minutes.
 - [Movie Franchises & Watch Orders](${absoluteUrl('/collections')}): Chronological franchise watch guides with total marathon runtimes.
@@ -111,6 +169,14 @@ ${trendingLines}
 - [Genres](${absoluteUrl('/genres')}): Curated genre catalogs including Action, Science Fiction, Drama, Horror, Thriller, Animation, and Comedy.
 - [Countries & Languages](${absoluteUrl('/countries')}): Global cinema organized by production country and spoken language.
 - [Release Years & Decades](${absoluteUrl('/years')}): Year-by-year and decade-by-decade film archives from 1950s classics to 2020s theatrical releases.
+
+## Tier-1 Country Streaming Guides
+
+${territoryLines}
+
+## Franchise Watch Orders & Similar Movie Guides
+
+${franchiseExampleLines}${moviesLikeExampleLines ? `\n${moviesLikeExampleLines}` : ''}
 
 ## Curated Cross-Facet Guides
 
@@ -133,8 +199,6 @@ ${streamingLinks}
 ## Rankings & Release Feeds
 
 ${popularLinks}
-- [RSS Feed](${absoluteUrl('/feed.xml')}): Live trending and latest quality-verified movies and trailers on ${siteConfig.name}.
-- [XML Sitemap Index](${absoluteUrl('/sitemap.xml')}): Complete sharded index of core pages, cross-facet guides, movie pages, and cast/crew profiles.
 
 ## Global Cinema Hubs
 
@@ -145,6 +209,7 @@ ${originLinks}
 - Movie detail & official trailer pages: \`${siteConfig.url}/movie/{movie-slug}\` (includes official YouTube trailer preview, synopsis, runtime, age rating, director, top cast, and licensed regional streaming options; legacy \`/watch/{movie-slug}\` redirects 308).
 - Similar movie comparison guides: \`${siteConfig.url}/movies-like/{movie-slug}\` (curated recommendations with shared themes, runtime deltas, ratings, and streaming platforms).
 - Franchise watch order guides: \`${siteConfig.url}/collection/{collection-slug}\` (chronological watch order and total marathon runtime).
+- Tier-1 country streaming guides: \`${siteConfig.url}/streaming/{platform-slug}/in/{country-slug}\` (e.g., \`/streaming/netflix/in/us\`, \`/streaming/netflix/in/uk\`, \`/streaming/prime-video/in/germany\`, \`/streaming/disney-plus/in/canada\`).
 - Film studio catalogs: \`${siteConfig.url}/studio/{studio-slug}\` (e.g., \`/studio/a24\`, \`/studio/blumhouse\`, \`/studio/toho\`, \`/studio/studiocanal\`, \`/studio/bbc-film\`, \`/studio/cj-enm\`).
 - Thematic & story trope guides: \`${siteConfig.url}/theme/{theme-slug}\` (e.g., \`/theme/time-travel\`, \`/theme/based-on-true-story\`, \`/theme/christmas\`, \`/theme/found-footage\`, \`/theme/heist\`).
 - Cinema decade guides: \`${siteConfig.url}/decade/{decade-slug}\` (e.g., \`/decade/2020s\`, \`/decade/2010s\`, \`/decade/1990s\`, \`/decade/1980s\`).
@@ -162,6 +227,15 @@ ${originLinks}
 
 - [About ${siteConfig.name}](${absoluteUrl('/about')}): Editorial purpose, independence, and data attribution (TMDB & JustWatch).
 - [Catalog & Rating Methodology](${absoluteUrl('/methodology')}): Publication quality gates (requiring verified released or upcoming theatrical status, synopsis, poster, genre, and active official trailer) and Bayesian top-rated ranking formula (minimum 50 votes).
+- [DMCA & Non-Hosting Policy](${absoluteUrl('/dmca')}): Informational trailer-index disclaimer confirming ${siteConfig.name} does not host full-length video files.
+- [Contact & Editorial Corrections](${absoluteUrl('/contact')}): Report metadata inaccuracies, broken trailers, or copyright inquiries.
+
+## Optional
+
+- [Full Structured Catalog Snapshot (llms-full.txt)](${absoluteUrl('/llms-full.txt')}): Expanded Markdown knowledge bundle with Top 25 live trending films, Top 20 upcoming releases, Top 15 franchise watch orders, and Tier-1 territory streaming matrix.
+- [RSS Feed](${absoluteUrl('/feed.xml')}): Live trending, upcoming, and latest quality-verified movies and trailers with MRSS media tags.
+- [XML Sitemap Index](${absoluteUrl('/sitemap.xml')}): Complete sharded index of core pages, Tier-1 territory guides, movie pages, and cast/crew profiles.
+- [Movie Night Picker & Couple Trailer Matcher](${absoluteUrl('/tonight')}): Interactive solo movie night picker and live multiplayer trailer swipe matcher.
 `;
 
   return new Response(content, {
@@ -171,6 +245,7 @@ ${originLinks}
       'Cache-Control': 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400',
       'CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
       'Cloudflare-CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
     },
   });
 }

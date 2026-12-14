@@ -15,6 +15,10 @@ interface PageProps {
 
 export const revalidate = 3600;
 
+export function generateStaticParams() {
+  return [];
+}
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const result = await MovieService.getPublicMovie(slug);
@@ -69,8 +73,9 @@ export default async function EmbedMovieCardPage({ params }: PageProps) {
           ) : movie.backdropUrl || movie.posterUrl ? (
             <Image
               src={movie.backdropUrl || movie.posterUrl || ''}
-              alt={movie.title}
+              alt={`${movie.title}${year ? ` (${year})` : ''} official movie trailer backdrop`}
               fill
+              priority
               sizes="400px"
               className="object-cover"
             />
@@ -87,7 +92,7 @@ export default async function EmbedMovieCardPage({ params }: PageProps) {
             <a
               href={watchUrl}
               target="_blank"
-              rel="noopener noreferrer"
+              rel="noopener"
               className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#e25b38] hover:underline"
             >
               <MovieFlixMark className="h-4 w-4" />
@@ -95,7 +100,7 @@ export default async function EmbedMovieCardPage({ params }: PageProps) {
             </a>
 
             <h1 className="mt-1.5 line-clamp-2 text-lg font-semibold leading-snug tracking-tight text-white">
-              <a href={watchUrl} target="_blank" rel="noopener noreferrer" className="hover:text-[#f48a6f]">
+              <a href={watchUrl} target="_blank" rel="noopener" className="hover:text-[#f48a6f]">
                 {movie.title}
               </a>{' '}
               {year ? <span className="font-normal text-white/60">({year})</span> : null}
@@ -138,7 +143,7 @@ export default async function EmbedMovieCardPage({ params }: PageProps) {
           <a
             href={watchUrl}
             target="_blank"
-            rel="noopener noreferrer"
+            rel="noopener"
             className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl bg-[#e25b38] px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-90"
           >
             <span>Full Cast &amp; Streaming Guide</span>

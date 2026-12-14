@@ -35,8 +35,17 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   });
   if (isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
 
+  const withTrailers = `Best ${studio.name} Movies & Trailers`;
+  const plainStudio = `Best ${studio.name} Movies`;
+  const metaTitle =
+    withTrailers.length <= 48
+      ? withTrailers
+      : plainStudio.length <= 48
+        ? plainStudio
+        : `${studio.name} Movies`;
+
   return SeoService.generateMetadata('StudioCatalog', studio.slug, {
-    title: `Best ${studio.name} Movies — Official Trailers, Cast & Streaming Guide${page > 1 ? ` — Page ${page}` : ''}`,
+    title: metaTitle,
     description: studio.description,
     path: pagePath(`/studio/${studio.slug}`, page),
     indexable: total >= 3,
@@ -77,11 +86,13 @@ export default async function StudioDetailPage({ params, searchParams }: PagePro
       count: studioCounts.get(s.slug) || 0,
     }));
 
+  const dynamicDescription = `${studio.description} Browse ${total.toLocaleString('en-US')} published ${studio.name} titles${highlights.length > 0 ? `, led by ${highlights.slice(0, 3).join(', ')}` : ''}.`;
+
   return (
     <CatalogPage
       eyebrow={`Film studio · ${studio.countryLabel}`}
       title={`${studio.name} Movies`}
-      description={studio.description}
+      description={dynamicDescription}
       path={`/studio/${studio.slug}`}
       movies={movies}
       totalMovies={total}
@@ -93,6 +104,8 @@ export default async function StudioDetailPage({ params, searchParams }: PagePro
         { label: 'Ranking', value: 'Global popularity' },
         ...catalogInsightFacts(stats),
       ]}
+      showSummaryTable
+      summaryTableTitle={`Top ${Math.min(10, movies.length)} ${studio.name} Movies`}
       relatedHeading="Explore more film studios"
       relatedLinks={[
         { href: '/studios', label: 'All film studios' },

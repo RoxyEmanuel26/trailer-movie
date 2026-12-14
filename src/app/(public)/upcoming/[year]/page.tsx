@@ -43,8 +43,8 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
 
   return SeoService.generateMetadata('UpcomingCatalog', rawYear, {
-    title: `Upcoming ${year} Movies & Official Trailers — Release Schedule${page > 1 ? ` — Page ${page}` : ''}`,
-    description: `Watch official trailers for ${total.toLocaleString('en-US')} scheduled upcoming ${year} movies across the US, Europe, and Asia, complete with release dates, synopses, and cast lists.`,
+    title: `Upcoming ${year} Movies & Official Trailers`,
+    description: `Watch official trailers for ${total.toLocaleString('en-US')} upcoming ${year} movies across the US, Europe, and Asia with release dates and cast.`,
     path: pagePath(`/upcoming/${year}`, page),
     indexable: total >= 3,
   });
@@ -99,6 +99,8 @@ export default async function UpcomingYearPage({ params, searchParams }: PagePro
     { href: '/watchlist', label: 'My Watchlist' },
   ];
 
+  const yearEntry = upcomingYears.find((entry) => entry.year === year);
+
   return (
     <CatalogPage
       eyebrow="Upcoming release calendar"
@@ -109,6 +111,7 @@ export default async function UpcomingYearPage({ params, searchParams }: PagePro
       totalMovies={total}
       currentPage={currentPage}
       itemsPerPage={ITEMS_PER_PAGE}
+      dateModified={yearEntry?.updatedAt ? yearEntry.updatedAt.toISOString() : undefined}
       breadcrumbs={[{ name: 'Upcoming Movies', path: '/upcoming' }]}
       facts={[
         { label: 'Release year', value: String(year) },

@@ -60,12 +60,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       const pageCount = await getMovieSitemapPageCountCached(forceRefresh).catch(() => null);
       if (pageCount !== null) {
         if (page >= pageCount) notFound();
-        if (!forceRefresh && page < pageCount - 1) {
+        if (!forceRefresh && page > 0) {
           const stableSnapshot = await readSitemapSnapshot(snapshotKey, STABLE_SITEMAP_SHARD_MAX_AGE_MS);
           if (stableSnapshot) return xmlResponse(stableSnapshot);
         }
       }
-      const isStableMovieShard = pageCount !== null && page < pageCount - 1;
+      const isStableMovieShard = page > 0;
       const result = await generateSitemapWithFallback(
         snapshotKey,
         async () => {

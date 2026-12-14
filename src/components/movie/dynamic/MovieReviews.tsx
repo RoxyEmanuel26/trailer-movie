@@ -38,8 +38,8 @@ export function MovieReviews({ reviews }: { reviews: any[]; movieSlug?: string }
   }
 
   return (
-    <div className="mt-8">
-      <h2 className="text-xl font-semibold mb-4">User Reviews</h2>
+    <section aria-labelledby="movie-reviews-heading" className="mt-8">
+      <h2 id="movie-reviews-heading" className="text-xl font-semibold mb-4">User Reviews</h2>
       <div className="flex flex-col gap-4">
         {validReviews.slice(0, 5).map((review: any, idx: number) => {
           const rating =
@@ -50,11 +50,14 @@ export function MovieReviews({ reviews }: { reviews: any[]; movieSlug?: string }
                 : null;
           const avatar = resolveSafeReviewAvatar(review);
           const date = review.createdAt || review.created_at;
+          const parsedDate = date ? new Date(date) : null;
+          const isoDate =
+            parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString().slice(0, 10) : null;
           const formattedDate = date ? formatReviewDate(date) : null;
           const authorName = typeof review.author === 'string' && review.author.trim() ? review.author : 'Anonymous';
 
           return (
-            <div
+            <article
               key={
                 review.id ? `${review.id}-${idx}` : review.tmdbId ? `${review.tmdbId}-${idx}` : idx
               }
@@ -63,9 +66,9 @@ export function MovieReviews({ reviews }: { reviews: any[]; movieSlug?: string }
               <div className="flex items-center gap-3 mb-3">
                 <div className="relative w-10 h-10 rounded-full bg-muted overflow-hidden flex items-center justify-center shrink-0 border">
                   {avatar ? (
-                    <Image src={avatar} alt={authorName} fill sizes="40px" className="object-cover" />
+                    <Image src={avatar} alt={`${authorName} reviewer avatar`} fill sizes="40px" className="object-cover" />
                   ) : (
-                    <User className="w-5 h-5 text-muted-foreground" />
+                    <User className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
                   )}
                 </div>
                 <div>
@@ -73,20 +76,20 @@ export function MovieReviews({ reviews }: { reviews: any[]; movieSlug?: string }
                   <div className="flex items-center text-xs text-muted-foreground gap-2">
                     {rating !== null && rating > 0 ? (
                       <span className="flex items-center text-yellow-500 font-medium">
-                        <Star className="w-3 h-3 mr-1 fill-yellow-500" />
+                        <Star className="w-3 h-3 mr-1 fill-yellow-500" aria-hidden="true" />
                         {rating.toFixed(1)}
                       </span>
                     ) : null}
-                    {formattedDate ? <span>{formattedDate}</span> : null}
+                    {formattedDate && isoDate ? <time dateTime={isoDate}>{formattedDate}</time> : null}
                   </div>
                 </div>
               </div>
               <ReviewBody content={review.content} />
-            </div>
+            </article>
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }
 

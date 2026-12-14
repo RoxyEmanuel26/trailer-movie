@@ -115,7 +115,6 @@
       color-mix(in srgb, var(--primary) 10%, transparent),
       transparent 34rem
     );
-    background-attachment: fixed;
     overflow-x: clip;
   }
 
@@ -130,6 +129,17 @@
 
   html {
     scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 }
 
@@ -138,8 +148,19 @@
     @apply fixed left-4 top-3 z-[60] -translate-y-20 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-transform focus:translate-y-0;
   }
 
+  .glass-header {
+    background: color-mix(in srgb, var(--background) 84%, transparent);
+    @apply border-b border-border/70 backdrop-blur-xl;
+  }
+
+  .glass-bottom-nav {
+    background: color-mix(in srgb, var(--background) 90%, transparent);
+    box-shadow: 0 -0.75rem 2.5rem color-mix(in srgb, var(--foreground) 12%, transparent);
+    @apply border-t border-border/75 backdrop-blur-xl;
+  }
+
   .nav-link {
-    @apply rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground active:scale-[0.98];
+    @apply rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:bg-muted/80 hover:text-foreground active:scale-[0.98];
   }
 
   .nav-link[aria-current='page'],
@@ -149,7 +170,7 @@
   }
 
   .nav-dropdown-panel {
-    @apply pointer-events-none invisible absolute top-full z-50 pt-2 opacity-0 transition duration-150;
+    @apply pointer-events-none invisible absolute top-full z-50 pt-2.5 opacity-0 transition duration-150;
   }
 
   .nav-dropdown[data-state='open'] > .nav-dropdown-panel {
@@ -165,9 +186,9 @@
   }
 
   .nav-dropdown-surface {
-    background: color-mix(in srgb, var(--popover) 96%, transparent);
-    box-shadow: 0 1.5rem 4rem color-mix(in srgb, var(--foreground) 16%, transparent);
-    @apply rounded-2xl border border-border/75 p-3 backdrop-blur-xl;
+    background: color-mix(in srgb, var(--popover) 97%, transparent);
+    box-shadow: 0 1.75rem 4.25rem color-mix(in srgb, var(--foreground) 18%, transparent);
+    @apply rounded-2xl border border-border/80 p-3.5 backdrop-blur-xl;
   }
 
   .nav-dropdown-label {
@@ -175,11 +196,11 @@
   }
 
   .nav-dropdown-item {
-    @apply rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-200 hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent;
+    @apply rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent;
   }
 
   .mobile-nav-link {
-    @apply flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted active:scale-[0.99];
+    @apply flex min-h-11 items-center rounded-xl px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted active:scale-[0.99];
   }
 
   .eyebrow {
@@ -187,9 +208,9 @@
   }
 
   .cinema-panel {
-    background: color-mix(in srgb, var(--card) 88%, transparent);
+    background: color-mix(in srgb, var(--card) 90%, transparent);
     box-shadow: 0 1.25rem 4rem color-mix(in srgb, var(--foreground) 10%, transparent);
-    @apply border border-border/70 backdrop-blur-xl;
+    @apply border border-border/75 backdrop-blur-xl;
   }
 }
 

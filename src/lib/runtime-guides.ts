@@ -24,11 +24,11 @@ export const RUNTIME_GUIDES: Record<RuntimeGuideSlug, RuntimeGuideConfig> = {
     path: '/movies/under-90-minutes',
     eyebrow: 'Quick watch guide',
     title: 'Best movies under 90 minutes',
-    metaTitle: 'Best Movies Under 90 Minutes — Short Feature Films & Trailers',
+    metaTitle: 'Best Movies Under 90 Minutes & Trailers',
     description:
       'Tightly paced feature films between 60 and 90 minutes long—perfect for a weeknight watch without the three-hour commitment. Ranked by audience popularity with official trailers and regional streaming guides.',
     metaDescription:
-      'Discover the best feature movies under 90 minutes (60–90 min) with official trailers, audience ratings, cast credits, and where to stream on MovieFlix.',
+      'Best feature movies under 90 minutes (60–90 min) with official trailers, audience ratings, cast credits, and licensed streaming guides.',
     minRuntimeMinutes: 60,
     maxRuntimeMinutes: 90,
     runtimeLabel: '60–90 minutes',
@@ -51,7 +51,7 @@ export const RUNTIME_GUIDES: Record<RuntimeGuideSlug, RuntimeGuideConfig> = {
         ? [
             {
               question: 'What are the most popular movies under 90 minutes right now?',
-              answer: `Popular quick-watch feature films in this guide include ${highlights.slice(0, 3).join(', ')}. Open any card above to watch its official trailer and see where it is streaming.`,
+              answer: `Popular quick-watch feature films in this guide include ${highlights.slice(0, 3).join(', ')}. Open any card above to watch its official trailer and compare licensed streaming availability.`,
             },
           ]
         : []),
@@ -67,11 +67,11 @@ export const RUNTIME_GUIDES: Record<RuntimeGuideSlug, RuntimeGuideConfig> = {
     path: '/movies/under-2-hours',
     eyebrow: 'Runtime guide',
     title: 'Best movies under 2 hours',
-    metaTitle: 'Best Movies Under 2 Hours — Tight Feature Films & Trailers',
+    metaTitle: 'Best Movies Under 2 Hours & Trailers',
     description:
       'Complete feature films running between 60 and 120 minutes—from crisp thrillers and sci-fi standouts to comedies and dramas. Browse official trailers, ratings, cast profiles, and streaming availability.',
     metaDescription:
-      'Browse the best feature movies under 2 hours (60–120 min) ranked by popularity on MovieFlix, complete with official trailers, ratings, and streaming platforms.',
+      'Best feature movies under 2 hours (60–120 min) ranked by popularity with official trailers, audience ratings, and licensed streaming guides.',
     minRuntimeMinutes: 60,
     maxRuntimeMinutes: 120,
     runtimeLabel: '60–120 minutes',

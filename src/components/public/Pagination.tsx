@@ -38,17 +38,20 @@ export function Pagination({
   const getPageNumbers = (): PageItem[] => {
     const pages: PageItem[] = [];
     const maxVisiblePages = 5;
+    // Avoid feeding crawlers direct Page-1 jump links to deep OFFSET pages (?page=3300);
+    // cap jump endpoint at 25 while preserving Next/Previous browsing across all pages.
+    const jumpEndPage = Math.min(totalPages, 25);
 
     if (totalPages <= maxVisiblePages) {
       for (let i = 1; i <= totalPages; i++) pages.push(i);
+    } else if (currentPage <= 3) {
+      pages.push(1, 2, 3, 4);
+      if (jumpEndPage > 4) pages.push('ellipsis', jumpEndPage);
+    } else if (currentPage >= totalPages - 2) {
+      pages.push(1, 'ellipsis', totalPages - 3, totalPages - 2, totalPages - 1, totalPages);
     } else {
-      if (currentPage <= 3) {
-        pages.push(1, 2, 3, 4, 'ellipsis', totalPages);
-      } else if (currentPage >= totalPages - 2) {
-        pages.push(1, 'ellipsis', totalPages - 3, totalPages - 2, totalPages - 1, totalPages);
-      } else {
-        pages.push(1, 'ellipsis', currentPage - 1, currentPage, currentPage + 1, 'ellipsis', totalPages);
-      }
+      pages.push(1, 'ellipsis', currentPage - 1, currentPage, currentPage + 1);
+      if (currentPage + 1 < jumpEndPage) pages.push('ellipsis', jumpEndPage);
     }
     return pages;
   };

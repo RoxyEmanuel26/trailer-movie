@@ -36,8 +36,8 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     });
     if (isPageOutOfRange(page, total, 24)) notFound();
     return SeoService.generateMetadata('Genre', genre.id, {
-      title: `${genre.name} Movies${page > 1 ? ` — Page ${page}` : ''}`,
-      description: genre.description || `Browse the best ${genre.name} movies and trailers.`,
+      title: `${genre.name} Movies & Official Trailers`,
+      description: genre.description || `Browse the best ${genre.name} movies and official trailers on MovieFlix.`,
       path: pagePath(`/genre/${genre.slug}`, page),
       indexable: total >= 3 && Boolean(genre.description?.trim()),
     });
@@ -89,6 +89,29 @@ export default async function GenrePage({ params, searchParams }: PageProps) {
       )
     : [];
 
+  const highlights = (stats.highlights.length > 0 ? stats.highlights : movies.slice(0, 4))
+    .map((m) => m.title)
+    .slice(0, 4)
+    .join(', ');
+  const genreFaqs = [
+    {
+      question: `How many ${genre.name.toLowerCase()} movies are on MovieFlix?`,
+      answer: `MovieFlix currently lists ${totalMovies.toLocaleString('en-US')} published ${genre.name.toLowerCase()} films with verified official YouTube trailers, cast credits, audience scores, and licensed streaming guides.`,
+    },
+    ...(highlights
+      ? [
+          {
+            question: `What are the top ${genre.name.toLowerCase()} movies to explore right now?`,
+            answer: `Notable ${genre.name.toLowerCase()} releases on MovieFlix include ${highlights}. Select any film to preview its official trailer and inspect country-specific streaming or rental options.`,
+          },
+        ]
+      : []),
+    {
+      question: `Can I browse ${genre.name.toLowerCase()} movies by release year or streaming platform?`,
+      answer: `Yes. Use the related guides below to explore ${genre.name.toLowerCase()} films by release year, licensed streaming service (Netflix, Prime Video, Disney+, Apple TV, Max), or international cinema origin.`,
+    },
+  ];
+
   return (
     <CatalogPage
       eyebrow="Genre collection"
@@ -99,11 +122,15 @@ export default async function GenrePage({ params, searchParams }: PageProps) {
       totalMovies={totalMovies}
       currentPage={currentPage}
       itemsPerPage={itemsPerPage}
+      dateModified={genre.updatedAt ? genre.updatedAt.toISOString() : null}
       emptyMessage="No movies have been published in this genre yet."
       breadcrumbs={[{ name: 'Genres', path: '/genres' }]}
       facts={catalogInsightFacts(stats)}
+      showSummaryTable
+      summaryTableTitle={`Top ${Math.min(10, movies.length)} ${genre.name} Movies`}
       relatedHeading={`Explore ${genre.name.toLowerCase()} movies by year, platform & origin`}
       relatedLinks={relatedLinks}
+      faqs={genreFaqs}
     />
   );
 }

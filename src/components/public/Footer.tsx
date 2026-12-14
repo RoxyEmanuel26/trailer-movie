@@ -14,7 +14,7 @@ export async function Footer() {
     .sort((a, b) => b.year - a.year)[0]?.year;
 
   return (
-    <footer className="mt-12 border-t border-white/10 bg-muted/30 py-10 sm:mt-16 sm:py-12">
+    <footer className="mt-10 border-t border-border/75 bg-muted/30 pb-24 pt-10 sm:mt-16 sm:pt-12 md:pb-12">
       <div className="mx-auto grid max-w-[90rem] grid-cols-2 gap-x-6 gap-y-9 px-4 sm:px-6 md:grid-cols-[1.35fr_1fr_1fr_1fr] md:gap-10 lg:px-8">
         <div className="col-span-2 flex max-w-md flex-col gap-4 md:col-span-1">
           <Link href="/" className="flex items-center space-x-2">
@@ -32,7 +32,7 @@ export async function Footer() {
         </div>
 
         <div>
-          <h3 className="font-semibold mb-4 text-sm">Discover</h3>
+          <h2 className="font-semibold mb-4 text-sm">Discover</h2>
           <ul className="flex flex-col text-sm text-muted-foreground">
             <li>
               <Link
@@ -126,6 +126,24 @@ export async function Footer() {
             </li>
             <li>
               <Link
+                href="/movies/under-2-hours"
+                prefetch={false}
+                className="flex min-h-11 items-center hover:text-foreground"
+              >
+                Movies Under 2 Hours
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/decade/2020s"
+                prefetch={false}
+                className="flex min-h-11 items-center hover:text-foreground"
+              >
+                2020s Movies
+              </Link>
+            </li>
+            <li>
+              <Link
                 href="/streaming"
                 prefetch={false}
                 className="flex min-h-11 items-center hover:text-foreground"
@@ -164,33 +182,60 @@ export async function Footer() {
         </div>
 
         <div>
-          <h3 className="font-semibold mb-4 text-sm">Popular guides</h3>
+          <h2 className="font-semibold mb-4 text-sm">Popular guides</h2>
           <ul className="flex flex-col text-sm text-muted-foreground">
             <li>
               <Link
-                href="/streaming/netflix"
+                href="/streaming/netflix/in/us"
                 prefetch={false}
                 className="flex min-h-11 items-center hover:text-foreground"
               >
-                Movies on Netflix
+                Movies on Netflix US
               </Link>
             </li>
             <li>
               <Link
-                href="/streaming/netflix/action"
+                href="/streaming/netflix/in/uk"
                 prefetch={false}
                 className="flex min-h-11 items-center hover:text-foreground"
               >
-                Action on Netflix
+                Movies on Netflix UK
               </Link>
             </li>
             <li>
               <Link
-                href="/streaming/netflix/horror"
+                href="/streaming/prime-video/in/uk"
                 prefetch={false}
                 className="flex min-h-11 items-center hover:text-foreground"
               >
-                Horror on Netflix
+                Prime Video UK movies
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/streaming/disney-plus/in/us"
+                prefetch={false}
+                className="flex min-h-11 items-center hover:text-foreground"
+              >
+                Movies on Disney+ US
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/streaming/netflix/in/japan"
+                prefetch={false}
+                className="flex min-h-11 items-center hover:text-foreground"
+              >
+                Movies on Netflix Japan
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/streaming/netflix/in/south-korea"
+                prefetch={false}
+                className="flex min-h-11 items-center hover:text-foreground"
+              >
+                Movies on Netflix Korea
               </Link>
             </li>
             <li>
@@ -226,16 +271,7 @@ export async function Footer() {
                 prefetch={false}
                 className="flex min-h-11 items-center hover:text-foreground"
               >
-                Movies on Sky
-              </Link>
-            </li>
-            <li>
-              <Link
-                href="/origin/spain-spanish"
-                prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
-              >
-                Spanish movies
+                Movies on Sky &amp; NOW
               </Link>
             </li>
             <li>
@@ -287,7 +323,7 @@ export async function Footer() {
         </div>
 
         <div>
-          <h3 className="font-semibold mb-4 text-sm">MovieFlix</h3>
+          <h2 className="font-semibold mb-4 text-sm">MovieFlix</h2>
           <ul className="flex flex-col text-sm text-muted-foreground">
             <li><Link href="/about" className="flex min-h-11 items-center hover:text-foreground">About</Link></li>
             <li><Link href="/methodology" className="flex min-h-11 items-center hover:text-foreground">Methodology</Link></li>
@@ -326,6 +362,9 @@ export async function Footer() {
           </a>
           <a href="/llms.txt" className="flex min-h-8 items-center hover:text-foreground">
             LLMs.txt
+          </a>
+          <a href="/llms-full.txt" className="flex min-h-8 items-center hover:text-foreground">
+            LLMs Full
           </a>
           <AnalyticsPreferencesButton />
         </div>

@@ -30,7 +30,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const { total } = await getRuntimeMoviesPage(page);
   if (isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
   return SeoService.generateMetadata('Page', `movies-${GUIDE.slug}`, {
-    title: `${GUIDE.metaTitle}${page > 1 ? ` — Page ${page}` : ''}`,
+    title: GUIDE.metaTitle,
     description: GUIDE.metaDescription,
     path: pagePath(GUIDE.path, page),
   });
@@ -62,6 +62,8 @@ export default async function MoviesUnder2HoursPage({ searchParams }: Props) {
       ]}
       relatedHeading="Explore more movie guides"
       relatedLinks={GUIDE.relatedLinks}
+      showSummaryTable
+      summaryTableTitle={`Top ${Math.min(10, data.length)} Movies Under 2 Hours`}
       faqs={GUIDE.buildFaqs(total, highlights)}
     />
   );

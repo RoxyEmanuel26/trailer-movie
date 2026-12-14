@@ -706,7 +706,13 @@ export function TonightMatcher({
               >
                 <div className="relative h-28 w-20 shrink-0 overflow-hidden rounded-lg bg-muted">
                   {match.posterUrl ? (
-                    <Image src={match.posterUrl} alt={match.title} fill sizes="80px" className="object-cover" />
+                    <Image
+                      src={match.posterUrl}
+                      alt={`${match.title}${match.releaseYear ? ` (${match.releaseYear})` : ''} official movie poster`}
+                      fill
+                      sizes="80px"
+                      className="object-cover"
+                    />
                   ) : null}
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
@@ -794,7 +800,7 @@ export function TonightMatcher({
                     {activeMovie.backdropUrl || activeMovie.posterUrl ? (
                       <Image
                         src={activeMovie.backdropUrl || activeMovie.posterUrl || ''}
-                        alt={activeMovie.title}
+                        alt={`${activeMovie.title}${activeMovie.releaseYear ? ` (${activeMovie.releaseYear})` : ''} movie preview backdrop`}
                         fill
                         priority
                         sizes="(max-width: 1024px) 100vw, 65vw"
@@ -992,7 +998,13 @@ export function TonightMatcher({
                   >
                     <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded-md bg-muted">
                       {item.posterUrl ? (
-                        <Image src={item.posterUrl} alt={item.title} fill sizes="44px" className="object-cover" />
+                        <Image
+                          src={item.posterUrl}
+                          alt={`${item.title}${item.releaseYear ? ` (${item.releaseYear})` : ''} official movie poster`}
+                          fill
+                          sizes="44px"
+                          className="object-cover"
+                        />
                       ) : null}
                     </div>
                     <div className="min-w-0 flex-1">

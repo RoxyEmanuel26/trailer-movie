@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: siteConfig.description,
     start_url: '/',
     display: 'standalone',
-    background_color: '#0d0e0c',
-    theme_color: '#e65335',
+    background_color: '#10110f',
+    theme_color: '#10110f',
     icons: [
       { src: '/brand/movieflix-mark.svg', sizes: 'any', type: 'image/svg+xml' },
       { src: '/brand/movieflix-icon-192.png', sizes: '192x192', type: 'image/png' },

@@ -19,6 +19,11 @@ import { extractYouTubeId } from '../utils/youtube';
 import { ORIGIN_CATALOG } from '../public-catalog';
 import { STREAMING_CATALOG } from '../streaming-catalog';
 import {
+  MIN_INDEXABLE_TERRITORY_STREAMING_MOVIES,
+  TIER1_MULTI_COUNTRY_PLATFORM_SLUGS,
+  TIER1_STREAMING_TERRITORY_CODES,
+} from '../tier1-geo';
+import {
   MIN_INDEXABLE_GUIDE_MOVIES,
   type IndexableFacetGuides,
 } from '../programmatic-guides';
@@ -102,6 +107,7 @@ export interface PublicCatalogPageQuery {
   collectionSlug?: string;
   tagSlug?: string;
   providerTmdbIds?: number[];
+  providerCountryCode?: string;
   companyTmdbIds?: number[];
   keywordTmdbIds?: number[];
   countryCodes?: string[];
@@ -129,6 +135,7 @@ async function loadPublicCatalogPage(
     collectionSlug: query.collectionSlug,
     tagSlug: query.tagSlug,
     providerTmdbIds: query.providerTmdbIds,
+    providerCountryCode: query.providerCountryCode,
     companyTmdbIds: query.companyTmdbIds,
     keywordTmdbIds: query.keywordTmdbIds,
     countryCodes: query.countryCodes,
@@ -311,7 +318,7 @@ const upcomingReleaseYearsCache = createMemoryCache<Awaited<ReturnType<typeof Mo
   ttlMs: 30 * 60_000,
 });
 
-const FACET_GUIDES_SNAPSHOT_KEY = 'indexable-facet-guides';
+const FACET_GUIDES_SNAPSHOT_KEY = 'indexable-facet-guides-v2';
 const FACET_GUIDES_FRESH_TTL_MS = 6 * 60 * 60_000;
 const FACET_GUIDES_DISK_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 const FACET_GUIDES_FAILURE_BACKOFF_MS = 15 * 60_000;
@@ -321,9 +328,26 @@ const STREAMING_COUNTS_FRESH_TTL_MS = 6 * 60 * 60_000;
 const STREAMING_COUNTS_DISK_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 const STREAMING_COUNTS_FAILURE_BACKOFF_MS = 15 * 60_000;
 
+const STREAMING_TERRITORY_SNAPSHOT_KEY = 'streaming-territory-guides-v1';
+const STREAMING_TERRITORY_FRESH_TTL_MS = 6 * 60 * 60_000;
+const STREAMING_TERRITORY_DISK_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+const STREAMING_TERRITORY_FAILURE_BACKOFF_MS = 15 * 60_000;
+
+export interface StreamingTerritoryGuideEntry {
+  streamingSlug: string;
+  countryCode: string;
+  count: number;
+}
+
 const indexableFacetGuidesCache = createMemoryCache<IndexableFacetGuides>({
   maxEntries: 2,
   ttlMs: FACET_GUIDES_FRESH_TTL_MS,
+  preserveOnGlobalClear: true,
+});
+
+const streamingTerritoryGuidesCache = createMemoryCache<StreamingTerritoryGuideEntry[]>({
+  maxEntries: 2,
+  ttlMs: STREAMING_TERRITORY_FRESH_TTL_MS,
   preserveOnGlobalClear: true,
 });
 
@@ -333,6 +357,8 @@ interface MovieServiceSwrState {
   lastFacetGuidesFailureAt: number;
   inFlightStreamingCountsRefresh: Promise<Map<string, number> | null> | null;
   lastStreamingCountsFailureAt: number;
+  inFlightStreamingTerritoryRefresh: Promise<StreamingTerritoryGuideEntry[] | null> | null;
+  lastStreamingTerritoryFailureAt: number;
 }
 
 function getMovieSwrState(): MovieServiceSwrState {
@@ -343,6 +369,8 @@ function getMovieSwrState(): MovieServiceSwrState {
       lastFacetGuidesFailureAt: 0,
       inFlightStreamingCountsRefresh: null,
       lastStreamingCountsFailureAt: 0,
+      inFlightStreamingTerritoryRefresh: null,
+      lastStreamingTerritoryFailureAt: 0,
     };
   }
   return g[MOVIE_SWR_STATE_KEY]!;
@@ -483,6 +511,71 @@ function triggerFacetGuidesRefresh(throwOnFailure = false): Promise<IndexableFac
 
   if (!throwOnFailure) {
     swr.inFlightFacetGuidesRefresh = task;
+  }
+  return task;
+}
+
+function isValidStreamingTerritoryGuides(value: unknown): value is StreamingTerritoryGuideEntry[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry) =>
+        Boolean(entry) &&
+        typeof entry === 'object' &&
+        typeof (entry as Record<string, unknown>).streamingSlug === 'string' &&
+        typeof (entry as Record<string, unknown>).countryCode === 'string' &&
+        typeof (entry as Record<string, unknown>).count === 'number',
+    )
+  );
+}
+
+function triggerStreamingTerritoryRefresh(
+  throwOnFailure = false,
+): Promise<StreamingTerritoryGuideEntry[] | null> {
+  const swr = getMovieSwrState();
+  if (swr.inFlightStreamingTerritoryRefresh && !throwOnFailure) {
+    return swr.inFlightStreamingTerritoryRefresh;
+  }
+  if (
+    !throwOnFailure &&
+    swr.lastStreamingTerritoryFailureAt > 0 &&
+    Date.now() - swr.lastStreamingTerritoryFailureAt < STREAMING_TERRITORY_FAILURE_BACKOFF_MS
+  ) {
+    return Promise.resolve(null);
+  }
+
+  const eligiblePlatforms = STREAMING_CATALOG.filter((p) =>
+    (TIER1_MULTI_COUNTRY_PLATFORM_SLUGS as readonly string[]).includes(p.slug),
+  ).map(({ slug, tmdbIds }) => ({ slug, tmdbIds }));
+
+  const task = MovieRepository.listIndexableStreamingTerritoryGuides({
+    platforms: eligiblePlatforms,
+    countryCodes: TIER1_STREAMING_TERRITORY_CODES,
+    minCount: MIN_INDEXABLE_TERRITORY_STREAMING_MOVIES,
+  })
+    .then(async (fresh) => {
+      swr.lastStreamingTerritoryFailureAt = 0;
+      streamingTerritoryGuidesCache.set(
+        STREAMING_TERRITORY_SNAPSHOT_KEY,
+        fresh,
+        STREAMING_TERRITORY_FRESH_TTL_MS,
+      );
+      await writePublicSnapshot(STREAMING_TERRITORY_SNAPSHOT_KEY, fresh).catch(() => undefined);
+      return fresh;
+    })
+    .catch((err) => {
+      swr.lastStreamingTerritoryFailureAt = Date.now();
+      if (throwOnFailure) throw err;
+      return null;
+    })
+    .finally(() => {
+      if (swr.inFlightStreamingTerritoryRefresh === task) {
+        swr.inFlightStreamingTerritoryRefresh = null;
+      }
+    });
+
+  if (!throwOnFailure) {
+    swr.inFlightStreamingTerritoryRefresh = task;
   }
   return task;
 }
@@ -804,6 +897,57 @@ export class MovieService {
     }
     return fresh;
   });
+
+  static getCachedIndexableStreamingTerritoryGuides = cache(
+    async (): Promise<StreamingTerritoryGuideEntry[]> => {
+      const cached = streamingTerritoryGuidesCache.get(STREAMING_TERRITORY_SNAPSHOT_KEY);
+      if (cached) return cached;
+
+      const snapshot = await readPublicSnapshotWithAge(
+        STREAMING_TERRITORY_SNAPSHOT_KEY,
+        isValidStreamingTerritoryGuides,
+        STREAMING_TERRITORY_DISK_MAX_AGE_MS,
+      );
+      if (snapshot) {
+        const remainingMs = Math.max(60_000, STREAMING_TERRITORY_FRESH_TTL_MS - snapshot.ageMs);
+        streamingTerritoryGuidesCache.set(STREAMING_TERRITORY_SNAPSHOT_KEY, snapshot.data, remainingMs);
+        if (snapshot.ageMs > STREAMING_TERRITORY_FRESH_TTL_MS) {
+          void triggerStreamingTerritoryRefresh(false);
+        }
+        return snapshot.data;
+      }
+
+      void triggerStreamingTerritoryRefresh(false);
+      return [];
+    },
+  );
+
+  static getIndexableStreamingTerritoryGuides = cache(
+    async (options?: { throwOnFailure?: boolean }): Promise<StreamingTerritoryGuideEntry[]> => {
+      const cached = streamingTerritoryGuidesCache.get(STREAMING_TERRITORY_SNAPSHOT_KEY);
+      if (cached) return cached;
+
+      const snapshot = await readPublicSnapshotWithAge(
+        STREAMING_TERRITORY_SNAPSHOT_KEY,
+        isValidStreamingTerritoryGuides,
+        STREAMING_TERRITORY_DISK_MAX_AGE_MS,
+      );
+      if (snapshot) {
+        const remainingMs = Math.max(60_000, STREAMING_TERRITORY_FRESH_TTL_MS - snapshot.ageMs);
+        streamingTerritoryGuidesCache.set(STREAMING_TERRITORY_SNAPSHOT_KEY, snapshot.data, remainingMs);
+        if (snapshot.ageMs > STREAMING_TERRITORY_FRESH_TTL_MS) {
+          void triggerStreamingTerritoryRefresh(false);
+        }
+        return snapshot.data;
+      }
+
+      const fresh = await triggerStreamingTerritoryRefresh(Boolean(options?.throwOnFailure));
+      if (!fresh && options?.throwOnFailure) {
+        throw new Error('Failed to load indexable streaming territory guides');
+      }
+      return fresh ?? [];
+    },
+  );
 
   static getMovie = cache(async (id: string) => {
     const movie = await MovieRepository.findById(id);

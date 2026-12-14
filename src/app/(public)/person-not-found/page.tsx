@@ -1,11 +1,5 @@
-import type { Metadata } from 'next';
-import { PublicNotFound } from '@/components/public/PublicNotFound';
-
-export const metadata: Metadata = {
-  title: 'Person Not Found',
-  robots: { index: false, follow: false },
-};
+import { notFound } from 'next/navigation';
 
 export default function PersonNotFoundPage() {
-  return <PublicNotFound />;
+  notFound();
 }

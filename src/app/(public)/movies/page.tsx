@@ -28,8 +28,8 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const { total } = await getMoviesPage(page);
   if (isPageOutOfRange(page, total, 24)) notFound();
   return SeoService.generateMetadata('Page', 'movies', {
-    title: `All Movies${page > 1 ? ` — Page ${page}` : ''}`,
-    description: 'Browse every published movie in the local MovieFlix catalog, ordered from the newest releases to established favorites with trailers, cast, ratings, and genres.',
+    title: 'All Movies & Official Trailers',
+    description: 'Browse every published movie on MovieFlix, ordered from newest releases to fan favorites with official trailers, cast, ratings, and genres.',
     path: pagePath('/movies', page),
   });
 }

@@ -2,10 +2,11 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ChevronDown } from 'lucide-react';
+import { ArrowRight, ChevronDown, Sparkles } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { ORIGIN_CATALOG, POPULAR_CATALOG } from '@/lib/public-catalog';
 import { STREAMING_CATALOG } from '@/lib/streaming-catalog';
+import { DECADE_CATALOG } from '@/lib/decade-catalog';
 
 interface BrowseNavProps {
   genres: Array<{ id: string; name: string; slug: string }>;
@@ -141,7 +142,7 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
   return (
     <nav
       ref={navRef}
-      className="hidden items-center gap-0.5 lg:flex"
+      className="hidden items-center gap-1 lg:flex"
       aria-label="Primary navigation"
       onPointerLeave={() => handleClose(180)}
     >
@@ -175,105 +176,246 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
         Upcoming
       </Link>
 
-      <Link
-        href="/tonight"
-        prefetch={false}
-        className="nav-link"
-        aria-current={pathname === '/tonight' ? 'page' : undefined}
-        onPointerEnter={() => handleClose(0)}
-      >
-        Movie Picker
-      </Link>
-
+      {/* Consolidated Browse Mega-Menu: Genres · Rankings & Eras · Countries */}
       <NavDropdown
-        menu="genres"
-        label="Genres"
-        active={isPathActive(pathname, ['/genres', '/genre'])}
+        menu="browse"
+        label="Browse"
+        active={isPathActive(pathname, ['/genres', '/genre', '/popular', '/countries', '/origin', '/years', '/year', '/decade'])}
         openMenu={openMenu}
-        panelClassName="left-0 w-[34rem]"
+        panelClassName="left-0 lg:-left-24 xl:left-0 w-[min(48rem,calc(100vw-2rem))]"
         onOpen={handleOpen}
         onToggle={handleToggle}
         onClose={handleClose}
       >
-        <div className="nav-dropdown-surface">
-          <div className="flex items-center justify-between px-3 pb-2 pt-1">
-            <p className="nav-dropdown-label">Browse every genre</p>
-            <Link
-              href="/genres"
-              prefetch={false}
-              onClick={() => handleClose(0)}
-              className="text-xs font-semibold text-primary hover:underline"
-            >
-              All genres
-            </Link>
-          </div>
-          <div className="grid grid-cols-3 gap-1">
-            {genres.map((genre) => (
+        <div className="nav-dropdown-surface grid grid-cols-12 gap-5 p-4">
+          {/* Column 1: Genres */}
+          <div className="col-span-5">
+            <div className="flex items-center justify-between px-2 pb-2">
+              <p className="nav-dropdown-label">Genres</p>
               <Link
-                key={genre.id}
-                href={`/genre/${genre.slug}`}
+                href="/genres"
                 prefetch={false}
                 onClick={() => handleClose(0)}
-                className="nav-dropdown-item"
+                className="text-xs font-semibold text-primary hover:underline"
               >
-                {genre.name}
+                All genres
               </Link>
-            ))}
+            </div>
+            <div className="grid grid-cols-2 gap-0.5">
+              {genres.slice(0, 12).map((genre) => (
+                <Link
+                  key={genre.id}
+                  href={`/genre/${genre.slug}`}
+                  prefetch={false}
+                  onClick={() => handleClose(0)}
+                  className="nav-dropdown-item"
+                >
+                  {genre.name}
+                </Link>
+              ))}
+            </div>
+          </div>
+
+          {/* Column 2: Rankings & Decades/Years */}
+          <div className="col-span-4 border-l border-border/65 pl-4">
+            <div className="flex items-center justify-between px-2 pb-2">
+              <p className="nav-dropdown-label">Rankings</p>
+              <Link
+                href="/popular"
+                prefetch={false}
+                onClick={() => handleClose(0)}
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                Charts
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 gap-0.5">
+              {POPULAR_CATALOG.map((item) => (
+                <Link
+                  key={item.slug}
+                  href={`/popular/${item.slug}`}
+                  prefetch={false}
+                  onClick={() => handleClose(0)}
+                  className="nav-dropdown-item"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+
+            <div className="mt-3 border-t border-border/60 pt-3">
+              <div className="flex items-center justify-between px-2 pb-1.5">
+                <p className="nav-dropdown-label">Decades &amp; Years</p>
+                <Link
+                  href="/years"
+                  prefetch={false}
+                  onClick={() => handleClose(0)}
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  All years
+                </Link>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {DECADE_CATALOG.slice(0, 6).map((decade) => (
+                  <Link
+                    key={decade.slug}
+                    href={`/decade/${decade.slug}`}
+                    prefetch={false}
+                    onClick={() => handleClose(0)}
+                    className="rounded-lg px-2 py-1.5 text-center text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
+                  >
+                    {decade.shortLabel}
+                  </Link>
+                ))}
+              </div>
+              <div className="mt-1 grid grid-cols-4 gap-1">
+                {years.slice(0, 8).map((year) => (
+                  <Link
+                    key={year}
+                    href={`/year/${year}`}
+                    prefetch={false}
+                    onClick={() => handleClose(0)}
+                    className="rounded-lg px-1.5 py-1 text-center text-xs font-medium tabular-nums text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    {year}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Column 3: Countries & Languages */}
+          <div className="col-span-3 border-l border-border/65 pl-4">
+            <div className="flex items-center justify-between px-2 pb-2">
+              <p className="nav-dropdown-label">Countries</p>
+              <Link
+                href="/countries"
+                prefetch={false}
+                onClick={() => handleClose(0)}
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                All
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 gap-0.5">
+              {ORIGIN_CATALOG.slice(0, 9).map((item) => (
+                <Link
+                  key={item.slug}
+                  href={`/origin/${item.slug}`}
+                  prefetch={false}
+                  onClick={() => handleClose(0)}
+                  className="nav-dropdown-item truncate"
+                >
+                  {item.label.split(' / ')[0]}
+                </Link>
+              ))}
+            </div>
           </div>
         </div>
       </NavDropdown>
 
+      {/* Streaming Mega-Menu */}
       <NavDropdown
         menu="streaming"
         label="Streaming"
         active={isPathActive(pathname, ['/streaming'])}
         openMenu={openMenu}
-        panelClassName="left-0 w-[34rem]"
-        onOpen={handleOpen}
-        onToggle={handleToggle}
-        onClose={handleClose}
-      >
-        <div className="nav-dropdown-surface">
-          <div className="flex items-center justify-between px-3 pb-2 pt-1">
-            <p className="nav-dropdown-label">Licensed Streaming Services</p>
-            <Link
-              href="/streaming"
-              prefetch={false}
-              onClick={() => handleClose(0)}
-              className="text-xs font-semibold text-primary hover:underline"
-            >
-              All services
-            </Link>
-          </div>
-          <div className="grid grid-cols-3 gap-1">
-            {STREAMING_CATALOG.map((item) => (
-              <Link
-                key={item.slug}
-                href={`/streaming/${item.slug}`}
-                prefetch={false}
-                onClick={() => handleClose(0)}
-                className="nav-dropdown-item"
-              >
-                {item.label}
-              </Link>
-            ))}
-          </div>
-        </div>
-      </NavDropdown>
-
-      <NavDropdown
-        menu="explore"
-        label="Explore"
-        active={isPathActive(pathname, ['/themes', '/theme', '/studios', '/studio', '/collections', '/collection'])}
-        openMenu={openMenu}
-        panelClassName="left-0 w-[36rem]"
+        panelClassName="left-0 lg:-left-28 xl:left-0 w-[min(34rem,calc(100vw-2rem))]"
         onOpen={handleOpen}
         onToggle={handleToggle}
         onClose={handleClose}
       >
         <div className="nav-dropdown-surface space-y-3">
           <div>
-            <div className="flex items-center justify-between px-3 pb-2 pt-1">
+            <div className="flex items-center justify-between px-3 pb-2 pt-0.5">
+              <p className="nav-dropdown-label">Top Country Streaming Guides</p>
+              <Link
+                href="/streaming"
+                prefetch={false}
+                onClick={() => handleClose(0)}
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                All services
+              </Link>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { href: '/streaming/netflix/in/us', label: 'Netflix US' },
+                { href: '/streaming/netflix/in/uk', label: 'Netflix UK' },
+                { href: '/streaming/prime-video/in/uk', label: 'Prime Video UK' },
+                { href: '/streaming/disney-plus/in/us', label: 'Disney+ US' },
+                { href: '/streaming/netflix/in/japan', label: 'Netflix Japan' },
+                { href: '/streaming/netflix/in/south-korea', label: 'Netflix Korea' },
+              ].map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  prefetch={false}
+                  onClick={() => handleClose(0)}
+                  className="rounded-xl border border-primary/20 bg-primary/[0.06] px-3 py-2 text-sm font-semibold text-primary transition-colors hover:border-primary/45 hover:bg-primary/12"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+          <div className="border-t border-border/65 pt-2.5">
+            <p className="nav-dropdown-label px-3 pb-1.5">Licensed Streaming Platforms</p>
+            <div className="grid grid-cols-3 gap-0.5">
+              {STREAMING_CATALOG.slice(0, 12).map((item) => (
+                <Link
+                  key={item.slug}
+                  href={`/streaming/${item.slug}`}
+                  prefetch={false}
+                  onClick={() => handleClose(0)}
+                  className="nav-dropdown-item"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+      </NavDropdown>
+
+      {/* Explore Mega-Menu: Movie Picker Spotlight + Watch Guides & Themes + Studios */}
+      <NavDropdown
+        menu="explore"
+        label="Explore"
+        active={isPathActive(pathname, ['/tonight', '/themes', '/theme', '/studios', '/studio', '/collections', '/collection', '/movies/under-90-minutes', '/movies/under-2-hours'])}
+        openMenu={openMenu}
+        panelClassName="right-0 xl:left-0 xl:right-auto w-[min(37rem,calc(100vw-2rem))]"
+        onOpen={handleOpen}
+        onToggle={handleToggle}
+        onClose={handleClose}
+      >
+        <div className="nav-dropdown-surface space-y-3">
+          {/* Featured Movie Night Picker Spotlight */}
+          <Link
+            href="/tonight"
+            prefetch={false}
+            onClick={() => handleClose(0)}
+            className="group flex items-center justify-between gap-4 rounded-xl border border-primary/25 bg-primary/[0.07] px-4 py-3 transition-colors hover:border-primary/45 hover:bg-primary/12"
+          >
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-foreground">Movie Night Picker</p>
+                <p className="text-xs text-muted-foreground">
+                  Pick by mood, runtime, and licensed platform in seconds.
+                </p>
+              </div>
+            </div>
+            <ArrowRight
+              className="h-4 w-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
+          </Link>
+
+          <div>
+            <div className="flex items-center justify-between px-3 pb-1.5">
               <p className="nav-dropdown-label">Themes, tropes &amp; watch guides</p>
               <Link
                 href="/themes"
@@ -284,10 +426,11 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
                 All themes
               </Link>
             </div>
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-3 gap-0.5">
               {[
                 { href: '/collections', label: 'Franchises in Order' },
                 { href: '/movies/under-90-minutes', label: 'Under 90 Minutes' },
+                { href: '/movies/under-2-hours', label: 'Under 2 Hours' },
                 { href: '/theme/christmas', label: 'Christmas Movies' },
                 { href: '/theme/time-travel', label: 'Time Travel' },
                 { href: '/theme/based-on-true-story', label: 'True Stories' },
@@ -297,7 +440,6 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
                 { href: '/theme/plot-twist', label: 'Plot Twist' },
                 { href: '/theme/anime', label: 'Anime Movies' },
                 { href: '/theme/heist', label: 'Heist Movies' },
-                { href: '/theme/cyberpunk', label: 'Cyberpunk' },
               ].map((item) => (
                 <Link
                   key={item.href}
@@ -312,8 +454,8 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
             </div>
           </div>
 
-          <div className="border-t pt-2">
-            <div className="flex items-center justify-between px-3 pb-2 pt-1">
+          <div className="border-t border-border/65 pt-2.5">
+            <div className="flex items-center justify-between px-3 pb-1.5">
               <p className="nav-dropdown-label">Iconic film studios (US · Europe · Asia)</p>
               <Link
                 href="/studios"
@@ -324,7 +466,7 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
                 All studios
               </Link>
             </div>
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-3 gap-0.5">
               {[
                 { href: '/studio/a24', label: 'A24' },
                 { href: '/studio/blumhouse', label: 'Blumhouse' },
@@ -333,11 +475,8 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
                 { href: '/studio/warner-bros', label: 'Warner Bros.' },
                 { href: '/studio/bbc-film', label: 'BBC Film' },
                 { href: '/studio/studiocanal', label: 'StudioCanal' },
-                { href: '/studio/film4', label: 'Film4' },
-                { href: '/studio/pathe', label: 'Pathé' },
                 { href: '/studio/toho', label: 'TOHO' },
                 { href: '/studio/cj-enm', label: 'CJ ENM' },
-                { href: '/studio/toei-animation', label: 'Toei Animation' },
               ].map((item) => (
                 <Link
                   key={item.href}
@@ -350,118 +489,6 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
                 </Link>
               ))}
             </div>
-          </div>
-        </div>
-      </NavDropdown>
-
-      <NavDropdown
-        menu="popular"
-        label="Popular"
-        active={isPathActive(pathname, ['/popular'])}
-        openMenu={openMenu}
-        panelClassName="left-0 w-[17rem]"
-        onOpen={handleOpen}
-        onToggle={handleToggle}
-        onClose={handleClose}
-      >
-        <div className="nav-dropdown-surface p-2">
-          <div className="flex items-center justify-between px-3 pb-2 pt-1">
-            <p className="nav-dropdown-label">Choose a ranking</p>
-            <Link
-              href="/popular"
-              prefetch={false}
-              onClick={() => handleClose(0)}
-              className="text-xs font-semibold text-primary hover:underline"
-            >
-              Overview
-            </Link>
-          </div>
-          {POPULAR_CATALOG.map((item) => (
-            <Link
-              key={item.slug}
-              href={`/popular/${item.slug}`}
-              prefetch={false}
-              onClick={() => handleClose(0)}
-              className="nav-dropdown-item block"
-            >
-              {item.label}
-            </Link>
-          ))}
-        </div>
-      </NavDropdown>
-
-      <NavDropdown
-        menu="countries"
-        label="Countries"
-        active={isPathActive(pathname, ['/countries', '/origin'])}
-        openMenu={openMenu}
-        panelClassName="left-1/2 w-[42rem] -translate-x-1/2"
-        onOpen={handleOpen}
-        onToggle={handleToggle}
-        onClose={handleClose}
-      >
-        <div className="nav-dropdown-surface">
-          <div className="flex items-center justify-between px-3 pb-2 pt-1">
-            <p className="nav-dropdown-label">Production country or spoken language</p>
-            <Link
-              href="/countries"
-              prefetch={false}
-              onClick={() => handleClose(0)}
-              className="text-xs font-semibold text-primary hover:underline"
-            >
-              Overview
-            </Link>
-          </div>
-          <div className="grid grid-cols-3 gap-1">
-            {ORIGIN_CATALOG.map((item) => (
-              <Link
-                key={item.slug}
-                href={`/origin/${item.slug}`}
-                prefetch={false}
-                onClick={() => handleClose(0)}
-                className="nav-dropdown-item"
-              >
-                {item.label}
-              </Link>
-            ))}
-          </div>
-        </div>
-      </NavDropdown>
-
-      <NavDropdown
-        menu="years"
-        label="Years"
-        active={isPathActive(pathname, ['/years', '/year'])}
-        openMenu={openMenu}
-        panelClassName="right-0 w-[24rem]"
-        onOpen={handleOpen}
-        onToggle={handleToggle}
-        onClose={handleClose}
-      >
-        <div className="nav-dropdown-surface">
-          <div className="flex items-center justify-between px-3 pb-2 pt-1">
-            <p className="nav-dropdown-label">Browse by release year</p>
-            <Link
-              href="/years"
-              prefetch={false}
-              onClick={() => handleClose(0)}
-              className="text-xs font-semibold text-primary hover:underline"
-            >
-              Overview
-            </Link>
-          </div>
-          <div className="grid max-h-[22rem] grid-cols-4 gap-1 overflow-y-auto overscroll-contain pr-1">
-            {years.map((year) => (
-              <Link
-                key={year}
-                href={`/year/${year}`}
-                prefetch={false}
-                onClick={() => handleClose(0)}
-                className="nav-dropdown-item text-center tabular-nums"
-              >
-                {year}
-              </Link>
-            ))}
           </div>
         </div>
       </NavDropdown>

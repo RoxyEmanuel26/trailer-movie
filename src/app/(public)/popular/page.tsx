@@ -4,13 +4,13 @@ import { POPULAR_CATALOG } from '@/lib/public-catalog';
 import { SeoService } from '@/lib/services/SeoService';
 import { MovieService } from '@/lib/services/MovieService';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'popular', {
     title: 'Popular & Trending Movie Rankings',
     description:
-      'Explore MovieFlix live TMDB trending charts, audience favorites, Bayesian top-rated movies, and the latest theatrical and streaming releases.',
+      'Explore live TMDB trending charts, audience favorites, Bayesian top-rated movies, and the latest theatrical and streaming releases.',
     path: '/popular',
   });
 }

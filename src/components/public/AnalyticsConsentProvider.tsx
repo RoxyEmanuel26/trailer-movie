@@ -59,20 +59,20 @@ export function AnalyticsConsentProvider({ children }: { children: React.ReactNo
       {shouldShow ? (
         <section
           aria-label="Privacy choices"
-          className="fixed inset-x-3 bottom-[max(.75rem,env(safe-area-inset-bottom))] z-[100] mx-auto max-w-3xl rounded-2xl border bg-background/96 p-4 shadow-2xl backdrop-blur sm:inset-x-6 sm:flex sm:items-center sm:gap-5 sm:p-5"
+          className="fixed inset-x-3 bottom-[calc(4.6rem+env(safe-area-inset-bottom))] z-[90] mx-auto max-w-3xl rounded-2xl border border-border/85 bg-background/96 p-3.5 shadow-2xl backdrop-blur-xl md:inset-x-6 md:bottom-4 md:flex md:items-center md:gap-5 md:p-4"
         >
           <div className="min-w-0 flex-1">
-            <h2 className="text-base font-semibold">Your privacy choices</h2>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              MovieFlix uses optional, anonymous analytics to understand which movies and trailers
-              are useful. Necessary cookies keep your privacy choice; analytics stays off until you accept.
+            <h2 className="text-sm font-semibold md:text-base">Your privacy choices</h2>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground md:text-sm md:leading-6">
+              MovieFlix uses optional, anonymous analytics to improve movie &amp; trailer discovery.
+              Analytics stays off until you accept.
             </p>
           </div>
-          <div className="mt-4 grid shrink-0 grid-cols-1 gap-2 min-[430px]:grid-cols-2 sm:mt-0">
-            <Button variant="outline" className="min-h-11" onClick={() => void choose(false)}>
+          <div className="mt-3 grid shrink-0 grid-cols-2 gap-2 md:mt-0">
+            <Button variant="outline" size="sm" className="h-9 rounded-xl text-xs md:h-10 md:px-4 md:text-sm" onClick={() => void choose(false)}>
               Necessary only
             </Button>
-            <Button className="min-h-11" onClick={() => void choose(true)}>
+            <Button size="sm" className="h-9 rounded-xl text-xs md:h-10 md:px-4 md:text-sm" onClick={() => void choose(true)}>
               Accept analytics
             </Button>
           </div>

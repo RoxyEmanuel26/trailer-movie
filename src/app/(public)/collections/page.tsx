@@ -9,6 +9,7 @@ import { Pagination } from '@/components/public/Pagination';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { cleanFranchiseName, formatMarathonRuntime } from '@/lib/franchise-guides';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 
 interface Props {
@@ -22,11 +23,11 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const page = parseStrictPage((await searchParams).page);
   if (!page) notFound();
   const { total } = await CollectionService.listActiveFranchiseGuides(page, ITEMS_PER_PAGE);
-  if (total > 0 && isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
+  if (isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
   return SeoService.generateMetadata('Page', 'collections', {
-    title: `Movie Franchises & Watch Order Guides${page > 1 ? ` — Page ${page}` : ''}`,
+    title: `Movie Franchises & Watch Orders`,
     description:
-      'Browse complete chronological movie franchise watch orders, marathon runtimes, official trailers, and streaming guides on MovieFlix.',
+      'Browse chronological movie franchise watch orders, marathon runtimes, official trailers, and licensed streaming guides on MovieFlix.',
     path: pagePath('/collections', page),
     indexable: total > 0,
   });
@@ -37,7 +38,7 @@ export default async function CollectionsHubPage({ searchParams }: Props) {
   if (!page) notFound();
 
   const { items, total } = await CollectionService.listActiveFranchiseGuides(page, ITEMS_PER_PAGE);
-  if (total > 0 && isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
+  if (isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
 
   const canonicalPath = pagePath('/collections', page);
   const canonicalFullUrl = absoluteUrl(canonicalPath);
@@ -60,9 +61,12 @@ export default async function CollectionsHubPage({ searchParams }: Props) {
         url: canonicalFullUrl,
         name: page > 1 ? `Movie Franchises & Watch Order Guides — Page ${page}` : 'Movie Franchises & Watch Order Guides',
         description: 'Complete movie franchise watch orders with chronological checklists and total marathon runtimes.',
+        inLanguage: 'en',
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
+        breadcrumb: { '@id': `${canonicalFullUrl}#breadcrumb` },
         mainEntity: { '@id': `${canonicalFullUrl}#franchises` },
+        speakable: buildSpeakableJsonLd(),
       },
       {
         '@type': 'BreadcrumbList',
@@ -118,7 +122,7 @@ export default async function CollectionsHubPage({ searchParams }: Props) {
         <h1 className="text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
           Movie franchises in order
         </h1>
-        <p className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
+        <p data-speakable="summary" className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
           Explore chronological release orders, marathon runtimes, official trailers, and streaming guides for major movie franchises.
         </p>
         <p className="mt-4 text-sm text-muted-foreground">
@@ -130,7 +134,7 @@ export default async function CollectionsHubPage({ searchParams }: Props) {
       {items.length > 0 ? (
         <>
           <div className="mb-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:mb-12 lg:grid-cols-3">
-            {items.map((item) => {
+            {items.map((item, index) => {
               const name = cleanFranchiseName(item.title);
               const art =
                 item.coverImageUrl ||
@@ -161,6 +165,7 @@ export default async function CollectionsHubPage({ searchParams }: Props) {
                         alt={`${name} movies watch order`}
                         fill
                         sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"
+                        priority={index < 3}
                         className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
                     ) : (

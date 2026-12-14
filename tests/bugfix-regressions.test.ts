@@ -531,11 +531,11 @@ test('Phase 2 SEO: upcoming countdown, watch SERP title, and upcoming FAQ work a
 
   assert.equal(
     buildWatchMetaTitle('Avengers: Doomsday', 2026, { isUpcoming: true }),
-    'Avengers: Doomsday (2026) Official Trailer, Release Date & Cast',
+    'Avengers: Doomsday (2026) Official Trailer',
   );
   assert.equal(
     buildWatchMetaTitle('Inception', 2010, { isUpcoming: false }),
-    'Inception (2010) Official Trailer, Cast & Streaming Guide',
+    'Inception (2010) Trailer, Cast & Streaming',
   );
 
   const aeo = buildMovieQuickFactsAndFaq({
@@ -822,7 +822,7 @@ test('Anti-DMCA False-Positive Hardening: /movie/ route, zero WatchAction, clean
   const tonightSrc = readFileSync(path.resolve('src/app/(public)/tonight/page.tsx'), 'utf8');
   assert.doesNotMatch(tonightSrc, /Free Movie/i, '/tonight must not use "Free Movie" piracy trigger');
 
-  assert.equal(SITEMAP_SNAPSHOT_VERSION, 'v6');
+  assert.equal(SITEMAP_SNAPSHOT_VERSION, 'v7');
 });
 
 test('OG Image Hardening: sanitizeOgText eliminates opentype.js lookupType 5 substFormat 3 scripts and all 7 OG routes use renderSafeOgImage', () => {
@@ -900,6 +900,7 @@ test('DB Pool, SWR Facet Snapshot & CPU/OG Concurrency Hardening: preserveOnGlob
     'src/app/(public)/origin/[slug]/[genre]/page.tsx',
     'src/app/(public)/streaming/[slug]/page.tsx',
     'src/app/(public)/streaming/[slug]/[genre]/page.tsx',
+    'src/app/(public)/streaming/[slug]/in/[country]/page.tsx',
     'src/app/(public)/year/[year]/page.tsx',
     'src/app/llms.txt/route.ts',
   ];
@@ -924,10 +925,11 @@ test('DB Pool, SWR Facet Snapshot & CPU/OG Concurrency Hardening: preserveOnGlob
   assert.match(movieRepoSrc, /WITH provider_movies AS \(/);
   assert.doesNotMatch(movieRepoSrc, /distinct_provider_movies AS MATERIALIZED/);
 
-  // 5b. MovieService backs both facet guides & streaming group counts with SWR disk snapshots
+  // 5b. MovieService backs facet guides, streaming counts & Tier-1 territory guides with SWR disk snapshots
   const movieServiceSrc = readFileSync(path.resolve('src/lib/services/MovieService.ts'), 'utf8');
-  assert.match(movieServiceSrc, /FACET_GUIDES_SNAPSHOT_KEY = 'indexable-facet-guides'/);
+  assert.match(movieServiceSrc, /FACET_GUIDES_SNAPSHOT_KEY = 'indexable-facet-guides-v2'/);
   assert.match(movieServiceSrc, /STREAMING_COUNTS_SNAPSHOT_KEY = 'streaming-group-counts'/);
+  assert.match(movieServiceSrc, /STREAMING_TERRITORY_SNAPSHOT_KEY = 'streaming-territory-guides-v1'/);
 
   // 5c. searchPublicCards & catalogStatsQuery avoid correlated OR EXISTS SubPlans (57014 timeouts)
   // and bound concurrent heavy catalog scans so 128 MB shared_buffers never thrashes disk I/O
@@ -955,12 +957,12 @@ test('DB Pool, SWR Facet Snapshot & CPU/OG Concurrency Hardening: preserveOnGlob
   );
   assert.equal(peakCatalog, MAX_CONCURRENT_CATALOG_QUERIES);
 
-  // 5d. PersonRepository & sitemap-data optimize 2.95M movie_people scans and back counts with SWR disk snapshots
+  // 5d. PersonRepository & sitemap-data use notable-star partial index and back counts with SWR disk snapshots
   const personRepoSrc = readFileSync(path.resolve('src/lib/repositories/PersonRepository.ts'), 'utf8');
-  assert.match(personRepoSrc, /headshot_people AS MATERIALIZED/);
+  assert.match(personRepoSrc, /getSitemapPersonMinPopularity/);
   assert.match(personRepoSrc, /runReadOnlyCatalogTransaction/);
-  assert.match(personRepoSrc, /timeoutSec:\s*90/);
-  assert.match(personRepoSrc, /workMemMb:\s*64/);
+  assert.match(personRepoSrc, /timeoutSec:\s*45/);
+  assert.match(personRepoSrc, /workMemMb:\s*32/);
 
   const sitemapDataSrc = readFileSync(path.resolve('src/lib/sitemap-data.ts'), 'utf8');
   assert.match(sitemapDataSrc, /sitemap-person-count/);
@@ -1113,11 +1115,12 @@ test('Deep Forensic Audit Regressions: P0 state round-trip, security auth/redire
 });
 
 test('57014 Statement Timeout Remediation: PersonRepository bio index-only CTE, unified Deferred Join catalog & search, rate limit, 6h passive warmup & CF CSP', async () => {
-  // 1. PersonRepository splits bio_people to engage idx_people_sitemap_bio160 (zero 2GB people heap scan)
+  // 1. PersonRepository uses idx_people_sitemap_notable_v7 predicate (popularity >= minPop + bio >= 160 + headshot)
   const personRepoSrc = readFileSync(path.resolve('src/lib/repositories/PersonRepository.ts'), 'utf8');
-  assert.match(personRepoSrc, /bio_people AS MATERIALIZED/);
-  assert.match(personRepoSrc, /distinct_pairs AS \(/);
-  assert.match(personRepoSrc, /workMemMb:\s*64/);
+  assert.match(personRepoSrc, /LENGTH\(BTRIM\(COALESCE\(p\."biography", ''\)\)\) >= 160/);
+  assert.match(personRepoSrc, /p\."popularity" >= \$\{minPop\}/);
+  assert.match(personRepoSrc, /ORDER BY p\."popularity" DESC, p\."id" ASC/);
+  assert.match(personRepoSrc, /workMemMb:\s*32/);
 
   // 2. sitemap-data respects 24h person count TTL & 6h minimum force-refresh interval
   const sitemapDataSrc = readFileSync(path.resolve('src/lib/sitemap-data.ts'), 'utf8');

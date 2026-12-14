@@ -25,8 +25,8 @@ export async function GET(request: Request) {
       ];
 
       for (let page = 0; page < moviePageCount; page += 1) {
-        const isNewestShard = page === moviePageCount - 1;
-        const shardModified = shardLastModified?.[page] || (isNewestShard ? latestModified : null);
+        const isHottestShard = page === 0;
+        const shardModified = shardLastModified?.[page] || (isHottestShard ? latestModified : null);
         sitemapItems.push({
           url: absoluteUrl(`/sitemaps/movies-${page}`),
           ...(shardModified ? { lastModified: shardModified } : {}),

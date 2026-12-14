@@ -6,12 +6,12 @@ import { SeoService } from '@/lib/services/SeoService';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'genres', {
     title: 'Movie Genres — Browse All Categories',
-    description: 'Browse every movie genre available in MovieFlix and open locally indexed collections with trailers, cast, ratings, and related discovery links.',
+    description: 'Browse every movie genre in MovieFlix and open curated collections with official trailers, cast credits, ratings, and streaming guides.',
     path: '/genres',
   });
 }
@@ -26,10 +26,12 @@ export default async function GenresPage() {
   const jsonLd = [
     {
       '@type': 'CollectionPage',
-      '@id': `${fullUrl}#page`,
+      '@id': `${fullUrl}#webpage`,
       url: fullUrl,
       name: title,
       description,
+      inLanguage: 'en',
+      breadcrumb: { '@id': `${fullUrl}#breadcrumb` },
       isPartOf: { '@id': websiteSchemaId() },
       publisher: { '@id': organizationSchemaId() },
       mainEntity: { '@id': listId },

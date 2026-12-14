@@ -4,13 +4,13 @@ import { MovieService } from '@/lib/services/MovieService';
 import { STREAMING_CATALOG } from '@/lib/streaming-catalog';
 import { SeoService } from '@/lib/services/SeoService';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'streaming', {
-    title: 'Movies by Streaming Service — Netflix, Prime Video, Disney+ & More',
+    title: 'Movies by Streaming Service & Store',
     description:
-      'Browse published movies across Netflix, Prime Video, Disney+, Apple TV, Max, Hulu, Vidio, Viu, Tubi, MUBI, and official digital stores with trailers, cast, and regional viewing options.',
+      'Browse movies across Netflix, Prime Video, Disney+, Apple TV, Max, Hulu, Sky, Viaplay, U-NEXT, Watcha, and official stores worldwide.',
     path: '/streaming',
   });
 }
@@ -22,7 +22,7 @@ export default async function StreamingHubPage() {
     title: item.label,
     description: item.tagline,
     count: counts.get(item.slug) || 0,
-  }));
+  })).filter((entry) => entry.count >= 3);
 
   return (
     <CatalogHub

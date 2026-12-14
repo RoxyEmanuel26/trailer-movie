@@ -11,6 +11,7 @@ import { Pagination } from '@/components/public/Pagination';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
 import { NotFoundError } from '@/lib/errors';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 import { moviePath } from '@/lib/public-routes';
 import { buildFranchiseWatchGuide } from '@/lib/franchise-guides';
@@ -58,17 +59,20 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     const collection = await CollectionService.getBySlug(slug);
     const page = parseStrictPage(query.page);
     if (!page) notFound();
-    const { data: movies, total } = await MovieService.getPublicCatalogPage({
-      page,
-      itemsPerPage: 24,
-      collectionSlug: collection.slug,
-      orderBy: getCollectionOrderBy('order'),
-    });
+    const [{ total }, chronologicalMovies] = await Promise.all([
+      MovieService.getPublicCatalogPage({
+        page,
+        itemsPerPage: 24,
+        collectionSlug: collection.slug,
+        orderBy: getCollectionOrderBy('order'),
+      }),
+      CollectionService.listChronologicalMovies(collection.id),
+    ]);
     if (isPageOutOfRange(page, total, 24)) notFound();
     const guide = buildFranchiseWatchGuide({
       title: collection.title,
       description: collection.description,
-      movies,
+      movies: chronologicalMovies,
       totalMovies: total,
       page,
     });
@@ -104,18 +108,21 @@ export default async function CollectionPage({ params, searchParams }: PageProps
   const sortMode = parseSortMode(query.sort);
   const itemsPerPage = 24;
 
-  const { data: movies, total: totalMovies } = await MovieService.getPublicCatalogPage({
-    page: currentPage,
-    itemsPerPage,
-    collectionSlug: collection.slug,
-    orderBy: getCollectionOrderBy(sortMode),
-  });
+  const [{ data: movies, total: totalMovies }, chronologicalMovies] = await Promise.all([
+    MovieService.getPublicCatalogPage({
+      page: currentPage,
+      itemsPerPage,
+      collectionSlug: collection.slug,
+      orderBy: getCollectionOrderBy(sortMode),
+    }),
+    CollectionService.listChronologicalMovies(collection.id),
+  ]);
   if (isPageOutOfRange(currentPage, totalMovies, itemsPerPage)) notFound();
 
   const guide = buildFranchiseWatchGuide({
     title: collection.title,
     description: collection.description,
-    movies,
+    movies: chronologicalMovies.length > 0 ? chronologicalMovies : movies,
     totalMovies,
     page: currentPage,
   });
@@ -124,6 +131,14 @@ export default async function CollectionPage({ params, searchParams }: PageProps
   const canonicalPath = pagePath(basePath, currentPage);
   const canonicalFullUrl = absoluteUrl(canonicalPath);
   const heroImage = collection.coverImageUrl || collection.backdropUrl || movies[0]?.posterUrl || null;
+  const breadcrumbId = `${canonicalFullUrl}#breadcrumb`;
+  const updatedIso = collection.updatedAt.toISOString();
+  const formattedUpdated = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(collection.updatedAt);
   const breadcrumbItems = [
     { name: 'Home', path: '/' },
     { name: 'Franchises', path: '/collections' },
@@ -147,13 +162,17 @@ export default async function CollectionPage({ params, searchParams }: PageProps
         url: canonicalFullUrl,
         name: pageTitle,
         description: guide.metaDescription,
+        inLanguage: 'en',
+        dateModified: updatedIso,
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
+        breadcrumb: { '@id': breadcrumbId },
         mainEntity: { '@id': listId },
+        speakable: buildSpeakableJsonLd(),
       },
       {
         '@type': 'BreadcrumbList',
-        '@id': `${canonicalFullUrl}#breadcrumb`,
+        '@id': breadcrumbId,
         itemListElement: breadcrumbItems.map((item, index) => ({
           '@type': 'ListItem',
           position: index + 1,
@@ -170,13 +189,25 @@ export default async function CollectionPage({ params, searchParams }: PageProps
             ? 'https://schema.org/ItemListOrderAscending'
             : 'https://schema.org/ItemListOrderDescending',
         numberOfItems: movies.length,
-        itemListElement: movies.map((movie, index) => ({
-          '@type': 'ListItem',
-          position: (currentPage - 1) * itemsPerPage + index + 1,
-          url: absoluteUrl(moviePath(movie.slug)),
-          name: movie.title,
-          ...(movie.posterUrl ? { image: movie.posterUrl } : {}),
-        })),
+        itemListElement: movies.map((movie, index) => {
+          const movieUrl = absoluteUrl(moviePath(movie.slug));
+          const datePublished = movie.releaseDate
+            ? new Date(movie.releaseDate).toISOString().slice(0, 10)
+            : undefined;
+          return {
+            '@type': 'ListItem',
+            position: (currentPage - 1) * itemsPerPage + index + 1,
+            url: movieUrl,
+            name: movie.title,
+            item: {
+              '@type': 'Movie',
+              name: movie.title,
+              url: movieUrl,
+              ...(datePublished ? { datePublished } : {}),
+              ...(movie.posterUrl ? { image: movie.posterUrl } : {}),
+            },
+          };
+        }),
       },
       ...(faqNode ? [faqNode] : []),
     ],
@@ -262,6 +293,25 @@ export default async function CollectionPage({ params, searchParams }: PageProps
       </section>
 
       <div className="mx-auto max-w-[90rem] px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        {currentPage === 1 ? (
+          <div className="mb-7 rounded-2xl border bg-card/65 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span className="font-semibold uppercase tracking-[0.14em] text-primary">
+                Quick Watch Order Summary
+              </span>
+              <span>
+                Guide updated <time dateTime={updatedIso}>{formattedUpdated}</time>
+              </span>
+            </div>
+            <p
+              data-speakable="summary"
+              className="mt-2 max-w-[75ch] text-sm leading-6 text-foreground/90 sm:text-base sm:leading-7"
+            >
+              {guide.quickAnswer}
+            </p>
+          </div>
+        ) : null}
+
         {/* Sort Controls */}
         <div className="mb-7 flex flex-wrap items-center justify-between gap-3 border-b pb-4">
           <p className="text-sm text-muted-foreground">
@@ -311,7 +361,7 @@ export default async function CollectionPage({ params, searchParams }: PageProps
                     >
                       #{position}
                     </span>
-                    <MovieCard movie={movie} priority={index < 6} />
+                    <MovieCard movie={movie} headingLevel="h2" />
                   </div>
                 );
               })}
@@ -323,8 +373,8 @@ export default async function CollectionPage({ params, searchParams }: PageProps
               totalItems={totalMovies}
             />
 
-            {/* Quick Chronological Checklist Table */}
-            {currentPage === 1 && movies.length >= 2 ? (
+            {/* Quick Chronological Checklist Table (always full series & chronological regardless of ?sort=) */}
+            {currentPage === 1 && guide.chronologicalMovies.length >= 2 ? (
               <section
                 aria-labelledby="watch-order-table-heading"
                 className="mt-12 overflow-hidden rounded-2xl border bg-card/55"
@@ -334,22 +384,26 @@ export default async function CollectionPage({ params, searchParams }: PageProps
                     {guide.franchiseName} Quick Marathon Checklist
                   </h2>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Release timeline, runtime, and audience score at a glance
+                    Complete chronological release timeline, age rating, runtime, and audience score
                   </p>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
+                    <caption className="sr-only">
+                      Complete chronological watch order for all {guide.chronologicalMovies.length} {guide.franchiseName} movies with release year, age rating, runtime, and audience score
+                    </caption>
                     <thead className="border-b bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
                       <tr>
-                        <th className="px-5 py-3 font-semibold">#</th>
-                        <th className="px-5 py-3 font-semibold">Movie</th>
-                        <th className="px-5 py-3 font-semibold">Release</th>
-                        <th className="px-5 py-3 font-semibold">Runtime</th>
-                        <th className="px-5 py-3 font-semibold">Rating</th>
+                        <th scope="col" className="px-5 py-3 font-semibold">#</th>
+                        <th scope="col" className="px-5 py-3 font-semibold">Movie</th>
+                        <th scope="col" className="px-5 py-3 font-semibold">Release</th>
+                        <th scope="col" className="px-5 py-3 font-semibold">MPAA</th>
+                        <th scope="col" className="px-5 py-3 font-semibold">Runtime</th>
+                        <th scope="col" className="px-5 py-3 font-semibold">Rating</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {movies.map((movie, idx) => {
+                      {guide.chronologicalMovies.map((movie, idx) => {
                         const year = movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null;
                         return (
                           <tr key={movie.id} className="transition-colors hover:bg-muted/30">
@@ -366,6 +420,9 @@ export default async function CollectionPage({ params, searchParams }: PageProps
                               </Link>
                             </td>
                             <td className="px-5 py-3 tabular-nums text-muted-foreground">{year ?? 'TBA'}</td>
+                            <td className="px-5 py-3 text-xs font-medium text-muted-foreground">
+                              {movie.mpaaRating || '—'}
+                            </td>
                             <td className="px-5 py-3 tabular-nums text-muted-foreground">
                               {movie.runtimeMinutes ? `${movie.runtimeMinutes} min` : '—'}
                             </td>
@@ -376,6 +433,18 @@ export default async function CollectionPage({ params, searchParams }: PageProps
                         );
                       })}
                     </tbody>
+                    {guide.marathonLabel ? (
+                      <tfoot className="border-t bg-muted/40 text-xs font-semibold text-foreground">
+                        <tr>
+                          <td colSpan={4} className="px-5 py-3">
+                            Total Marathon ({guide.chronologicalMovies.length} {guide.chronologicalMovies.length === 1 ? 'film' : 'films'})
+                          </td>
+                          <td colSpan={2} className="px-5 py-3 tabular-nums">
+                            {guide.marathonLabel} ({guide.totalRuntimeMinutes.toLocaleString('en-US')} min)
+                          </td>
+                        </tr>
+                      </tfoot>
+                    ) : null}
                   </table>
                 </div>
               </section>
@@ -388,10 +457,10 @@ export default async function CollectionPage({ params, searchParams }: PageProps
                   Frequently asked questions
                 </h2>
                 <div className="divide-y overflow-hidden rounded-2xl border bg-card/50">
-                  {guide.faqs.map((faq, index) => (
+                  {guide.faqs.map((faq) => (
                     <details
                       key={faq.question}
-                      open={index === 0}
+                      open
                       className="group/faq px-5 py-4 transition-colors open:bg-card/90"
                     >
                       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">

@@ -21,13 +21,13 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
 
   return SeoService.generateMetadata('Page', 'watchlist', {
     title: isShared
-      ? `Shared Movie Watchlist (${sharedIds.length} ${sharedIds.length === 1 ? 'Film' : 'Films'})`
-      : 'My Movie Watchlist — Save & Share Trailers Without an Account',
+      ? `Shared Watchlist (${sharedIds.length} ${sharedIds.length === 1 ? 'Film' : 'Films'})`
+      : 'My Movie Watchlist — Save & Share Trailers',
     description: isShared
       ? 'View a shared MovieFlix movie watchlist with official trailers, ratings, runtimes, and licensed streaming availability.'
-      : 'Build your personal movie watchlist right in your browser—no login required—and share your curated picks with friends via a single link.',
+      : 'Build your personal movie watchlist right in your browser with no account required and share curated picks via a single link.',
     path: '/watchlist',
-    indexable: !isShared,
+    indexable: false,
   });
 }
 

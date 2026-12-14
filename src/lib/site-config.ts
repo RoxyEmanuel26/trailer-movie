@@ -133,5 +133,8 @@ export function assertProductionSiteConfig() {
 export function normalizeMetaDescription(value: string | null | undefined, fallback: string) {
   const normalized = (value || fallback).replace(/\s+/g, ' ').trim();
   if (normalized.length <= 160) return normalized;
-  return `${normalized.slice(0, 157).trimEnd()}...`;
+  const maxSlice = normalized.slice(0, 157);
+  const lastSpace = maxSlice.lastIndexOf(' ');
+  const boundary = lastSpace >= 100 ? maxSlice.slice(0, lastSpace) : maxSlice;
+  return `${boundary.replace(/[\s,;:\-—]+$/, '').trimEnd()}...`;
 }

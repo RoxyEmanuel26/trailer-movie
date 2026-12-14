@@ -45,16 +45,16 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-4">
+    <main className="flex min-h-screen items-center justify-center bg-zinc-950 p-4">
       <Toaster richColors position="top-center" />
       <div className="w-full max-w-md space-y-8 rounded-xl border border-zinc-800 bg-zinc-900/50 p-8 shadow-xl backdrop-blur-xl">
         <div className="text-center">
           <div className="flex justify-center text-white">
             <MovieFlixLogo markClassName="h-11 w-11" wordmarkClassName="text-2xl" />
           </div>
-          <h2 className="mt-6 text-3xl font-bold tracking-tight text-zinc-100">
+          <h1 className="mt-6 text-3xl font-bold tracking-tight text-zinc-100">
             MovieFlix Studio
-          </h2>
+          </h1>
           <p className="mt-2 text-sm text-zinc-400">
             Sign in to manage the MovieFlix catalog
           </p>
@@ -108,6 +108,6 @@ export default function LoginPage() {
           </div>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

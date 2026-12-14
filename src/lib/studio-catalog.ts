@@ -479,7 +479,7 @@ export function buildStudioFaqs(input: {
       ? [
           {
             question: `What are the most popular ${input.studio.name} movies to watch?`,
-            answer: `Popular ${input.studio.name} titles on MovieFlix include ${topList}. Open any title to watch its official trailer, check audience ratings, and see where it streams in your region.`,
+            answer: `Popular ${input.studio.name} titles on MovieFlix include ${topList}. Open any title to watch its official trailer, check audience ratings, and compare licensed streaming availability in your region.`,
           },
         ]
       : []),

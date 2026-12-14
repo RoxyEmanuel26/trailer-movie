@@ -46,12 +46,20 @@ const nextConfig: NextConfig = {
   },
   poweredByHeader: false,
   async headers() {
-    const baseCsp = `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://s.ytimg.com https://static.cloudflareinsights.com; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://image.tmdb.org https://i.ytimg.com; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com${sentryConnectOrigin ? ` ${sentryConnectOrigin}` : ''}`;
+    const extraAdOrigins = (process.env.NEXT_PUBLIC_AD_CSP_ORIGINS || '')
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter((s) => /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(s))
+      .join(' ');
+    const adOriginSuffix = extraAdOrigins ? ` ${extraAdOrigins}` : '';
+    const baseCsp = `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://s.ytimg.com https://static.cloudflareinsights.com${adOriginSuffix}; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com${adOriginSuffix}; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://image.tmdb.org https://i.ytimg.com${adOriginSuffix}; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com${sentryConnectOrigin ? ` ${sentryConnectOrigin}` : ''}${adOriginSuffix}`;
     // Cache headers for OG PNGs are emitted dynamically by `src/lib/og-image.ts`
     // so 403 Origin Gate responses and degraded DB fallbacks never leak `public, max-age=3600`.
     const ogImageHeaders = [
       { key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' },
     ];
+    const siteBase = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.movieflix.site').replace(/\/+$/, '');
+    const agentLinkHeader = `<${siteBase}/llms.txt>; rel="alternate"; type="text/plain"; title="LLMs Guide", <${siteBase}/llms-full.txt>; rel="alternate"; type="text/markdown"; title="LLMs Full Catalog"`;
 
     return [
       {
@@ -81,6 +89,27 @@ const nextConfig: NextConfig = {
             key: 'Cross-Origin-Resource-Policy',
             value: 'same-site',
           },
+        ],
+      },
+      {
+        source: '/((?!embed(?:/|$)|api(?:/|$)|admin(?:/|$)|_next(?:/|$)).*)',
+        headers: [
+          {
+            key: 'Link',
+            value: agentLinkHeader,
+          },
+        ],
+      },
+      {
+        source: '/(llms\\.txt|llms-full\\.txt|feed\\.xml|sitemap\\.xml)',
+        headers: [
+          { key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' },
+        ],
+      },
+      {
+        source: '/sitemaps/:path*',
+        headers: [
+          { key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' },
         ],
       },
       {

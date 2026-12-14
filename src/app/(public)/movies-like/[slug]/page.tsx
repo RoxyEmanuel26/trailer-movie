@@ -7,6 +7,7 @@ import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { moviePath } from '@/lib/public-routes';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 import { buildFaqJsonLd } from '@/lib/movie-aeo';
 import {
@@ -101,6 +102,14 @@ export default async function MoviesLikePage({ params }: PageProps) {
   ];
 
   const listId = `${canonicalFullUrl}#recommendations`;
+  const breadcrumbId = `${canonicalFullUrl}#breadcrumb`;
+  const updatedIso = movie.updatedAt.toISOString();
+  const formattedUpdated = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(movie.updatedAt);
   const faqNode = content.faqs.length > 0 ? buildFaqJsonLd(canonicalFullUrl, content.faqs) : null;
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -111,14 +120,17 @@ export default async function MoviesLikePage({ params }: PageProps) {
         url: canonicalFullUrl,
         name: content.heading,
         description: content.metaDescription,
-        dateModified: movie.updatedAt.toISOString(),
+        inLanguage: 'en',
+        dateModified: updatedIso,
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
+        breadcrumb: { '@id': breadcrumbId },
         mainEntity: { '@id': listId },
+        speakable: buildSpeakableJsonLd(),
       },
       {
         '@type': 'BreadcrumbList',
-        '@id': `${canonicalFullUrl}#breadcrumb`,
+        '@id': breadcrumbId,
         itemListElement: breadcrumbItems.map((item, idx) => ({
           '@type': 'ListItem',
           position: idx + 1,
@@ -131,13 +143,25 @@ export default async function MoviesLikePage({ params }: PageProps) {
         '@id': listId,
         name: `Best Movies Like ${content.titleWithYear}`,
         numberOfItems: analyzed.length,
-        itemListElement: analyzed.map((item, idx) => ({
-          '@type': 'ListItem',
-          position: idx + 1,
-          name: item.movie.title,
-          url: absoluteUrl(moviePath(item.movie.slug)),
-          ...(item.movie.posterUrl ? { image: item.movie.posterUrl } : {}),
-        })),
+        itemListElement: analyzed.map((item, idx) => {
+          const itemUrl = absoluteUrl(moviePath(item.movie.slug));
+          const datePublished = item.movie.releaseDate
+            ? new Date(item.movie.releaseDate).toISOString().slice(0, 10)
+            : undefined;
+          return {
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: item.movie.title,
+            url: itemUrl,
+            item: {
+              '@type': 'Movie',
+              name: item.movie.title,
+              url: itemUrl,
+              ...(datePublished ? { datePublished } : {}),
+              ...(item.movie.posterUrl ? { image: item.movie.posterUrl } : {}),
+            },
+          };
+        }),
       },
       ...(faqNode ? [faqNode] : []),
     ],
@@ -202,8 +226,14 @@ export default async function MoviesLikePage({ params }: PageProps) {
                 <span className="font-normal text-muted-foreground">({content.sourceYear})</span>
               ) : null}
             </h1>
-            <p className="mt-3 max-w-[68ch] text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
+            <p
+              data-speakable="summary"
+              className="mt-3 max-w-[68ch] text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7"
+            >
               {content.intro}
+            </p>
+            <p className="mt-2.5 text-xs text-muted-foreground">
+              Comparison updated <time dateTime={updatedIso}>{formattedUpdated}</time>
             </p>
 
             <div className="mt-5 flex flex-wrap items-center gap-2.5">
@@ -260,9 +290,9 @@ export default async function MoviesLikePage({ params }: PageProps) {
                   {item.movie.posterUrl ? (
                     <Image
                       src={item.movie.posterUrl}
-                      alt={`${item.movie.title} poster`}
+                      alt={`${item.movie.title}${item.year ? ` (${item.year})` : ''} official movie poster`}
                       fill
-                      priority={idx < 4}
+                      priority={idx < 2}
                       sizes="112px"
                       className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
@@ -342,22 +372,48 @@ export default async function MoviesLikePage({ params }: PageProps) {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
+            <caption className="sr-only">
+              Side-by-side comparison of movies similar to {content.titleWithYear}, including release year, rating, runtime delta, theme overlap, and licensed streaming platforms
+            </caption>
             <thead className="border-b bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="px-5 py-3 font-semibold">#</th>
-                <th className="px-5 py-3 font-semibold">Movie</th>
-                <th className="px-5 py-3 font-semibold">Year</th>
-                <th className="px-5 py-3 font-semibold">Rating</th>
-                <th className="px-5 py-3 font-semibold">Runtime</th>
-                <th className="px-5 py-3 font-semibold">Why It Matches</th>
-                <th className="px-5 py-3 font-semibold">Streaming</th>
+                <th scope="col" className="px-4 py-3 font-semibold">#</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Movie</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Year</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Rating</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Runtime</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Runtime Delta</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Why It Matches</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Streaming</th>
               </tr>
             </thead>
             <tbody className="divide-y">
+              <tr className="bg-primary/[0.06]">
+                <td className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-primary">Ref</td>
+                <td className="px-4 py-3 font-semibold">
+                  <Link href={sourceWatchPath} prefetch={false} className="text-foreground hover:text-primary hover:underline">
+                    {movie.title}
+                  </Link>
+                </td>
+                <td className="px-4 py-3 tabular-nums text-muted-foreground">{content.sourceYear ?? '—'}</td>
+                <td className="px-4 py-3 tabular-nums font-semibold">
+                  {movie.voteAverage && movie.voteAverage > 0 ? `${movie.voteAverage.toFixed(1)}/10` : '—'}
+                </td>
+                <td className="px-4 py-3 tabular-nums text-muted-foreground">
+                  {movie.runtimeMinutes ? `${movie.runtimeMinutes} min` : '—'}
+                </td>
+                <td className="px-4 py-3 text-xs font-medium text-primary">Baseline</td>
+                <td className="px-4 py-3 text-xs text-muted-foreground">Reference film for comparison</td>
+                <td className="px-4 py-3 text-xs text-muted-foreground">
+                  <Link href={sourceWatchPath} prefetch={false} className="font-medium text-primary hover:underline">
+                    View details
+                  </Link>
+                </td>
+              </tr>
               {analyzed.map((item, idx) => (
                 <tr key={item.movie.id} className="transition-colors hover:bg-muted/30">
-                  <td className="px-5 py-3 font-semibold tabular-nums text-muted-foreground">{idx + 1}</td>
-                  <td className="px-5 py-3 font-medium">
+                  <td className="px-4 py-3 font-semibold tabular-nums text-muted-foreground">{idx + 1}</td>
+                  <td className="px-4 py-3 font-medium">
                     <Link
                       href={moviePath(item.movie.slug)}
                       prefetch={false}
@@ -366,15 +422,18 @@ export default async function MoviesLikePage({ params }: PageProps) {
                       {item.movie.title}
                     </Link>
                   </td>
-                  <td className="px-5 py-3 tabular-nums text-muted-foreground">{item.year ?? '—'}</td>
-                  <td className="px-5 py-3 tabular-nums">
+                  <td className="px-4 py-3 tabular-nums text-muted-foreground">{item.year ?? '—'}</td>
+                  <td className="px-4 py-3 tabular-nums">
                     {item.movie.voteAverage && item.movie.voteAverage > 0 ? `${item.movie.voteAverage.toFixed(1)}/10` : '—'}
                   </td>
-                  <td className="px-5 py-3 tabular-nums text-muted-foreground">
+                  <td className="px-4 py-3 tabular-nums text-muted-foreground">
                     {item.movie.runtimeMinutes ? `${item.movie.runtimeMinutes} min` : '—'}
                   </td>
-                  <td className="px-5 py-3 text-xs text-muted-foreground">{item.reasonText}</td>
-                  <td className="px-5 py-3 text-xs text-muted-foreground">
+                  <td className="px-4 py-3 whitespace-nowrap text-xs text-muted-foreground">
+                    {item.runtimeComparison ?? '—'}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-muted-foreground">{item.reasonText}</td>
+                  <td className="px-4 py-3 text-xs text-muted-foreground">
                     {item.providerNames.length > 0 ? item.providerNames.slice(0, 3).join(', ') : 'Check page'}
                   </td>
                 </tr>
@@ -391,10 +450,10 @@ export default async function MoviesLikePage({ params }: PageProps) {
             Frequently asked questions
           </h2>
           <div className="divide-y overflow-hidden rounded-2xl border bg-card/50">
-            {content.faqs.map((faq, index) => (
+            {content.faqs.map((faq) => (
               <details
                 key={faq.question}
-                open={index === 0}
+                open
                 className="group/faq px-5 py-4 transition-colors open:bg-card/90"
               >
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">

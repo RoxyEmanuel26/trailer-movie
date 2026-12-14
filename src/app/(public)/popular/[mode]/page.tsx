@@ -5,6 +5,7 @@ import { Flame, Calendar, Sparkles } from 'lucide-react';
 import { CatalogPage } from '@/components/public/CatalogPage';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
+import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { getPopularCatalogItem, POPULAR_CATALOG, type PopularMode } from '@/lib/public-catalog';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
 import { catalogInsightFacts } from '@/lib/catalog-insights';
@@ -107,25 +108,23 @@ function buildPopularRelatedLinks(mode: PopularMode): RelatedGuideLink[] {
   return all.filter((link) => link.href !== `/popular/${mode}`).slice(0, 6);
 }
 
-export function generateStaticParams() {
-  return POPULAR_CATALOG.map(({ slug }) => ({ mode: slug }));
-}
-
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const [{ mode }, query] = await Promise.all([params, searchParams]);
   const item = getPopularCatalogItem(mode);
   if (!item) notFound();
 
   if (item.slug === 'trending') {
+    const trendingPage = parseStrictPage(query.page);
+    if (!trendingPage || trendingPage > 1) notFound();
     const window = parseTrendingWindow(query.window);
     const live = await MovieService.getLiveTrendingCatalog(window, 40);
     const year = new Date().getUTCFullYear();
     const title =
       window === 'week'
-        ? `Trending Movies This Week (${year}) — Official Trailers & Streaming Guide`
+        ? `Trending Movies This Week (${year})`
         : window === 'theaters'
-          ? `Now Playing in Theaters (${year}) — Official Trailers & Cast`
-          : `Trending Movies Today (${year}) — Top Official Trailers & Streaming Guide`;
+          ? `Now Playing in Theaters (${year})`
+          : `Trending Movies Today (${year}) & Trailers`;
 
     return SeoService.generateMetadata('PopularCatalog', mode, {
       title,
@@ -154,7 +153,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     'latest-releases': 'Latest Movie Releases',
   };
   return SeoService.generateMetadata('PopularCatalog', mode, {
-    title: `${titleBySlug[item.slug] || `${item.label} Movies`}${page > 1 ? ` — Page ${page}` : ''}`,
+    title: titleBySlug[item.slug] || `${item.label} Movies`,
     description: item.description,
     path: pagePath(`/popular/${item.slug}`, page),
     useRouteOpenGraphImage: true,
@@ -167,6 +166,8 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
   if (!item) notFound();
 
   if (item.slug === 'trending') {
+    const trendingPage = parseStrictPage(query.page);
+    if (!trendingPage || trendingPage > 1) notFound();
     const window = parseTrendingWindow(query.window);
     const live = await MovieService.getLiveTrendingCatalog(window, 40);
     const now = new Date();
@@ -226,8 +227,10 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
         currentPage={1}
         itemsPerPage={40}
         breadcrumbs={[{ name: 'Popular', path: '/popular' }]}
-        dateModified={live.fetchedAt || now.toISOString()}
+        dateModified={live.fetchedAt || null}
         itemListOrder="ascending"
+        showSummaryTable
+        summaryTableTitle={`Top ${Math.min(10, live.movies.length)} ${heading}`}
         headerControls={headerControls}
         getCardBadge={(movie, index) => {
           const rankLabel = `#${index + 1}`;
@@ -257,7 +260,7 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
   const currentPage = parseStrictPage(query.page);
   if (!currentPage) notFound();
   const itemsPerPage = 24;
-  const [{ data: movies, total }, stats] = await Promise.all([
+  const [{ data: movies, total }, stats, dbLastModified] = await Promise.all([
     item.slug === 'top-rated'
       ? MovieService.getPublicTopRatedPage(currentPage, itemsPerPage)
       : MovieService.getPublicCatalogPage({
@@ -270,6 +273,7 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
       ...(item.slug === 'latest-releases' ? { latestReleasesOnly: true } : {}),
       ...(item.slug === 'top-rated' ? { minimumVotes: 50 } : {}),
     }),
+    SeoRepository.getHomepageLastModified().catch(() => null),
   ]);
   if (isPageOutOfRange(currentPage, total, itemsPerPage)) notFound();
   const insightFacts = catalogInsightFacts(
@@ -287,8 +291,10 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
       totalMovies={total}
       currentPage={currentPage}
       breadcrumbs={[{ name: 'Popular', path: '/popular' }]}
-      dateModified={new Date().toISOString()}
+      dateModified={dbLastModified ? dbLastModified.toISOString() : null}
       itemListOrder="descending"
+      showSummaryTable
+      summaryTableTitle={`Top ${Math.min(10, movies.length)} ${item.label} Movies`}
       facts={[
         ...(item.slug === 'top-rated'
           ? [

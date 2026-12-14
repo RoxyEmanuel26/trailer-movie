@@ -1,6 +1,10 @@
 import type { MovieFaqItem } from './movie-aeo';
 import type { OriginCatalogItem } from './public-catalog';
 import type { StreamingCatalogItem } from './streaming-catalog';
+import {
+  MIN_INDEXABLE_TERRITORY_STREAMING_MOVIES,
+  type Tier1CountryMeta,
+} from './tier1-geo';
 
 export const MIN_INDEXABLE_GUIDE_MOVIES = 10;
 export const MIN_VISIBLE_GUIDE_MOVIES = 3;
@@ -28,6 +32,7 @@ export interface RelatedGuideLink {
 const ORIGIN_ADJECTIVE_MAP: Record<string, string> = {
   'united-states-english': 'US & English',
   australia: 'Australian',
+  'new-zealand': 'New Zealand',
   'china-mandarin': 'Chinese',
   'france-french': 'French',
   'germany-german': 'German',
@@ -41,10 +46,18 @@ const ORIGIN_ADJECTIVE_MAP: Record<string, string> = {
   nordic: 'Nordic',
   belgium: 'Belgian',
   'netherlands-dutch': 'Dutch',
+  switzerland: 'Swiss',
+  austria: 'Austrian',
+  iceland: 'Icelandic',
+  luxembourg: 'Luxembourgish',
   'poland-polish': 'Polish',
   'japan-japanese': 'Japanese',
   canada: 'Canadian',
   'south-korea-korean': 'Korean',
+  singapore: 'Singaporean',
+  israel: 'Israeli',
+  'united-arab-emirates': 'Emirati',
+  'saudi-arabia': 'Saudi',
   'malaysia-malay': 'Malaysian',
   'mexico-spanish': 'Mexican & Spanish',
   'philippines-filipino': 'Filipino',
@@ -87,11 +100,11 @@ export function buildStreamingGenreGuide(
   const highlights = formatHighlightTitles(stats);
   const yearRange = formatYearRange(stats);
 
-  const metaTitle = `Best ${genre.name} Movies on ${streaming.label}${page > 1 ? ` — Page ${page}` : ''}`;
+  const metaTitle = `Best ${genre.name} Movies on ${streaming.label}`;
   const heading = `${genre.name} movies on ${streaming.label}`;
   const metaDescription = highlights
-    ? `Browse ${countText} ${genre.name.toLowerCase()} movies on ${streaming.label}, including ${highlights}. Watch official trailers, explore cast, ratings, and availability.`
-    : `Browse ${countText} ${genre.name.toLowerCase()} movies available on ${streaming.label}, complete with official trailers, cast profiles, ratings, and release guides.`;
+    ? `Browse ${countText} ${genre.name.toLowerCase()} movies on ${streaming.label}, including ${highlights}. Official trailers, cast, ratings, and availability.`
+    : `Browse ${countText} ${genre.name.toLowerCase()} movies on ${streaming.label} with official trailers, cast profiles, ratings, and release guides.`;
   const intro =
     `Explore ${countText} published ${genre.name.toLowerCase()} films listed on ${streaming.label}` +
     `${yearRange ? ` spanning ${yearRange}` : ''}` +
@@ -137,11 +150,11 @@ export function buildGenreYearGuide(
   const currentYear = new Date().getUTCFullYear();
   const eraWord = year > currentYear ? 'Upcoming' : year === currentYear ? 'New' : 'Best';
 
-  const metaTitle = `${eraWord} ${genre.name} Movies of ${year}${page > 1 ? ` — Page ${page}` : ''}`;
+  const metaTitle = `${eraWord} ${genre.name} Movies of ${year}`;
   const heading = `${genre.name} movies of ${year}`;
   const metaDescription = highlights
-    ? `Explore ${countText} ${genre.name.toLowerCase()} movies from ${year}, including ${highlights}. Watch official trailers, compare ratings, cast, and where to stream.`
-    : `Browse ${countText} ${genre.name.toLowerCase()} movies released in ${year} on MovieFlix with official trailers, cast credits, audience ratings, and streaming guides.`;
+    ? `Explore ${countText} ${genre.name.toLowerCase()} movies from ${year}, including ${highlights}. Official trailers, ratings, cast, and streaming options.`
+    : `Browse ${countText} ${genre.name.toLowerCase()} movies from ${year} on MovieFlix with official trailers, cast credits, ratings, and streaming guides.`;
   const intro =
     `Discover ${countText} published ${genre.name.toLowerCase()} films released in ${year}` +
     `${highlights ? `, led by ${highlights}` : ''}. ` +
@@ -186,11 +199,11 @@ export function buildOriginGenreGuide(
   const highlights = formatHighlightTitles(stats);
   const yearRange = formatYearRange(stats);
 
-  const metaTitle = `Best ${adjective} ${genre.name} Movies${page > 1 ? ` — Page ${page}` : ''}`;
+  const metaTitle = `Best ${adjective} ${genre.name} Movies`;
   const heading = `${adjective} ${genre.name.toLowerCase()} movies`;
   const metaDescription = highlights
-    ? `Discover ${countText} ${adjective} ${genre.name.toLowerCase()} movies, including ${highlights}. Watch official trailers, check cast, ratings, and streaming platforms.`
-    : `Browse ${countText} ${adjective} ${genre.name.toLowerCase()} movies on MovieFlix with official trailers, cast filmographies, ratings, and viewing options.`;
+    ? `Discover ${countText} ${adjective} ${genre.name.toLowerCase()} movies, including ${highlights}. Official trailers, cast, ratings, and streaming.`
+    : `Browse ${countText} ${adjective} ${genre.name.toLowerCase()} movies on MovieFlix with official trailers, cast filmographies, ratings, and guides.`;
   const intro =
     `Explore ${countText} published ${genre.name.toLowerCase()} movies connected to ${origin.label} by production country or spoken language` +
     `${yearRange ? ` (${yearRange})` : ''}` +
@@ -217,6 +230,65 @@ export function buildOriginGenreGuide(
     intro,
     faqs,
     indexable: total >= MIN_INDEXABLE_GUIDE_MOVIES,
+  };
+}
+
+export function buildStreamingTerritoryGuide(
+  streaming: StreamingCatalogItem,
+  territory: Tier1CountryMeta,
+  stats: FacetGuideStats,
+  total: number,
+  page = 1,
+) {
+  const countText = total.toLocaleString('en-US');
+  const highlights = formatHighlightTitles(stats);
+  const yearRange = formatYearRange(stats);
+  const topGenres = stats.dominantGenres
+    .slice(0, 3)
+    .map((g) => g.name)
+    .join(', ');
+
+  const rawTerritoryTitle = `Best Movies on ${streaming.label} ${territory.shortName}`;
+  const metaTitle =
+    rawTerritoryTitle.length <= 48
+      ? rawTerritoryTitle
+      : `${streaming.label} ${territory.shortName} Movies`;
+  const heading = `Movies on ${streaming.label} in ${territory.name}`;
+  const metaDescription = highlights
+    ? `Explore ${countText} movies on ${streaming.label} in ${territory.name}, including ${highlights}. Official trailers, cast credits, and ratings.`
+    : `Browse ${countText} movies on ${streaming.label} in ${territory.name} with official trailers, cast profiles, runtime, and audience scores.`;
+
+  const intro =
+    `MovieFlix tracks ${countText} published movies currently listed on ${streaming.label} in ${territory.name}` +
+    `${yearRange ? ` spanning ${yearRange}` : ''}` +
+    `${highlights ? `, led by popular titles such as ${highlights}` : ''}.` +
+    `${topGenres ? ` Top genres in the ${territory.shortName} lineup include ${topGenres}.` : ''} ` +
+    `Every title links to its official YouTube trailer, full cast credits, and regional subscription, rental, or purchase verification.`;
+
+  const faqs: MovieFaqItem[] = [
+    {
+      question: `How many movies are on ${streaming.label} in ${territory.name}?`,
+      answer: `MovieFlix currently indexes ${countText} published films with verified ${territory.name} (${territory.code}) availability on ${streaming.label} (${streaming.accessLabel.toLowerCase()}). Regional licensing updates regularly, so open any movie page to confirm live access.`,
+    },
+  ];
+  if (highlights) {
+    faqs.push({
+      question: `What are the most popular movies on ${streaming.label} ${territory.shortName} right now?`,
+      answer: `Standout movies currently listed in the ${territory.name} ${streaming.label} catalog include ${highlights}. Select any movie above to preview its official trailer, runtime, audience score, and cast.`,
+    });
+  }
+  faqs.push({
+    question: `Does ${streaming.label} in ${territory.name} have a different movie catalog from other countries?`,
+    answer: `Yes. Licensing rights differ by territory, meaning the ${territory.name} catalog on ${streaming.label} includes regional exclusives and excludes titles licensed to other broadcasters locally. MovieFlix separates availability by country code (${territory.code}) using JustWatch-attributed data.`,
+  });
+
+  return {
+    metaTitle,
+    heading,
+    metaDescription,
+    intro,
+    faqs,
+    indexable: total >= MIN_INDEXABLE_TERRITORY_STREAMING_MOVIES,
   };
 }
 

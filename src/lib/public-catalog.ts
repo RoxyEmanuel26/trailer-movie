@@ -14,6 +14,7 @@ export interface OriginCatalogItem {
   label: string;
   countryCodes: string[];
   languageCodes: string[];
+  tier?: 1 | 2;
 }
 
 export const POPULAR_CATALOG: PopularCatalogItem[] = [
@@ -43,93 +44,78 @@ export const POPULAR_CATALOG: PopularCatalogItem[] = [
   },
 ];
 
+/**
+ * Ordered with all 26 Adsterra Tier-1 GEO markets first (Americas & Oceania ->
+ * Europe -> High-CPM Asia & MENA), followed by additional world cinema hubs
+ * so every legacy `/origin/*` URL remains 200 OK.
+ */
 export const ORIGIN_CATALOG: OriginCatalogItem[] = [
+  // --- Tier-1 Americas & Oceania ---
   {
     slug: 'united-states-english',
     label: 'United States / English',
     countryCodes: ['US'],
     languageCodes: ['en'],
+    tier: 1,
   },
-  { slug: 'australia', label: 'Australia', countryCodes: ['AU'], languageCodes: [] },
+  { slug: 'canada', label: 'Canada', countryCodes: ['CA'], languageCodes: [], tier: 1 },
+  { slug: 'australia', label: 'Australia', countryCodes: ['AU'], languageCodes: [], tier: 1 },
+  { slug: 'new-zealand', label: 'New Zealand', countryCodes: ['NZ'], languageCodes: [], tier: 1 },
+
+  // --- Tier-1 Europe ---
+  { slug: 'united-kingdom', label: 'United Kingdom', countryCodes: ['GB'], languageCodes: [], tier: 1 },
+  { slug: 'ireland', label: 'Ireland', countryCodes: ['IE'], languageCodes: [], tier: 1 },
+  { slug: 'france-french', label: 'France / French', countryCodes: ['FR'], languageCodes: ['fr'], tier: 1 },
+  { slug: 'germany-german', label: 'Germany / German', countryCodes: ['DE'], languageCodes: ['de'], tier: 1 },
+  { slug: 'spain-spanish', label: 'Spain / Spanish', countryCodes: ['ES'], languageCodes: [], tier: 1 },
+  { slug: 'italy-italian', label: 'Italy / Italian', countryCodes: ['IT'], languageCodes: ['it'], tier: 1 },
   {
-    slug: 'china-mandarin',
-    label: 'China / Mandarin',
-    countryCodes: ['CN'],
-    languageCodes: ['zh'],
+    slug: 'nordic',
+    label: 'Nordic (Sweden, Norway, Denmark & Finland)',
+    countryCodes: ['SE', 'NO', 'DK', 'FI'],
+    languageCodes: ['sv', 'no', 'da', 'fi'],
+    tier: 1,
   },
-  { slug: 'france-french', label: 'France / French', countryCodes: ['FR'], languageCodes: ['fr'] },
-  {
-    slug: 'germany-german',
-    label: 'Germany / German',
-    countryCodes: ['DE'],
-    languageCodes: ['de'],
-  },
-  {
-    slug: 'hong-kong-cantonese',
-    label: 'Hong Kong / Cantonese',
-    countryCodes: ['HK'],
-    languageCodes: ['cn'],
-  },
-  {
-    slug: 'indonesia-indonesian',
-    label: 'Indonesia / Indonesian',
-    countryCodes: ['ID'],
-    languageCodes: ['id'],
-  },
-  { slug: 'india-hindi', label: 'India / Hindi', countryCodes: ['IN'], languageCodes: ['hi'] },
-  { slug: 'united-kingdom', label: 'United Kingdom', countryCodes: ['GB'], languageCodes: [] },
-  { slug: 'ireland', label: 'Ireland', countryCodes: ['IE'], languageCodes: [] },
-  { slug: 'spain-spanish', label: 'Spain / Spanish', countryCodes: ['ES'], languageCodes: [] },
-  { slug: 'italy-italian', label: 'Italy / Italian', countryCodes: ['IT'], languageCodes: ['it'] },
-  { slug: 'nordic', label: 'Nordic (Sweden, Norway & Denmark)', countryCodes: ['SE', 'NO', 'DK'], languageCodes: ['sv', 'no', 'da'] },
-  { slug: 'belgium', label: 'Belgium', countryCodes: ['BE'], languageCodes: [] },
-  { slug: 'netherlands-dutch', label: 'Netherlands / Dutch', countryCodes: ['NL'], languageCodes: ['nl'] },
-  { slug: 'poland-polish', label: 'Poland / Polish', countryCodes: ['PL'], languageCodes: ['pl'] },
+  { slug: 'netherlands-dutch', label: 'Netherlands / Dutch', countryCodes: ['NL'], languageCodes: ['nl'], tier: 1 },
+  { slug: 'belgium', label: 'Belgium', countryCodes: ['BE'], languageCodes: [], tier: 1 },
+  { slug: 'switzerland', label: 'Switzerland', countryCodes: ['CH'], languageCodes: [], tier: 1 },
+  { slug: 'austria', label: 'Austria', countryCodes: ['AT'], languageCodes: [], tier: 1 },
+  { slug: 'iceland', label: 'Iceland', countryCodes: ['IS'], languageCodes: ['is'], tier: 1 },
+  { slug: 'luxembourg', label: 'Luxembourg', countryCodes: ['LU'], languageCodes: [], tier: 1 },
+
+  // --- Tier-1 High-CPM Asia & MENA ---
   {
     slug: 'japan-japanese',
     label: 'Japan / Japanese',
     countryCodes: ['JP'],
     languageCodes: ['ja'],
+    tier: 1,
   },
-  { slug: 'canada', label: 'Canada', countryCodes: ['CA'], languageCodes: [] },
   {
     slug: 'south-korea-korean',
     label: 'South Korea / Korean',
     countryCodes: ['KR'],
     languageCodes: ['ko'],
+    tier: 1,
   },
-  {
-    slug: 'malaysia-malay',
-    label: 'Malaysia / Malay',
-    countryCodes: ['MY'],
-    languageCodes: ['ms'],
-  },
-  {
-    slug: 'mexico-spanish',
-    label: 'Mexico / Spanish',
-    countryCodes: ['MX'],
-    languageCodes: ['es'],
-  },
-  {
-    slug: 'philippines-filipino',
-    label: 'Philippines / Filipino',
-    countryCodes: ['PH'],
-    languageCodes: ['tl'],
-  },
-  {
-    slug: 'romania-romanian',
-    label: 'Romania / Romanian',
-    countryCodes: ['RO'],
-    languageCodes: ['ro'],
-  },
-  {
-    slug: 'russia-russian',
-    label: 'Russia / Russian',
-    countryCodes: ['RU'],
-    languageCodes: ['ru'],
-  },
-  { slug: 'taiwan', label: 'Taiwan', countryCodes: ['TW'], languageCodes: [] },
-  { slug: 'thailand-thai', label: 'Thailand / Thai', countryCodes: ['TH'], languageCodes: ['th'] },
+  { slug: 'singapore', label: 'Singapore', countryCodes: ['SG'], languageCodes: [], tier: 1 },
+  { slug: 'israel', label: 'Israel', countryCodes: ['IL'], languageCodes: ['he'], tier: 1 },
+  { slug: 'united-arab-emirates', label: 'United Arab Emirates', countryCodes: ['AE'], languageCodes: [], tier: 1 },
+  { slug: 'saudi-arabia', label: 'Saudi Arabia', countryCodes: ['SA'], languageCodes: [], tier: 1 },
+
+  // --- Additional World Cinema Hubs ---
+  { slug: 'poland-polish', label: 'Poland / Polish', countryCodes: ['PL'], languageCodes: ['pl'], tier: 2 },
+  { slug: 'hong-kong-cantonese', label: 'Hong Kong / Cantonese', countryCodes: ['HK'], languageCodes: ['cn'], tier: 2 },
+  { slug: 'taiwan', label: 'Taiwan', countryCodes: ['TW'], languageCodes: [], tier: 2 },
+  { slug: 'china-mandarin', label: 'China / Mandarin', countryCodes: ['CN'], languageCodes: ['zh'], tier: 2 },
+  { slug: 'india-hindi', label: 'India / Hindi', countryCodes: ['IN'], languageCodes: ['hi'], tier: 2 },
+  { slug: 'mexico-spanish', label: 'Mexico / Spanish', countryCodes: ['MX'], languageCodes: ['es'], tier: 2 },
+  { slug: 'indonesia-indonesian', label: 'Indonesia / Indonesian', countryCodes: ['ID'], languageCodes: ['id'], tier: 2 },
+  { slug: 'malaysia-malay', label: 'Malaysia / Malay', countryCodes: ['MY'], languageCodes: ['ms'], tier: 2 },
+  { slug: 'philippines-filipino', label: 'Philippines / Filipino', countryCodes: ['PH'], languageCodes: ['tl'], tier: 2 },
+  { slug: 'thailand-thai', label: 'Thailand / Thai', countryCodes: ['TH'], languageCodes: ['th'], tier: 2 },
+  { slug: 'romania-romanian', label: 'Romania / Romanian', countryCodes: ['RO'], languageCodes: ['ro'], tier: 2 },
+  { slug: 'russia-russian', label: 'Russia / Russian', countryCodes: ['RU'], languageCodes: ['ru'], tier: 2 },
 ];
 
 export function getPopularCatalogItem(slug: string) {

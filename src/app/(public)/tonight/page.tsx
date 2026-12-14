@@ -5,6 +5,7 @@ import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
 import { TonightMatcher } from '@/components/public/TonightMatcher';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, siteConfig, websiteSchemaId } from '@/lib/site-config';
 import { buildFaqJsonLd, type MovieFaqItem } from '@/lib/movie-aeo';
 import { normalizeRoomCode } from '@/lib/tonight-types';
@@ -45,10 +46,10 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
 
   return SeoService.generateMetadata('Page', 'tonight', {
     title: roomCode
-      ? `Join Movie Night Room ${roomCode} — Swipe & Match Trailers`
-      : 'Movie Night Picker & Couple Trailer Swipe Matcher',
+      ? `Join Movie Night Room ${roomCode}`
+      : 'Movie Night Picker & Trailer Swipe Matcher',
     description:
-      'Decide your next movie night pick in 30 seconds. Filter official trailers by mood, Netflix, Prime Video, Disney+, US, European & Asian cinema—or swipe live with friends to match.',
+      'Pick a movie in 30 seconds. Filter official trailers by mood, Netflix, Prime Video, Disney+, and runtime—or swipe live with friends.',
     useRouteOpenGraphImage: true,
     path: '/tonight',
     indexable: !roomCode,
@@ -74,9 +75,12 @@ export default async function TonightPickerPage({ searchParams }: PageProps) {
         name: 'MovieFlix Tonight — Movie Night Picker & Couple Matcher',
         description:
           'Interactive movie night picker and multiplayer couple/friend trailer swipe matcher covering US, European, and Asian films.',
+        inLanguage: 'en',
+        breadcrumb: { '@id': `${canonicalUrl}#breadcrumb` },
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
         mainEntity: { '@id': `${canonicalUrl}#app` },
+        speakable: buildSpeakableJsonLd(),
       },
       {
         '@type': 'WebApplication',
@@ -92,7 +96,7 @@ export default async function TonightPickerPage({ searchParams }: PageProps) {
           'Trending Now, mood, runtime, region, and licensed streaming platform filters',
           'Zero signup required',
         ],
-        screenshot: absoluteUrl('/tonight/opengraph-image'),
+        screenshot: absoluteUrl('/opengraph-image'),
         offers: {
           '@type': 'Offer',
           price: '0',
@@ -101,6 +105,7 @@ export default async function TonightPickerPage({ searchParams }: PageProps) {
         description:
           'Interactive movie night picker and multiplayer couple/friend trailer swipe matcher covering US, European, and Asian films.',
         publisher: { '@id': organizationSchemaId() },
+        inLanguage: 'en',
         isPartOf: { '@id': websiteSchemaId() },
       },
       {
@@ -140,7 +145,7 @@ export default async function TonightPickerPage({ searchParams }: PageProps) {
         <h1 className="text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
           What to Watch Tonight?
         </h1>
-        <p className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
+        <p data-speakable="summary" className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
           End 30 minutes of scrolling. Filter by mood, streaming service, runtime, and US, European, or Asian cinema—or invite your partner or friend to swipe trailers until you match.
         </p>
       </header>
@@ -157,10 +162,10 @@ export default async function TonightPickerPage({ searchParams }: PageProps) {
           Frequently asked questions
         </h2>
         <div className="divide-y overflow-hidden rounded-2xl border bg-card/50">
-          {TONIGHT_FAQS.map((faq, index) => (
+          {TONIGHT_FAQS.map((faq) => (
             <details
               key={faq.question}
-              open={index === 0}
+              open
               className="group/faq px-5 py-4 transition-colors open:bg-card/90"
             >
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">

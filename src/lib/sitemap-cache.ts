@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { serializeSitemap, serializeSitemapIndex, type SitemapEntry, type SitemapIndexItem } from './sitemap-xml';
 
 const DEFAULT_CACHE_DIR = path.join(process.cwd(), '.cache', 'sitemaps');
-export const SITEMAP_SNAPSHOT_VERSION = 'v6';
+export const SITEMAP_SNAPSHOT_VERSION = 'v7';
 export const STABLE_SITEMAP_SHARD_MAX_AGE_MS = 6 * 3_600_000;
 const inFlightSitemapGenerators = new Map<string, Promise<{ xml: string; stale: boolean }>>();
 
@@ -116,10 +116,10 @@ export async function warmSitemapSnapshots(input: WarmSitemapSnapshotsInput) {
     { url: `${baseUrl}/sitemaps/core`, ...(coreLastMod ? { lastModified: coreLastMod } : {}) },
   ];
   for (let page = 0; page < moviePageCount; page += 1) {
-    const isNewestMovieShard = page === moviePageCount - 1;
+    const isHottestMovieShard = page === 0;
     items.push({
       url: `${baseUrl}/sitemaps/movies-${page}`,
-      ...(isNewestMovieShard && coreLastMod ? { lastModified: coreLastMod } : {}),
+      ...(isHottestMovieShard && coreLastMod ? { lastModified: coreLastMod } : {}),
     });
   }
   for (let page = 0; page < moviesLikePageCount; page += 1) {
