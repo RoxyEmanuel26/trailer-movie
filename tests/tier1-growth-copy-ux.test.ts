@@ -31,6 +31,18 @@ import {
 } from '../src/lib/seo-indexability';
 import { SITEMAP_SNAPSHOT_VERSION } from '../src/lib/sitemap-cache';
 import {
+  AD_SLOT_FORMAT,
+  getAllowedAdCspOrigins,
+  getRuntimeAdConfig,
+  normalizeSafeAdScriptUrl,
+  resolveBannerKey,
+  resolveNativeContainerId,
+} from '../src/lib/ad-config';
+import {
+  pickDeduplicatedVisual,
+  resolveOptionalCustomHubCover,
+} from '../src/lib/services/HubVisualService';
+import {
   formatUpcomingMonthName,
   parseUpcomingMonthSlug,
   upcomingMonthPath,
@@ -261,5 +273,201 @@ describe('Tier-1 Growth, Copywriting, Video SEO & Full-Site UX Regressions', () 
 
     const moviePage = fs.readFileSync(path.join(ROOT, 'src/app/(public)/movie/[slug]/page.tsx'), 'utf8');
     assert.ok(moviePage.includes('primaryVideoGraphNode'), 'movie page must emit top-level @graph VideoObject');
+  });
+
+  it('enforces Adsterra runtime config safety, CSP split, and zero hidden/duplicate slot rules', () => {
+    // 1. Safe URL normalization accepts HTTPS and protocol-relative //, rejects unsafe schemes
+    assert.equal(
+      normalizeSafeAdScriptUrl('//pl123456.effectivegatecpm.com/abcdef123456/invoke.js'),
+      'https://pl123456.effectivegatecpm.com/abcdef123456/invoke.js',
+    );
+    assert.equal(normalizeSafeAdScriptUrl('http://insecure.example/invoke.js'), null);
+    assert.equal(normalizeSafeAdScriptUrl('javascript:alert(1)'), null);
+
+    // 2. Key & containerId extraction from invoke.js URLs
+    assert.equal(
+      resolveBannerKey('', 'https://www.highperformanceformat.com/1234567890abcdef/invoke.js'),
+      '1234567890abcdef',
+    );
+    assert.equal(
+      resolveBannerKey('', 'https://bancadeltempoidea.org/22/fdfe28fc2cd5e71f5709556ee6d86a71'),
+      'fdfe28fc2cd5e71f5709556ee6d86a71',
+    );
+    assert.equal(
+      resolveNativeContainerId('', 'https://pl123456.effectivegatecpm.com/abcdef123456/invoke.js'),
+      'container-abcdef123456',
+    );
+    assert.equal(
+      resolveNativeContainerId('', 'https://bancadeltempoidea.org/21/8cbef193d45c01b010153629b20cf10c'),
+      'container-8cbef193d45c01b010153629b20cf10c',
+    );
+
+    // 3. Runtime config + auto CSP origin extraction
+    const envMock = {
+      ADS_ENABLED: 'true',
+      AD_CSP_ORIGINS: 'https://extra-cdn.example',
+      AD_NATIVE_SCRIPT_URL: '//pl999.effectivegatecpm.com/abc123456789/invoke.js',
+      AD_NATIVE_CONTAINER_ID: 'container-abc123456789',
+      AD_BANNER_DESKTOP_SCRIPT_URL: '//www.highperformanceformat.com/desk12345678/invoke.js',
+      AD_BANNER_MOBILE_SCRIPT_URL: '//www.highperformanceformat.com/mob123456789/invoke.js',
+    };
+    const cfg = getRuntimeAdConfig(envMock);
+    assert.equal(cfg.enabled, true);
+    assert.equal(cfg.nativeUnit?.containerId, 'container-abc123456789');
+    assert.equal(cfg.desktopBanner?.key, 'desk12345678');
+    assert.equal(cfg.desktopBanner?.width, 728);
+    assert.equal(cfg.desktopBanner?.height, 90);
+    assert.equal(cfg.mobileBanner?.key, 'mob123456789');
+    assert.equal(cfg.mobileBanner?.width, 300);
+    assert.equal(cfg.mobileBanner?.height, 250);
+
+    const origins = getAllowedAdCspOrigins(envMock);
+    assert.ok(origins.includes('https://extra-cdn.example'));
+    assert.ok(origins.includes('https://pl999.effectivegatecpm.com'));
+    assert.ok(origins.includes('https://www.highperformanceformat.com'));
+
+    // 4. Slot format invariants: max 1 banner + 1 native on any multi-slot page
+    assert.equal(AD_SLOT_FORMAT.movie_mid, 'banner');
+    assert.equal(AD_SLOT_FORMAT.movie_bottom, 'native');
+    assert.equal(AD_SLOT_FORMAT.catalog_mid, 'banner');
+    assert.equal(AD_SLOT_FORMAT.catalog_bottom, 'native');
+    assert.equal(AD_SLOT_FORMAT.guide_mid, 'native');
+    assert.equal(AD_SLOT_FORMAT.tonight_bottom, 'banner');
+    assert.equal(AD_SLOT_FORMAT.home_mid, 'native');
+
+    // 5. CSP split & standalone packaging wiring
+    const nextConfigSrc = fs.readFileSync(path.join(ROOT, 'next.config.ts'), 'utf8');
+    assert.ok(nextConfigSrc.includes('strictCsp'), 'next.config.ts must isolate strictCsp for admin/login/embed');
+    assert.ok(nextConfigSrc.includes('publicCsp'), 'next.config.ts must define publicCsp');
+    const packSrc = fs.readFileSync(path.join(ROOT, 'scripts/package-standalone.ts'), 'utf8');
+    assert.ok(packSrc.includes('src/lib/ad-config.ts'), 'package-standalone.ts must include src/lib/ad-config.ts');
+
+    // 6. Ad-free safe zones must never render <AdSlot
+    for (const safeZone of [
+      'src/app/(public)/[info]/page.tsx',
+      'src/app/(public)/watchlist/page.tsx',
+      'src/app/embed/movie/[slug]/page.tsx',
+    ]) {
+      const content = fs.readFileSync(path.join(ROOT, safeZone), 'utf8');
+      assert.ok(!content.includes('AdSlot'), `Ad-free safe zone ${safeZone} must not render AdSlot`);
+    }
+  });
+
+  it('deduplicates hub card visuals, guards custom cover slugs, and enforces minimalist-ui invariants', () => {
+    const used = new Set<string>();
+    const sample = [
+      { id: 'm1', title: 'Dune: Part Two', backdropUrl: 'https://image.tmdb.org/t/p/w1280/dune.jpg', posterUrl: 'https://image.tmdb.org/t/p/w500/p1.jpg' },
+      { id: 'm2', title: 'Oppenheimer', backdropUrl: 'https://image.tmdb.org/t/p/w1280/opp.jpg', posterUrl: 'https://image.tmdb.org/t/p/w500/p2.jpg' },
+      { id: 'm3', title: 'Arrival', backdropUrl: 'https://image.tmdb.org/t/p/w1280/arr.jpg', posterUrl: 'https://image.tmdb.org/t/p/w500/p3.jpg' },
+    ];
+    const first = pickDeduplicatedVisual(sample, used, { posterCount: 3 });
+    const second = pickDeduplicatedVisual(sample, used, { posterCount: 2 });
+    const empty = pickDeduplicatedVisual([], used);
+    const custom = pickDeduplicatedVisual(sample, used, { customOverrideUrl: '/hubs/genres/action.webp' });
+
+    assert.equal(first.backdropUrl, 'https://image.tmdb.org/t/p/w1280/dune.jpg');
+    assert.equal(first.posterStrip.length, 3);
+    assert.equal(second.backdropUrl, 'https://image.tmdb.org/t/p/w1280/opp.jpg');
+    assert.equal(second.featuredTitle, 'Oppenheimer');
+    assert.equal(empty.backdropUrl, null);
+    assert.equal(custom.backdropUrl, '/hubs/genres/action.webp');
+
+    // Path traversal guard on optional custom covers
+    assert.equal(resolveOptionalCustomHubCover('genres', '../etc/passwd'), null);
+    assert.equal(resolveOptionalCustomHubCover('genres', 'nonexistent-slug-xyz'), null);
+
+    // Minimalist-UI invariants on EditorialHubCard & all 7 hub pages
+    const cardSrc = fs.readFileSync(path.join(ROOT, 'src/components/public/EditorialHubCard.tsx'), 'utf8');
+    assert.ok(!cardSrc.includes('lucide-react'), 'EditorialHubCard must use bespoke geometric SVG primitives instead of lucide-react');
+    assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(cardSrc), 'EditorialHubCard must not contain emojis');
+
+    for (const hubPath of [
+      'src/app/(public)/genres/page.tsx',
+      'src/app/(public)/popular/page.tsx',
+      'src/app/(public)/countries/page.tsx',
+      'src/app/(public)/years/page.tsx',
+      'src/app/(public)/streaming/page.tsx',
+      'src/app/(public)/themes/page.tsx',
+      'src/app/(public)/studios/page.tsx',
+    ]) {
+      const src = fs.readFileSync(path.join(ROOT, hubPath), 'utf8');
+      assert.ok(src.includes('HubVisualService'), `${hubPath} must hydrate real visual cards via HubVisualService`);
+      assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(src), `${hubPath} must not contain emojis`);
+    }
+
+    const popularSrc = fs.readFileSync(path.join(ROOT, 'src/app/(public)/popular/page.tsx'), 'utf8');
+    assert.ok(popularSrc.includes('highestGrossing'), '/popular must populate highest-grossing movie count');
+    assert.ok(popularSrc.includes('bento-5'), '/popular must use balanced bento-5 layout without empty 6th slot');
+  });
+
+  it('enforces homepage bottom showcase minimalist-ui invariants and preserves all 62 SEO links', () => {
+    // Path traversal guard for the new 'home' custom cover folder
+    assert.equal(resolveOptionalCustomHubCover('home', '../etc/passwd'), null);
+    assert.equal(resolveOptionalCustomHubCover('home', 'nonexistent-home-slot'), null);
+
+    const showcaseSrc = fs.readFileSync(path.join(ROOT, 'src/components/public/HomeBottomShowcase.tsx'), 'utf8');
+    assert.ok(!showcaseSrc.includes('lucide-react'), 'HomeBottomShowcase must use bespoke geometric SVGs instead of lucide-react');
+    assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(showcaseSrc), 'HomeBottomShowcase must not contain emojis');
+    assert.ok(showcaseSrc.includes('DataReportIllustration'), 'HomeBottomShowcase must include bespoke SVG chart for /stats');
+    assert.ok(showcaseSrc.includes('isTonightFan'), 'HomeBottomShowcase must include 3-poster fan card for /tonight');
+
+    // Verify all 20 streaming links, 16 studios, 16 themes, and 10 directory links remain intact
+    for (const href of [
+      '/streaming/netflix/in/us',
+      '/streaming/netflix/in/uk',
+      '/streaming/netflix/in/canada',
+      '/streaming/netflix/in/australia',
+      '/streaming/prime-video/in/us',
+      '/streaming/prime-video/in/uk',
+      '/streaming/disney-plus/in/us',
+      '/streaming/disney-plus/in/uk',
+      '/streaming/max/in/us',
+      '/streaming/netflix/in/germany',
+      '/streaming/netflix/in/france',
+      '/streaming/netflix/in/spain',
+      '/streaming/netflix/in/japan',
+      '/streaming/netflix/in/south-korea',
+      '/streaming/sky',
+      '/streaming/bbc-iplayer',
+      '/streaming/shudder',
+      '/streaming/u-next',
+      '/streaming/watcha',
+      '/streaming/viaplay',
+      '/in-theaters',
+      '/popular/trending',
+      '/upcoming',
+      '/tonight',
+      '/collections',
+      '/studios',
+      '/themes',
+      '/movies/under-90-minutes',
+      '/streaming',
+      '/stats',
+    ]) {
+      assert.ok(showcaseSrc.includes(`'${href}'`), `HomeBottomShowcase missing SEO link: ${href}`);
+    }
+
+    for (const studioSlug of [
+      'a24', 'studio-ghibli', 'blumhouse', 'marvel-studios',
+      'pixar', 'syncopy', 'warner-bros', 'universal-pictures',
+      'bbc-film', 'studiocanal', 'film4', 'working-title-films',
+      'toho', 'cj-enm', 'mappa', 'neon',
+    ]) {
+      assert.ok(showcaseSrc.includes(`'${studioSlug}'`), `HomeBottomShowcase missing studio slug: ${studioSlug}`);
+    }
+
+    for (const themeSlug of [
+      'halloween', 'christmas', 'plot-twist', 'anime',
+      'based-on-true-story', 'based-on-a-book', 'time-travel', 'cult-classics',
+      'found-footage', 'psychological-thriller', 'feel-good', 'date-night',
+      'heist', 'dystopian', 'disaster', 'cyberpunk',
+    ]) {
+      assert.ok(showcaseSrc.includes(`'${themeSlug}'`), `HomeBottomShowcase missing theme slug: ${themeSlug}`);
+    }
+
+    const homePageSrc = fs.readFileSync(path.join(ROOT, 'src/app/(public)/page.tsx'), 'utf8');
+    assert.ok(homePageSrc.includes('HubVisualService.getHomepageBottomVisuals'), 'HomePage must hydrate visuals via HubVisualService.getHomepageBottomVisuals');
+    assert.ok(homePageSrc.includes('<HomeBottomShowcase'), 'HomePage must render <HomeBottomShowcase');
+    assert.ok(homePageSrc.includes('<AdSlot slot="home_mid" />'), 'HomePage must preserve <AdSlot slot="home_mid" />');
   });
 });

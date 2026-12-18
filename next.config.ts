@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import "./src/env";
 import { assertProductionSiteConfig } from "./src/lib/site-config";
+import { getAllowedAdCspOrigins, isAdsEnabled } from "./src/lib/ad-config";
 
 assertProductionSiteConfig();
 
@@ -54,13 +55,24 @@ const nextConfig: NextConfig = {
   },
   poweredByHeader: false,
   async headers() {
-    const extraAdOrigins = (process.env.NEXT_PUBLIC_AD_CSP_ORIGINS || '')
-      .split(/[\s,]+/)
-      .map((s) => s.trim())
-      .filter((s) => /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(s))
-      .join(' ');
-    const adOriginSuffix = extraAdOrigins ? ` ${extraAdOrigins}` : '';
-    const baseCsp = `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://s.ytimg.com https://static.cloudflareinsights.com${adOriginSuffix}; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com${adOriginSuffix}; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://image.tmdb.org https://i.ytimg.com${adOriginSuffix}; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com${sentryConnectOrigin ? ` ${sentryConnectOrigin}` : ''}${adOriginSuffix}`;
+    const adsActive = isAdsEnabled();
+    // Preserve explicit NEXT_PUBLIC_AD_CSP_ORIGINS support and auto-extract configured Adsterra script origins
+    const explicitPublicOrigins = process.env.NEXT_PUBLIC_AD_CSP_ORIGINS || '';
+    const extraAdOrigins = getAllowedAdCspOrigins({
+      ...process.env,
+      NEXT_PUBLIC_AD_CSP_ORIGINS: explicitPublicOrigins,
+    }).join(' ');
+    const adOriginSuffix = adsActive && extraAdOrigins ? ` ${extraAdOrigins}` : '';
+
+    // Strict CSP for /admin/*, /login, and /embed/* (never loads third-party ad origins)
+    const strictCsp = `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://s.ytimg.com https://static.cloudflareinsights.com; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://image.tmdb.org https://i.ytimg.com; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com${sentryConnectOrigin ? ` ${sentryConnectOrigin}` : ''}`;
+
+    // Public CSP: stays identical to strictCsp when ADS_ENABLED=false; when ads are enabled,
+    // permits Adsterra's anti-adblock loader & rotating creative CDNs (HTTPS only) on public
+    // pages while keeping /admin/*, /login, and /embed/* strictly isolated under strictCsp.
+    const publicCsp = adsActive
+      ? `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:${adOriginSuffix}; frame-src 'self' https:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https:; img-src 'self' blob: data: https:; font-src 'self' data: https:; connect-src 'self' https:${sentryConnectOrigin ? ` ${sentryConnectOrigin}` : ''}${adOriginSuffix}`
+      : strictCsp;
     // Cache headers for OG PNGs are emitted dynamically by `src/lib/og-image.ts`
     // so 403 Origin Gate responses and degraded DB fallbacks never leak `public, max-age=3600`.
     const ogImageHeaders = [
@@ -133,7 +145,16 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Content-Security-Policy',
-            value: `${baseCsp}; frame-ancestors 'none'`,
+            value: `${publicCsp}; frame-ancestors 'none'`,
+          },
+        ],
+      },
+      {
+        source: '/(admin(?:/.*)?|login(?:/.*)?)',
+        headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: `${strictCsp}; frame-ancestors 'none'`,
           },
         ],
       },
@@ -142,7 +163,7 @@ const nextConfig: NextConfig = {
         headers: [
           {
             key: 'Content-Security-Policy',
-            value: `${baseCsp}; frame-ancestors *`,
+            value: `${strictCsp}; frame-ancestors *`,
           },
           {
             key: 'Cross-Origin-Resource-Policy',

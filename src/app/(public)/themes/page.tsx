@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowUpRight, Sparkles } from 'lucide-react';
 import { MovieService } from '@/lib/services/MovieService';
+import { HubVisualService } from '@/lib/services/HubVisualService';
 import { SeoService } from '@/lib/services/SeoService';
 import {
   THEME_CATALOG,
@@ -10,10 +10,20 @@ import {
 } from '@/lib/theme-catalog';
 import { MIN_INDEXABLE_GUIDE_MOVIES } from '@/lib/programmatic-guides';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { EditorialHubCard, type HubTagTone } from '@/components/public/EditorialHubCard';
+import { HubGridMotion } from '@/components/public/HubGridMotion';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 
 export const dynamic = 'force-dynamic';
+
+const THEME_CATEGORY_TAG: Record<ThemeCategory, { label: string; tone: HubTagTone }> = {
+  'seasonal-favorites': { label: 'Seasonal & Mood', tone: 'amber' },
+  'mind-bending': { label: 'Mind-Bending', tone: 'blue' },
+  'horror-thriller': { label: 'Dark & Tense', tone: 'warm' },
+  'true-stories': { label: 'True Stories', tone: 'green' },
+  'action-world': { label: 'Action & World', tone: 'neutral' },
+};
 
 export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'themes', {
@@ -25,10 +35,14 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function ThemesHubPage() {
-  const counts = await MovieService.countThemeGroups(THEME_CATALOG);
+  const [counts, visuals] = await Promise.all([
+    MovieService.countThemeGroups(THEME_CATALOG),
+    HubVisualService.getThemeVisuals(THEME_CATALOG),
+  ]);
   const visibleThemes = THEME_CATALOG.map((theme) => ({
     theme,
     count: counts.get(theme.slug) || 0,
+    visual: visuals.get(theme.slug),
   })).filter((entry) => entry.count >= MIN_INDEXABLE_GUIDE_MOVIES);
 
   const categories: ThemeCategory[] = [
@@ -80,6 +94,8 @@ export default async function ThemesHubPage() {
     ],
   };
 
+  let priorityBudget = 3;
+
   return (
     <div className="mx-auto max-w-[90rem] px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
       <JsonLd data={jsonLd} />
@@ -97,11 +113,8 @@ export default async function ThemesHubPage() {
         </span>
       </nav>
 
-      <header className="mb-10 max-w-3xl">
-        <p className="eyebrow mb-3 flex items-center gap-2">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Curated Story Tropes &amp; Subgenres</span>
-        </p>
+      <header className="mb-12 max-w-3xl">
+        <p className="eyebrow mb-3">Curated Story Tropes &amp; Subgenres</p>
         <h1 className="text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
           Movies by Theme &amp; Mood
         </h1>
@@ -110,48 +123,46 @@ export default async function ThemesHubPage() {
         </p>
       </header>
 
-      <div className="space-y-12">
+      <div className="space-y-14">
         {categories.map((catKey) => {
           const entries = visibleThemes.filter((e) => e.theme.category === catKey);
           if (entries.length === 0) return null;
+          const catTag = THEME_CATEGORY_TAG[catKey];
 
           return (
             <section key={catKey} aria-labelledby={`theme-cat-${catKey}`}>
-              <h2
-                id={`theme-cat-${catKey}`}
-                className="mb-5 border-b pb-3 text-2xl font-semibold tracking-[-0.03em] sm:text-3xl"
-              >
-                {THEME_CATEGORY_LABELS[catKey]}
-              </h2>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {entries.map(({ theme, count }) => (
-                  <Link
-                    key={theme.slug}
-                    href={`/theme/${theme.slug}`}
-                    prefetch={false}
-                    className="group flex flex-col justify-between rounded-2xl border bg-card/60 p-5 transition duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:bg-card"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-3">
-                        <h3 className="text-lg font-semibold tracking-[-0.02em] transition-colors group-hover:text-primary">
-                          {theme.label}
-                        </h3>
-                        <ArrowUpRight
-                          className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary"
-                          aria-hidden="true"
-                        />
-                      </div>
-                      <p className="mt-2.5 text-sm leading-6 text-muted-foreground">
-                        {theme.tagline}
-                      </p>
-                    </div>
-                    <p className="mt-4 text-xs font-semibold tabular-nums text-foreground">
-                      {count.toLocaleString('en-US')} {count === 1 ? 'movie' : 'movies'}
-                    </p>
-                  </Link>
-                ))}
+              <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-border/80 pb-3.5">
+                <h2
+                  id={`theme-cat-${catKey}`}
+                  className="text-2xl font-semibold tracking-[-0.03em] sm:text-3xl"
+                >
+                  {THEME_CATEGORY_LABELS[catKey]}
+                </h2>
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                  {entries.length} {entries.length === 1 ? 'theme' : 'themes'}
+                </span>
               </div>
+
+              <HubGridMotion className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+                {entries.map(({ theme, count, visual }) => {
+                  const isPriority = priorityBudget > 0;
+                  if (isPriority) priorityBudget -= 1;
+                  return (
+                    <EditorialHubCard
+                      key={theme.slug}
+                      href={`/theme/${theme.slug}`}
+                      title={theme.label}
+                      description={theme.tagline}
+                      count={count}
+                      backdropUrl={visual?.backdropUrl ?? null}
+                      featuredTitle={visual?.featuredTitle ?? null}
+                      tag={catTag}
+                      headingLevel="h3"
+                      priority={isPriority}
+                    />
+                  );
+                })}
+              </HubGridMotion>
             </section>
           );
         })}

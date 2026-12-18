@@ -14,6 +14,7 @@ import { SeoService } from '@/lib/services/SeoService';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { PersonRepository } from '@/lib/repositories/PersonRepository';
 import { EntityViewTracker } from '@/components/public/EntityViewTracker';
+import { AdSlot } from '@/components/monetization/AdSlot';
 import { moviePath } from '@/lib/public-routes';
 import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
 import { buildFaqJsonLd, formatListWithAnd, type MovieFaqItem } from '@/lib/movie-aeo';
@@ -448,6 +449,8 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
               </div>
             </section>
           )}
+
+          <AdSlot slot="guide_mid" />
 
           {personFaqs.length > 0 ? (
             <section aria-labelledby="person-faq-heading">

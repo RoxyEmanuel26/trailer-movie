@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowUpRight } from 'lucide-react';
 import { GenreService } from '@/lib/services/GenreService';
+import { HubVisualService } from '@/lib/services/HubVisualService';
 import { SeoService } from '@/lib/services/SeoService';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { EditorialHubCard } from '@/components/public/EditorialHubCard';
+import { HubGridMotion } from '@/components/public/HubGridMotion';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 
@@ -12,13 +14,18 @@ export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'genres', {
     title: 'Movie Genres: Browse All Categories',
-    description: 'Browse every movie genre on MovieFlix with official YouTube trailers, cast credits, audience ratings, and licensed regional streaming guides.',
+    description:
+      'Browse every movie genre on MovieFlix with official YouTube trailers, cast credits, audience ratings, and licensed regional streaming guides.',
     path: '/genres',
   });
 }
 
 export default async function GenresPage() {
   const genres = await GenreService.listGenresWithPublishedCounts();
+  const visuals = await HubVisualService.getGenreVisuals(
+    genres.map((g) => ({ id: g.id, slug: g.slug })),
+  );
+
   const path = '/genres';
   const fullUrl = absoluteUrl(path);
   const title = 'Every movie genre';
@@ -75,7 +82,7 @@ export default async function GenresPage() {
           Genres
         </span>
       </nav>
-      <header className="mb-8 max-w-3xl sm:mb-12">
+      <header className="mb-10 max-w-3xl sm:mb-12">
         <p className="eyebrow mb-3">Explore by mood</p>
         <h1 className="text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
           {title}
@@ -85,28 +92,27 @@ export default async function GenresPage() {
           between.
         </p>
       </header>
-      <div className="grid gap-px overflow-hidden rounded-2xl border bg-border sm:grid-cols-2 lg:grid-cols-3">
-        {genres.map((genre, index) => (
-          <Link
-            key={genre.id}
-            href={`/genre/${genre.slug}`}
-            className="group flex min-h-24 items-end justify-between bg-card p-4 transition-colors hover:bg-accent active:bg-accent sm:min-h-32 sm:p-6"
-          >
-            <div>
-              <span className="mb-4 block text-xs tabular-nums text-muted-foreground">
-                {String(index + 1).padStart(2, '0')}
-              </span>
-              <h2 className="text-xl font-semibold tracking-[-0.03em] group-hover:text-primary">
-                {genre.name}
-              </h2>
-              <p className="mt-2 text-xs font-semibold tabular-nums text-muted-foreground">
-                {genre._count.movies.toLocaleString('en-US')} {genre._count.movies === 1 ? 'movie' : 'movies'}
-              </p>
-            </div>
-            <ArrowUpRight className="h-5 w-5 text-muted-foreground transition duration-200 group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-primary" />
-          </Link>
-        ))}
-      </div>
+      <HubGridMotion className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+        {genres.map((genre, index) => {
+          const visual = visuals.get(genre.slug);
+          const cleanDescription =
+            genre.description?.trim() ||
+            `Official trailers, cast guides, and licensed streaming options for ${genre.name.toLowerCase()} movies.`;
+          return (
+            <EditorialHubCard
+              key={genre.id}
+              href={`/genre/${genre.slug}`}
+              title={genre.name}
+              description={cleanDescription}
+              count={genre._count.movies}
+              indexBadge={String(index + 1).padStart(2, '0')}
+              backdropUrl={visual?.backdropUrl ?? null}
+              featuredTitle={visual?.featuredTitle ?? null}
+              priority={index < 3}
+            />
+          );
+        })}
+      </HubGridMotion>
     </div>
   );
 }

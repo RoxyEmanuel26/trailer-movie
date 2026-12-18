@@ -8,12 +8,15 @@ import { WebVitalsTracker } from '@/components/public/WebVitalsTracker';
 import { AnalyticsConsentProvider } from '@/components/public/AnalyticsConsentProvider';
 import { QuickTrailerModalProvider } from '@/components/public/QuickTrailerModalProvider';
 import { LazyToaster } from '@/components/public/LazyToaster';
+import { AdConfigProvider } from '@/components/monetization/AdConfigProvider';
+import { getRuntimeAdConfig } from '@/lib/ad-config';
 
 export default function PublicLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const adConfig = getRuntimeAdConfig();
   return (
     <ThemeProvider
       attribute="class"
@@ -22,7 +25,8 @@ export default function PublicLayout({
       disableTransitionOnChange
     >
       <AnalyticsConsentProvider>
-        <QuickTrailerModalProvider>
+        <AdConfigProvider config={adConfig}>
+          <QuickTrailerModalProvider>
           <a href="#main-content" className="skip-link">Skip to content</a>
           <div className="site-shell relative flex min-h-screen flex-col bg-background text-foreground">
             <AnalyticsTracker />
@@ -35,7 +39,8 @@ export default function PublicLayout({
             <MobileBottomNav />
           </div>
           <LazyToaster />
-        </QuickTrailerModalProvider>
+          </QuickTrailerModalProvider>
+        </AdConfigProvider>
       </AnalyticsConsentProvider>
     </ThemeProvider>
   );

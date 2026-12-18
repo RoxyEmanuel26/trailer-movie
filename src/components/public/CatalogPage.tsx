@@ -236,7 +236,7 @@ export function CatalogPage({
       {movies.length ? (
         <section aria-label={title}>
           <div className="mb-10 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:mb-12 lg:grid-cols-6 lg:gap-y-8">
-            {movies.map((movie, index) => (
+            {movies.slice(0, 12).map((movie, index) => (
               <MovieCard
                 key={movie.id}
                 movie={movie}
@@ -245,6 +245,21 @@ export function CatalogPage({
                 badge={getCardBadge ? getCardBadge(movie, index) : cardBadges ? (cardBadges[index] ?? null) : null}
               />
             ))}
+            {movies.length > 12 ? (
+              <AdSlot slot="catalog_mid" className="col-span-full my-2" />
+            ) : null}
+            {movies.slice(12).map((movie, offset) => {
+              const index = offset + 12;
+              return (
+                <MovieCard
+                  key={movie.id}
+                  movie={movie}
+                  priority={false}
+                  headingLevel="h2"
+                  badge={getCardBadge ? getCardBadge(movie, index) : cardBadges ? (cardBadges[index] ?? null) : null}
+                />
+              );
+            })}
           </div>
           {totalMovies > itemsPerPage ? (
             <Pagination

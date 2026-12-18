@@ -436,20 +436,379 @@ function mapSqlCardRows(
 export class MovieRepository {
   static async getPopularHubCounts(now = new Date(), db: DbClient = prisma) {
     // The hub only displays counts. Do not fetch full movie relations or run
-    // Bayesian ranking just to count three links on a small connection pool.
+    // Bayesian ranking just to count rankings on a small connection pool.
     const rows = await this.runReadOnlyAggregateQuery(
       db,
       (runner) =>
-        runner.$queryRaw<Array<{ mostPopular: number; topRated: number; latestReleases: number }>>(Prisma.sql`
+        runner.$queryRaw<
+          Array<{
+            mostPopular: number;
+            topRated: number;
+            latestReleases: number;
+            highestGrossing: number;
+          }>
+        >(Prisma.sql`
           SELECT COUNT(*)::int AS "mostPopular",
             COUNT(*) FILTER (WHERE "voteAverage" IS NOT NULL AND "voteCount" >= 50)::int AS "topRated",
-            COUNT(*) FILTER (WHERE "releaseDate" <= ${now})::int AS "latestReleases"
+            COUNT(*) FILTER (WHERE "releaseDate" <= ${now})::int AS "latestReleases",
+            COUNT(*) FILTER (WHERE "revenue" >= 1)::int AS "highestGrossing"
           FROM "public"."movies"
           WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL
         `),
       30,
     );
-    return rows[0] || { mostPopular: 0, topRated: 0, latestReleases: 0 };
+    return rows[0] || { mostPopular: 0, topRated: 0, latestReleases: 0, highestGrossing: 0 };
+  }
+
+  static async getHubVisualDataPool(
+    options: {
+      providerTmdbIds: number[];
+      companyTmdbIds: number[];
+      keywordTmdbIds?: number[];
+      countryCodes?: string[];
+    },
+    db: DbClient = prisma,
+  ) {
+    const uniqueProviderIds = [...new Set(options.providerTmdbIds)].filter((n) => Number.isInteger(n) && n > 0);
+    const uniqueCompanyIds = [...new Set(options.companyTmdbIds)].filter((n) => Number.isInteger(n) && n > 0);
+    const uniqueKeywordIds = [...new Set(options.keywordTmdbIds || [])].filter((n) => Number.isInteger(n) && n > 0);
+    const uniqueCountryCodes = [...new Set((options.countryCodes || []).map((c) => c.trim().toUpperCase()))].filter(
+      (c) => /^[A-Z]{2}$/.test(c),
+    );
+
+    return this.runReadOnlyAggregateQuery(
+      db,
+      async (runner) => {
+        const now = new Date();
+        // 1. Lightweight indexed union (~550 top published movies with HD backdrops across all eras & charts)
+        const baseMovies = await runner.$queryRaw<
+          Array<{
+            id: string;
+            title: string;
+            backdropUrl: string;
+            posterUrl: string | null;
+            releaseYear: number | null;
+            runtimeMinutes: number | null;
+            popularity: number;
+            voteAverage: number;
+            voteCount: number;
+            revenue: string;
+            released: boolean;
+          }>
+        >(Prisma.sql`
+          WITH candidate_ids AS (
+            (
+              SELECT "id" FROM "public"."movies"
+              WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL AND "backdropUrl" IS NOT NULL
+              ORDER BY "popularity" DESC NULLS LAST, "id" ASC
+              LIMIT 500
+            )
+            UNION
+            (
+              SELECT "id" FROM "public"."movies"
+              WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL AND "backdropUrl" IS NOT NULL AND "revenue" >= 1
+              ORDER BY "revenue" DESC, "popularity" DESC NULLS LAST
+              LIMIT 24
+            )
+            UNION
+            (
+              SELECT "id" FROM "public"."movies"
+              WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL AND "backdropUrl" IS NOT NULL
+                AND "voteAverage" IS NOT NULL AND "voteCount" >= 50
+              ORDER BY "voteAverage" DESC, "voteCount" DESC
+              LIMIT 24
+            )
+            UNION
+            (
+              SELECT "id" FROM "public"."movies"
+              WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL AND "backdropUrl" IS NOT NULL
+                AND "releaseDate" IS NOT NULL AND "releaseDate" <= ${now}
+              ORDER BY "releaseDate" DESC, "popularity" DESC NULLS LAST
+              LIMIT 24
+            )
+            UNION
+            (
+              SELECT DISTINCT ON (EXTRACT(YEAR FROM "releaseDate")::int) "id"
+              FROM "public"."movies"
+              WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL
+                AND "backdropUrl" IS NOT NULL AND "releaseDate" IS NOT NULL
+              ORDER BY EXTRACT(YEAR FROM "releaseDate")::int DESC, "popularity" DESC NULLS LAST
+            )
+          )
+          SELECT
+            m."id",
+            m."title",
+            m."backdropUrl",
+            m."posterUrl",
+            EXTRACT(YEAR FROM m."releaseDate")::int AS "releaseYear",
+            m."runtimeMinutes",
+            COALESCE(m."popularity", 0)::double precision AS "popularity",
+            COALESCE(m."voteAverage", 0)::double precision AS "voteAverage",
+            COALESCE(m."voteCount", 0)::int AS "voteCount",
+            COALESCE(m."revenue", 0)::text AS "revenue",
+            (m."releaseDate" IS NOT NULL AND m."releaseDate" <= ${now}) AS "released"
+          FROM candidate_ids c
+          JOIN "public"."movies" m ON m."id" = c."id"
+          WHERE m."backdropUrl" IS NOT NULL
+          ORDER BY COALESCE(m."popularity", 0) DESC, m."id" ASC
+        `);
+
+        const movieIds = baseMovies.map((m) => m.id);
+        if (movieIds.length === 0) {
+          return {
+            movies: [],
+            providerLogos: new Map<number, string>(),
+            companyLogos: new Map<number, string>(),
+          };
+        }
+
+        // 2. PK-indexed relation lookups scoped strictly to the ~550 selected IDs (all <10ms)
+        const [
+          genreRows,
+          countryRows,
+          languageRows,
+          companyRows,
+          keywordRows,
+          providerRows,
+          providerLogoRows,
+          companyLogoRows,
+        ] = await Promise.all([
+          runner.$queryRaw<Array<{ movieId: string; genreId: string }>>(Prisma.sql`
+            SELECT "movieId", "genreId" FROM "public"."movie_genres"
+            WHERE "movieId" IN (${Prisma.join(movieIds)})
+          `),
+          runner.$queryRaw<Array<{ movieId: string; isoCode: string }>>(Prisma.sql`
+            SELECT mc."movieId", c."isoCode"
+            FROM "public"."movie_countries" mc
+            JOIN "public"."countries" c ON c."id" = mc."countryId"
+            WHERE mc."movieId" IN (${Prisma.join(movieIds)})
+          `),
+          runner.$queryRaw<Array<{ movieId: string; isoCode: string }>>(Prisma.sql`
+            SELECT ml."movieId", l."isoCode"
+            FROM "public"."movie_languages" ml
+            JOIN "public"."languages" l ON l."id" = ml."languageId"
+            WHERE ml."movieId" IN (${Prisma.join(movieIds)})
+          `),
+          runner.$queryRaw<Array<{ movieId: string; tmdbId: number }>>(Prisma.sql`
+            SELECT mc."movieId", pc."tmdbId"
+            FROM "public"."movie_companies" mc
+            JOIN "public"."production_companies" pc ON pc."id" = mc."companyId"
+            WHERE mc."movieId" IN (${Prisma.join(movieIds)}) AND pc."tmdbId" IS NOT NULL
+          `),
+          runner.$queryRaw<Array<{ movieId: string; tmdbId: number }>>(Prisma.sql`
+            SELECT mk."movieId", k."tmdbId"
+            FROM "public"."movie_keywords" mk
+            JOIN "public"."keywords" k ON k."id" = mk."keywordId"
+            WHERE mk."movieId" IN (${Prisma.join(movieIds)}) AND k."tmdbId" IS NOT NULL
+          `),
+          runner.$queryRaw<Array<{ movieId: string; tmdbId: number }>>(Prisma.sql`
+            SELECT DISTINCT mwpl."movieId", wp."tmdbId"
+            FROM "public"."movie_watch_provider_links" mwpl
+            JOIN "public"."watch_providers" wp ON wp."id" = mwpl."providerId"
+            WHERE mwpl."movieId" IN (${Prisma.join(movieIds)}) AND wp."tmdbId" IS NOT NULL
+          `),
+          uniqueProviderIds.length > 0
+            ? runner.$queryRaw<Array<{ tmdbId: number; logoUrl: string }>>(Prisma.sql`
+                SELECT "tmdbId", "logoUrl"
+                FROM "public"."watch_providers"
+                WHERE "tmdbId" IN (${Prisma.join(uniqueProviderIds)})
+                  AND "logoUrl" IS NOT NULL AND BTRIM("logoUrl") <> ''
+              `)
+            : Promise.resolve([]),
+          uniqueCompanyIds.length > 0
+            ? runner.$queryRaw<Array<{ tmdbId: number; logoUrl: string }>>(Prisma.sql`
+                SELECT "tmdbId", "logoUrl"
+                FROM "public"."production_companies"
+                WHERE "tmdbId" IN (${Prisma.join(uniqueCompanyIds)})
+                  AND "logoUrl" IS NOT NULL AND BTRIM("logoUrl") <> ''
+              `)
+            : Promise.resolve([]),
+        ]);
+
+        const byMovie = new Map(
+          baseMovies.map((m) => [
+            m.id,
+            {
+              ...m,
+              revenueNum: Number(m.revenue) || 0,
+              genreIds: new Set<string>(),
+              countryCodes: new Set<string>(),
+              languageCodes: new Set<string>(),
+              companyTmdbIds: new Set<number>(),
+              keywordTmdbIds: new Set<number>(),
+              providerTmdbIds: new Set<number>(),
+            },
+          ]),
+        );
+
+        for (const r of genreRows) byMovie.get(r.movieId)?.genreIds.add(r.genreId);
+        for (const r of countryRows) byMovie.get(r.movieId)?.countryCodes.add(r.isoCode.toUpperCase());
+        for (const r of languageRows) byMovie.get(r.movieId)?.languageCodes.add(r.isoCode.toLowerCase());
+        for (const r of companyRows) byMovie.get(r.movieId)?.companyTmdbIds.add(Number(r.tmdbId));
+        for (const r of keywordRows) byMovie.get(r.movieId)?.keywordTmdbIds.add(Number(r.tmdbId));
+        for (const r of providerRows) byMovie.get(r.movieId)?.providerTmdbIds.add(Number(r.tmdbId));
+
+        // 3. Targeted gap-filler for niche/regional studios, themes, countries, and streaming platforms
+        // not represented in the global Top 500 so 100% of active cards display real movie backdrops.
+        const coveredCompanies = new Set<number>();
+        const coveredKeywords = new Set<number>();
+        const coveredCountries = new Set<string>();
+        const coveredProviders = new Set<number>();
+        for (const m of byMovie.values()) {
+          for (const id of m.companyTmdbIds) coveredCompanies.add(id);
+          for (const id of m.keywordTmdbIds) coveredKeywords.add(id);
+          for (const code of m.countryCodes) coveredCountries.add(code);
+          for (const id of m.providerTmdbIds) coveredProviders.add(id);
+        }
+
+        const missingCompanyIds = uniqueCompanyIds.filter((id) => !coveredCompanies.has(id));
+        const missingKeywordIds = uniqueKeywordIds.filter((id) => !coveredKeywords.has(id));
+        const missingCountryCodes = uniqueCountryCodes.filter((code) => !coveredCountries.has(code));
+        const missingProviderIds = uniqueProviderIds.filter((id) => !coveredProviders.has(id));
+
+        type GapRow = {
+          key: string | number;
+          id: string;
+          title: string;
+          backdropUrl: string | null;
+          posterUrl: string | null;
+          releaseYear: number | null;
+          popularity: number;
+        };
+
+        const [gapCompanies, gapKeywords, gapCountries, gapProviders] = await Promise.all([
+          missingCompanyIds.length > 0
+            ? runner.$queryRaw<GapRow[]>(Prisma.sql`
+                SELECT "key", "id", "title", "backdropUrl", "posterUrl", "releaseYear", "popularity"
+                FROM (
+                  SELECT
+                    pc."tmdbId" AS "key",
+                    m."id",
+                    m."title",
+                    m."backdropUrl",
+                    m."posterUrl",
+                    EXTRACT(YEAR FROM m."releaseDate")::int AS "releaseYear",
+                    COALESCE(m."popularity", 0)::double precision AS "popularity",
+                    ROW_NUMBER() OVER (
+                      PARTITION BY pc."tmdbId"
+                      ORDER BY (m."backdropUrl" IS NULL) ASC, COALESCE(m."popularity", 0) DESC, m."id" ASC
+                    ) AS rn
+                  FROM "public"."production_companies" pc
+                  JOIN "public"."movie_companies" mc ON mc."companyId" = pc."id"
+                  JOIN "public"."movies" m ON m."id" = mc."movieId"
+                  WHERE pc."tmdbId" IN (${Prisma.join(missingCompanyIds)})
+                    AND m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
+                    AND COALESCE(m."backdropUrl", m."posterUrl") IS NOT NULL
+                ) ranked
+                WHERE rn <= 2
+              `)
+            : Promise.resolve([]),
+          missingKeywordIds.length > 0
+            ? runner.$queryRaw<GapRow[]>(Prisma.sql`
+                SELECT DISTINCT ON (k."tmdbId")
+                  k."tmdbId" AS "key",
+                  m."id",
+                  m."title",
+                  m."backdropUrl",
+                  m."posterUrl",
+                  EXTRACT(YEAR FROM m."releaseDate")::int AS "releaseYear",
+                  COALESCE(m."popularity", 0)::double precision AS "popularity"
+                FROM "public"."keywords" k
+                JOIN "public"."movie_keywords" mk ON mk."keywordId" = k."id"
+                JOIN "public"."movies" m ON m."id" = mk."movieId"
+                WHERE k."tmdbId" IN (${Prisma.join(missingKeywordIds)})
+                  AND m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
+                  AND COALESCE(m."backdropUrl", m."posterUrl") IS NOT NULL
+                ORDER BY k."tmdbId", (m."backdropUrl" IS NULL) ASC, COALESCE(m."popularity", 0) DESC, m."id" ASC
+              `)
+            : Promise.resolve([]),
+          missingCountryCodes.length > 0
+            ? runner.$queryRaw<GapRow[]>(Prisma.sql`
+                SELECT DISTINCT ON (c."isoCode")
+                  c."isoCode" AS "key",
+                  m."id",
+                  m."title",
+                  m."backdropUrl",
+                  m."posterUrl",
+                  EXTRACT(YEAR FROM m."releaseDate")::int AS "releaseYear",
+                  COALESCE(m."popularity", 0)::double precision AS "popularity"
+                FROM "public"."countries" c
+                JOIN "public"."movie_countries" mc ON mc."countryId" = c."id"
+                JOIN "public"."movies" m ON m."id" = mc."movieId"
+                WHERE c."isoCode" IN (${Prisma.join(missingCountryCodes)})
+                  AND m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
+                  AND COALESCE(m."backdropUrl", m."posterUrl") IS NOT NULL
+                ORDER BY c."isoCode", (m."backdropUrl" IS NULL) ASC, COALESCE(m."popularity", 0) DESC, m."id" ASC
+              `)
+            : Promise.resolve([]),
+          missingProviderIds.length > 0
+            ? runner.$queryRaw<GapRow[]>(Prisma.sql`
+                SELECT wp."tmdbId" AS "key", picked."id", picked."title", picked."backdropUrl", picked."posterUrl", picked."releaseYear", picked."popularity"
+                FROM "public"."watch_providers" wp
+                CROSS JOIN LATERAL (
+                  SELECT
+                    m."id",
+                    m."title",
+                    m."backdropUrl",
+                    m."posterUrl",
+                    EXTRACT(YEAR FROM m."releaseDate")::int AS "releaseYear",
+                    COALESCE(m."popularity", 0)::double precision AS "popularity"
+                  FROM "public"."movie_watch_provider_links" mwpl
+                  JOIN "public"."movies" m ON m."id" = mwpl."movieId"
+                  WHERE mwpl."providerId" = wp."id"
+                    AND m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
+                    AND COALESCE(m."backdropUrl", m."posterUrl") IS NOT NULL
+                  ORDER BY (m."backdropUrl" IS NULL) ASC, COALESCE(m."popularity", 0) DESC, m."id" ASC
+                  LIMIT 1
+                ) picked
+                WHERE wp."tmdbId" IN (${Prisma.join(missingProviderIds)})
+              `)
+            : Promise.resolve([]),
+        ]);
+
+        const ensureGapMovie = (row: GapRow) => {
+          const imageUrl = row.backdropUrl || row.posterUrl;
+          if (!imageUrl) return null;
+          let existing = byMovie.get(row.id);
+          if (!existing) {
+            existing = {
+              id: row.id,
+              title: row.title,
+              backdropUrl: imageUrl,
+              posterUrl: row.posterUrl,
+              releaseYear: row.releaseYear,
+              runtimeMinutes: null,
+              popularity: Number(row.popularity) || 0,
+              voteAverage: 0,
+              voteCount: 0,
+              revenue: '0',
+              released: true,
+              revenueNum: 0,
+              genreIds: new Set<string>(),
+              countryCodes: new Set<string>(),
+              languageCodes: new Set<string>(),
+              companyTmdbIds: new Set<number>(),
+              keywordTmdbIds: new Set<number>(),
+              providerTmdbIds: new Set<number>(),
+            };
+            byMovie.set(row.id, existing);
+          }
+          return existing;
+        };
+
+        for (const r of gapCompanies) ensureGapMovie(r)?.companyTmdbIds.add(Number(r.key));
+        for (const r of gapKeywords) ensureGapMovie(r)?.keywordTmdbIds.add(Number(r.key));
+        for (const r of gapCountries) ensureGapMovie(r)?.countryCodes.add(String(r.key).toUpperCase());
+        for (const r of gapProviders) ensureGapMovie(r)?.providerTmdbIds.add(Number(r.key));
+
+        return {
+          movies: Array.from(byMovie.values()),
+          providerLogos: new Map(providerLogoRows.map((r) => [Number(r.tmdbId), r.logoUrl])),
+          companyLogos: new Map(companyLogoRows.map((r) => [Number(r.tmdbId), r.logoUrl])),
+        };
+      },
+      30,
+    );
   }
 
   static async countOriginGroups(

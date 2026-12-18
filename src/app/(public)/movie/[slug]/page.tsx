@@ -1121,6 +1121,10 @@ export default async function MovieDetailPage({ params }: PageProps) {
             <div className="order-11 lg:order-none">
               <MovieFaqSection movieTitle={movie.title} faqs={faqs} />
             </div>
+
+            <div className="order-12 lg:order-none">
+              <AdSlot slot="movie_bottom" />
+            </div>
           </div>
         </div>
       </article>

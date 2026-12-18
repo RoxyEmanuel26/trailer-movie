@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Building2, ArrowUpRight } from 'lucide-react';
 import { MovieService } from '@/lib/services/MovieService';
+import { HubVisualService } from '@/lib/services/HubVisualService';
 import { SeoService } from '@/lib/services/SeoService';
 import {
   STUDIO_CATALOG,
@@ -9,10 +9,18 @@ import {
   type StudioRegion,
 } from '@/lib/studio-catalog';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { EditorialHubCard, type HubTagTone } from '@/components/public/EditorialHubCard';
+import { HubGridMotion } from '@/components/public/HubGridMotion';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 
 export const dynamic = 'force-dynamic';
+
+const REGION_TONE: Record<StudioRegion, { label: string; tone: HubTagTone }> = {
+  us: { label: 'Hollywood & US', tone: 'blue' },
+  europe: { label: 'European Cinema', tone: 'green' },
+  asia: { label: 'Asian & Anime', tone: 'warm' },
+};
 
 export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'studios', {
@@ -24,10 +32,14 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function StudiosHubPage() {
-  const counts = await MovieService.countStudioGroups(STUDIO_CATALOG);
+  const [counts, visuals] = await Promise.all([
+    MovieService.countStudioGroups(STUDIO_CATALOG),
+    HubVisualService.getStudioVisuals(STUDIO_CATALOG),
+  ]);
   const visibleStudios = STUDIO_CATALOG.map((studio) => ({
     studio,
     count: counts.get(studio.slug) || 0,
+    visual: visuals.get(studio.slug),
   })).filter((entry) => entry.count >= 3);
 
   const regions: StudioRegion[] = ['us', 'europe', 'asia'];
@@ -72,6 +84,8 @@ export default async function StudiosHubPage() {
     ],
   };
 
+  let priorityBudget = 3;
+
   return (
     <div className="mx-auto max-w-[90rem] px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
       <JsonLd data={jsonLd} />
@@ -89,11 +103,8 @@ export default async function StudiosHubPage() {
         </span>
       </nav>
 
-      <header className="mb-10 max-w-3xl">
-        <p className="eyebrow mb-3 flex items-center gap-2">
-          <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Global Production Houses · US, Europe &amp; Asia</span>
-        </p>
+      <header className="mb-12 max-w-3xl">
+        <p className="eyebrow mb-3">Global Production Houses · US, Europe &amp; Asia</p>
         <h1 className="text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
           Movies by Film Studio
         </h1>
@@ -102,57 +113,54 @@ export default async function StudiosHubPage() {
         </p>
       </header>
 
-      <div className="space-y-12">
+      <div className="space-y-14">
         {regions.map((regionKey) => {
           const regionMeta = STUDIO_REGION_LABELS[regionKey];
           const entries = visibleStudios.filter((e) => e.studio.region === regionKey);
           if (entries.length === 0) return null;
+          const regionTag = REGION_TONE[regionKey];
 
           return (
             <section key={regionKey} aria-labelledby={`studio-region-${regionKey}`}>
-              <div className="mb-5 border-b pb-4">
-                <h2
-                  id={`studio-region-${regionKey}`}
-                  className="text-2xl font-semibold tracking-[-0.03em] sm:text-3xl"
-                >
-                  {regionMeta.label}
-                </h2>
-                <p className="mt-1 text-sm text-muted-foreground">{regionMeta.subtitle}</p>
+              <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-border/80 pb-4">
+                <div>
+                  <h2
+                    id={`studio-region-${regionKey}`}
+                    className="text-2xl font-semibold tracking-[-0.03em] sm:text-3xl"
+                  >
+                    {regionMeta.label}
+                  </h2>
+                  <p className="mt-1 text-sm text-muted-foreground">{regionMeta.subtitle}</p>
+                </div>
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                  {entries.length} {entries.length === 1 ? 'studio' : 'studios'}
+                </span>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {entries.map(({ studio, count }) => (
-                  <Link
-                    key={studio.slug}
-                    href={`/studio/${studio.slug}`}
-                    prefetch={false}
-                    className="group flex flex-col justify-between rounded-2xl border bg-card/60 p-5 transition duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:bg-card"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h3 className="text-lg font-semibold tracking-[-0.02em] transition-colors group-hover:text-primary">
-                            {studio.name}
-                          </h3>
-                          <p className="mt-0.5 text-xs font-medium text-muted-foreground">
-                            {studio.countryLabel}
-                          </p>
-                        </div>
-                        <ArrowUpRight
-                          className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary"
-                          aria-hidden="true"
-                        />
-                      </div>
-                      <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                        {studio.tagline}
-                      </p>
-                    </div>
-                    <p className="mt-4 text-xs font-semibold tabular-nums text-foreground">
-                      {count.toLocaleString('en-US')} {count === 1 ? 'movie' : 'movies'}
-                    </p>
-                  </Link>
-                ))}
-              </div>
+              <HubGridMotion className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+                {entries.map(({ studio, count, visual }) => {
+                  const isPriority = priorityBudget > 0;
+                  if (isPriority) priorityBudget -= 1;
+                  return (
+                    <EditorialHubCard
+                      key={studio.slug}
+                      href={`/studio/${studio.slug}`}
+                      title={studio.name}
+                      subtitle={studio.countryLabel}
+                      description={studio.tagline}
+                      count={count}
+                      backdropUrl={visual?.backdropUrl ?? null}
+                      logoUrl={visual?.logoUrl ?? null}
+                      logoVariant="plate"
+                      monogramText={studio.name.length <= 10 ? studio.name.toUpperCase() : undefined}
+                      featuredTitle={visual?.featuredTitle ?? null}
+                      tag={regionTag}
+                      headingLevel="h3"
+                      priority={isPriority}
+                    />
+                  );
+                })}
+              </HubGridMotion>
             </section>
           );
         })}

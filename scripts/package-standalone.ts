@@ -102,6 +102,7 @@ async function main() {
     '.gitattributes',
     'server.js',
     'src/env.ts',
+    'src/lib/ad-config.ts',
     'src/lib/site-config.ts',
     'src/lib/tmdb-image-loader.ts',
   ];
@@ -183,6 +184,14 @@ async function main() {
     rawEnv = upsertEnvVar(rawEnv, 'SITEMAP_MAX_MOVIES_LIKE', '500', false);
     rawEnv = upsertEnvVar(rawEnv, 'BING_SITE_VERIFICATION', '', false);
     rawEnv = upsertEnvVar(rawEnv, 'NEXT_PUBLIC_ORG_SAME_AS', '', false);
+    rawEnv = upsertEnvVar(rawEnv, 'ADS_ENABLED', 'false', false);
+    rawEnv = upsertEnvVar(rawEnv, 'AD_CSP_ORIGINS', '', false);
+    rawEnv = upsertEnvVar(rawEnv, 'AD_NATIVE_SCRIPT_URL', '', false);
+    rawEnv = upsertEnvVar(rawEnv, 'AD_NATIVE_CONTAINER_ID', '', false);
+    rawEnv = upsertEnvVar(rawEnv, 'AD_BANNER_DESKTOP_KEY', '', false);
+    rawEnv = upsertEnvVar(rawEnv, 'AD_BANNER_DESKTOP_SCRIPT_URL', '', false);
+    rawEnv = upsertEnvVar(rawEnv, 'AD_BANNER_MOBILE_KEY', '', false);
+    rawEnv = upsertEnvVar(rawEnv, 'AD_BANNER_MOBILE_SCRIPT_URL', '', false);
     const releaseSha = resolveReleaseSha();
     if (releaseSha) {
       rawEnv = upsertEnvVar(rawEnv, 'APP_RELEASE_SHA', releaseSha, true);

@@ -3,11 +3,14 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowRight, CalendarClock, ChevronRight, Clapperboard, Flame, Play, Sparkles, Star } from 'lucide-react';
 import { HomepageService } from '@/lib/services/HomepageService';
+import { HubVisualService } from '@/lib/services/HubVisualService';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
 import { SectionRenderer } from '@/components/public/SectionRenderer';
 import { MovieCard } from '@/components/public/MovieCard';
 import { HorizontalScrollRail } from '@/components/public/HorizontalScrollRail';
+import { HomeBottomShowcase } from '@/components/public/HomeBottomShowcase';
+import { AdSlot } from '@/components/monetization/AdSlot';
 import { Button } from '@/components/ui/button';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { buildOrganizationJsonLd, buildSpeakableJsonLd } from '@/lib/seo-metadata';
@@ -91,7 +94,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const [discovery, upcomingSpotlight, dbLastModified] = await Promise.all([
+  const [discovery, upcomingSpotlight, dbLastModified, bottomVisuals] = await Promise.all([
     HomepageService.getSmartHomepageData(),
     MovieService.getPublicCatalogPage({
       page: 1,
@@ -100,6 +103,7 @@ export default async function HomePage() {
       orderBy: [{ popularity: 'desc' }, { releaseDate: 'asc' }, { id: 'asc' }],
     }).catch(() => ({ data: [], total: 0 })),
     SeoRepository.getHomepageLastModified().catch(() => null),
+    HubVisualService.getHomepageBottomVisuals().catch(() => null),
   ]);
   if (discovery.availability === 'unavailable') {
     const err = new Error('The movie catalog is temporarily unavailable.');
@@ -388,10 +392,10 @@ export default async function HomePage() {
       ) : null}
 
       <section className="mx-auto w-full max-w-[90rem] px-4 py-6 sm:px-6 sm:py-9 lg:px-8">
-        <div className="cinema-panel overflow-hidden rounded-2xl p-5 sm:rounded-[1.75rem] sm:p-8 lg:p-10">
+        <div className="cinema-panel overflow-hidden rounded-xl p-5 sm:p-8 lg:p-10">
           <div className="grid gap-6 lg:grid-cols-[.75fr_1.25fr] lg:items-end lg:gap-8">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Browse by genre</p>
+              <p className="eyebrow">Browse by genre</p>
               <h2 className="mt-2 text-balance text-2xl font-semibold tracking-[-0.04em] sm:text-4xl">
                 Follow the mood, not the algorithm.
               </h2>
@@ -401,7 +405,7 @@ export default async function HomePage() {
                 <Link
                   key={genre.id}
                   href={`/genre/${genre.slug}`}
-                  className="rounded-xl border border-border/80 bg-background/75 px-3 py-1.5 text-xs font-medium transition duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:text-primary active:scale-[.98] sm:px-3.5 sm:py-2 sm:text-sm"
+                  className="hub-card rounded-xl border border-border/80 bg-background/80 px-3 py-1.5 text-xs font-medium text-foreground transition duration-200 hover:border-primary/45 hover:text-primary active:scale-[.98] sm:px-3.5 sm:py-2 sm:text-sm"
                 >
                   {genre.name}
                 </Link>
@@ -411,170 +415,16 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Tier-1 Regional Streaming Guides Band */}
-      <section className="mx-auto w-full max-w-[90rem] px-4 py-3 sm:px-6 sm:py-5 lg:px-8">
-        <div className="rounded-2xl border border-border/80 bg-card/55 p-5 sm:p-7">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold tracking-[-0.025em] sm:text-2xl">
-                Licensed Streaming Catalogs by Country
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
-                Verified regional catalogs across the US, UK, Canada, Australia, Europe, Japan &amp; South Korea
-              </p>
-            </div>
-            <Link href="/streaming" prefetch={false} className="text-xs font-semibold text-primary hover:underline sm:text-sm">
-              All platforms →
-            </Link>
-          </div>
-          <div className="flex flex-wrap gap-1.5 sm:gap-2">
-            {[
-              { href: '/streaming/netflix/in/us', label: 'Netflix US' },
-              { href: '/streaming/netflix/in/uk', label: 'Netflix UK' },
-              { href: '/streaming/netflix/in/canada', label: 'Netflix Canada' },
-              { href: '/streaming/netflix/in/australia', label: 'Netflix Australia' },
-              { href: '/streaming/prime-video/in/us', label: 'Prime Video US' },
-              { href: '/streaming/prime-video/in/uk', label: 'Prime Video UK' },
-              { href: '/streaming/disney-plus/in/us', label: 'Disney+ US' },
-              { href: '/streaming/disney-plus/in/uk', label: 'Disney+ UK' },
-              { href: '/streaming/max/in/us', label: 'Max US' },
-              { href: '/streaming/netflix/in/germany', label: 'Netflix Germany' },
-              { href: '/streaming/netflix/in/france', label: 'Netflix France' },
-              { href: '/streaming/netflix/in/spain', label: 'Netflix Spain' },
-              { href: '/streaming/netflix/in/japan', label: 'Netflix Japan' },
-              { href: '/streaming/netflix/in/south-korea', label: 'Netflix South Korea' },
-              { href: '/streaming/sky', label: 'Sky & NOW UK' },
-              { href: '/streaming/bbc-iplayer', label: 'BBC iPlayer UK' },
-              { href: '/streaming/shudder', label: 'Shudder Horror' },
-              { href: '/streaming/u-next', label: 'U-NEXT Japan' },
-              { href: '/streaming/watcha', label: 'Watcha Korea' },
-              { href: '/streaming/viaplay', label: 'Viaplay Nordic' },
-            ].map((guide) => (
-              <Link
-                key={guide.href}
-                href={guide.href}
-                prefetch={false}
-                className="rounded-xl border border-border/80 bg-background/85 px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
-              >
-                {guide.label}
-              </Link>
-            ))}
-          </div>
-        </div>
-      </section>
+      {/* Single subtle below-the-fold Native Partner Picks slot */}
+      <div className="mx-auto w-full max-w-[90rem] px-4 sm:px-6 lg:px-8">
+        <AdSlot slot="home_mid" />
+      </div>
 
-      {/* Global Studios & Curated Themes Band */}
-      <section className="mx-auto w-full max-w-[90rem] px-4 py-3 sm:px-6 sm:py-5 lg:px-8">
-        <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
-          <div className="rounded-2xl border border-border/80 bg-card/55 p-5 sm:p-7">
-            <div className="mb-4 flex items-end justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold tracking-[-0.025em] sm:text-2xl">
-                  Iconic Film Studios
-                </h2>
-                <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">US · Europe · Asia</p>
-              </div>
-              <Link href="/studios" prefetch={false} className="text-xs font-semibold text-primary hover:underline sm:text-sm">
-                All {STUDIO_CATALOG.length} →
-              </Link>
-            </div>
-            <div className="flex flex-wrap gap-1.5 sm:gap-2">
-              {[
-                { slug: 'a24', label: 'A24' },
-                { slug: 'studio-ghibli', label: 'Studio Ghibli' },
-                { slug: 'blumhouse', label: 'Blumhouse' },
-                { slug: 'marvel-studios', label: 'Marvel Studios' },
-                { slug: 'pixar', label: 'Pixar' },
-                { slug: 'syncopy', label: 'Syncopy' },
-                { slug: 'warner-bros', label: 'Warner Bros.' },
-                { slug: 'universal-pictures', label: 'Universal' },
-                { slug: 'bbc-film', label: 'BBC Film' },
-                { slug: 'studiocanal', label: 'StudioCanal' },
-                { slug: 'film4', label: 'Film4' },
-                { slug: 'working-title-films', label: 'Working Title' },
-                { slug: 'toho', label: 'TOHO' },
-                { slug: 'cj-enm', label: 'CJ ENM' },
-                { slug: 'mappa', label: 'MAPPA' },
-                { slug: 'neon', label: 'NEON' },
-              ].map((studio) => (
-                <Link
-                  key={studio.slug}
-                  href={`/studio/${studio.slug}`}
-                  prefetch={false}
-                  className="rounded-xl border border-border/80 bg-background/85 px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
-                >
-                  {studio.label}
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-border/80 bg-card/55 p-5 sm:p-7">
-            <div className="mb-4 flex items-end justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold tracking-[-0.025em] sm:text-2xl">
-                  Curated Movie Themes
-                </h2>
-                <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Story tropes &amp; subgenres</p>
-              </div>
-              <Link href="/themes" prefetch={false} className="text-xs font-semibold text-primary hover:underline sm:text-sm">
-                All {THEME_CATALOG.length} →
-              </Link>
-            </div>
-            <div className="flex flex-wrap gap-1.5 sm:gap-2">
-              {[
-                { slug: 'christmas', label: 'Christmas Movies' },
-                { slug: 'halloween', label: 'Halloween Movies' },
-                { slug: 'based-on-true-story', label: 'Based on a True Story' },
-                { slug: 'based-on-a-book', label: 'Based on a Book' },
-                { slug: 'time-travel', label: 'Time Travel' },
-                { slug: 'cult-classics', label: 'Cult Classics' },
-                { slug: 'found-footage', label: 'Found Footage' },
-                { slug: 'psychological-thriller', label: 'Psychological Thriller' },
-                { slug: 'anime', label: 'Anime Movies' },
-                { slug: 'plot-twist', label: 'Plot Twist' },
-                { slug: 'feel-good', label: 'Feel-Good Movies' },
-                { slug: 'date-night', label: 'Date Night' },
-                { slug: 'heist', label: 'Heist Movies' },
-                { slug: 'dystopian', label: 'Dystopian' },
-                { slug: 'disaster', label: 'Disaster Movies' },
-                { slug: 'cyberpunk', label: 'Cyberpunk' },
-              ].map((theme) => (
-                <Link
-                  key={theme.slug}
-                  href={`/theme/${theme.slug}`}
-                  prefetch={false}
-                  className="rounded-xl border border-border/80 bg-background/85 px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
-                >
-                  {theme.label}
-                </Link>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="mx-auto w-full max-w-[90rem] px-4 pb-8 pt-4 sm:px-6 sm:pb-12 lg:px-8">
-        <div className="grid grid-cols-2 gap-3 border-t border-border/75 pt-6 sm:gap-4 md:grid-cols-3 lg:grid-cols-5">
-          {[
-            { href: '/in-theaters', title: 'Now in theaters', text: 'Current theatrical cinema releases with official YouTube trailers, cast lists, and ratings.' },
-            { href: '/popular/trending', title: 'Trending today', text: 'Live daily and weekly trending movies with official trailers and licensed streaming guides.' },
-            { href: '/upcoming', title: 'Upcoming calendar', text: 'Confirmed theatrical release dates, monthly schedules, countdowns, and official studio trailers.' },
-            { href: '/tonight', title: '30-sec movie picker', text: 'Swipe trailers solo in 30 seconds or match live with your partner or friends.' },
-            { href: '/collections', title: 'Franchises in order', text: 'Chronological watch orders and total marathon runtimes for major movie series.' },
-            { href: '/studios', title: 'Film studios', text: 'Browse filmographies from A24, Studio Ghibli, Blumhouse, Pixar, BBC Film, TOHO, and CJ ENM.' },
-            { href: '/themes', title: 'Themes & moods', text: 'Halloween, Christmas, plot twists, true stories, cult classics, heist, anime, and date night picks.' },
-            { href: '/movies/under-90-minutes', title: 'Under 90 minutes', text: 'Tight, high-impact feature films you can finish on any weeknight, plus PG-13 & family guides.' },
-            { href: '/streaming', title: 'Streaming catalogs', text: 'Compare movies on Netflix, Prime Video, Disney+, Apple TV, BBC iPlayer, Shudder, and Sky.' },
-            { href: '/stats', title: 'Cinema data report', text: 'Live benchmarks comparing streaming catalog sizes across 26 markets and runtime trends by decade.' },
-          ].map((item) => (
-            <Link key={item.href} href={item.href} prefetch={false} className="group rounded-2xl border border-border/80 bg-card/55 p-3.5 transition hover:border-primary/40 hover:bg-card sm:p-5">
-              <h2 className="text-sm font-semibold tracking-[-0.02em] group-hover:text-primary sm:text-base">{item.title}</h2>
-              <p className="mt-1.5 line-clamp-3 text-xs leading-5 text-muted-foreground sm:mt-2 sm:line-clamp-none sm:text-sm sm:leading-6">{item.text}</p>
-            </Link>
-          ))}
-        </div>
-      </section>
+      <HomeBottomShowcase
+        visuals={bottomVisuals}
+        totalStudios={STUDIO_CATALOG.length}
+        totalThemes={THEME_CATALOG.length}
+      />
     </div>
   );
 }

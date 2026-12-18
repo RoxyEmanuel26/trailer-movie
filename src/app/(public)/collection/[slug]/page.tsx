@@ -9,6 +9,7 @@ import { MovieService } from '@/lib/services/MovieService';
 import { MovieCard } from '@/components/public/MovieCard';
 import { Pagination } from '@/components/public/Pagination';
 import { HorizontalScrollRail } from '@/components/public/HorizontalScrollRail';
+import { AdSlot } from '@/components/monetization/AdSlot';
 import { FranchiseMarathonChecklist } from '@/components/public/FranchiseMarathonChecklist';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
@@ -399,6 +400,8 @@ export default async function CollectionPage({ params, searchParams }: PageProps
                 }))}
               />
             ) : null}
+
+            <AdSlot slot="guide_mid" />
 
             {/* FAQ Section */}
             {currentPage === 1 && guide.faqs.length > 0 ? (

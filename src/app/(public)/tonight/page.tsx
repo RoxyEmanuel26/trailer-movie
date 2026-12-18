@@ -4,6 +4,7 @@ import { ChevronDown, Sparkles } from 'lucide-react';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
 import { TonightMatcher } from '@/components/public/TonightMatcher';
+import { AdSlot } from '@/components/monetization/AdSlot';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, siteConfig, websiteSchemaId } from '@/lib/site-config';
@@ -155,6 +156,8 @@ export default async function TonightPickerPage({ searchParams }: PageProps) {
         initialRoomCode={initialRoomCode}
         siteUrl={siteConfig.url}
       />
+
+      <AdSlot slot="tonight_bottom" className="mt-8" />
 
       {/* FAQ Section */}
       <section aria-labelledby="tonight-faq-heading" className="mt-12 max-w-4xl sm:mt-14">

@@ -7,6 +7,7 @@ import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { MoviesLikeGrid, type MoviesLikeGridItem } from '@/components/public/MoviesLikeGrid';
+import { AdSlot } from '@/components/monetization/AdSlot';
 import { moviePath } from '@/lib/public-routes';
 import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
@@ -383,6 +384,8 @@ export default async function MoviesLikePage({ params }: PageProps) {
           </table>
         </div>
       </section>
+
+      <AdSlot slot="guide_mid" />
 
       {/* FAQ Section */}
       {content.faqs.length > 0 ? (
