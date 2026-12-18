@@ -4,6 +4,7 @@ import * as React from 'react';
 import Image from 'next/image';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ChevronLeft, ChevronRight, Expand, Image as ImageIcon, X } from 'lucide-react';
+import { HorizontalScrollRail } from '@/components/public/HorizontalScrollRail';
 
 interface MovieImageItem {
   id: string;
@@ -29,7 +30,16 @@ export function MovieGallery({ images, movieTitle = 'Movie', releaseYear = null 
   const [isOpen, setIsOpen] = React.useState(false);
   const [selectedIndex, setSelectedIndex] = React.useState(0);
   const touchStartX = React.useRef<number | null>(null);
+  const thumbRefs = React.useRef<Map<number, HTMLButtonElement>>(new Map());
   const titleWithYear = releaseYear ? `${movieTitle} (${releaseYear})` : movieTitle;
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const btn = thumbRefs.current.get(selectedIndex);
+    if (btn) {
+      btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [isOpen, selectedIndex]);
 
   const displayImages = galleryImages.slice(0, 6);
   const selectedImage = galleryImages[selectedIndex];
@@ -75,7 +85,7 @@ export function MovieGallery({ images, movieTitle = 'Movie', releaseYear = null 
           </DialogPrimitive.Trigger>
         </div>
 
-        <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 md:grid-cols-3">
+        <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 no-scrollbar sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 md:grid-cols-3">
           {displayImages.map((image, index) => {
             const isPoster = image.imageType === 'POSTER';
             const hiddenCount = galleryImages.length - displayImages.length;
@@ -234,25 +244,36 @@ export function MovieGallery({ images, movieTitle = 'Movie', releaseYear = null 
           ) : null}
 
           {galleryImages.length > 1 ? (
-            <div className="hidden shrink-0 justify-center gap-2 overflow-x-auto border-t border-white/10 bg-black/35 px-6 py-3 [scrollbar-width:none] sm:flex [&::-webkit-scrollbar]:hidden">
-              {galleryImages.map((image, index) => (
-                <button
-                  type="button"
-                  key={image.id}
-                  onClick={() => setSelectedIndex(index)}
-                  aria-label={`Show photo ${index + 1}`}
-                  aria-current={selectedIndex === index ? 'true' : undefined}
-                  className={`relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${selectedIndex === index ? 'border-white opacity-100' : 'border-transparent opacity-55 hover:opacity-90'}`}
-                >
-                  <Image
-                    src={image.imageUrl}
-                    alt=""
-                    fill
-                    sizes="80px"
-                    className="object-cover"
-                  />
-                </button>
-              ))}
+            <div className="hidden shrink-0 border-t border-white/10 bg-black/40 sm:block">
+              <HorizontalScrollRail
+                tone="dark"
+                ariaLabel="Photo thumbnails"
+                wheelToHorizontal
+                trackClassName="gap-2 px-6 py-3"
+              >
+                {galleryImages.map((image, index) => (
+                  <button
+                    type="button"
+                    key={image.id}
+                    ref={(el) => {
+                      if (el) thumbRefs.current.set(index, el);
+                      else thumbRefs.current.delete(index);
+                    }}
+                    onClick={() => setSelectedIndex(index)}
+                    aria-label={`Show photo ${index + 1}`}
+                    aria-current={selectedIndex === index ? 'true' : undefined}
+                    className={`relative h-14 w-20 shrink-0 cursor-pointer overflow-hidden rounded-lg border-2 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${selectedIndex === index ? 'border-white opacity-100' : 'border-transparent opacity-55 hover:opacity-90'}`}
+                  >
+                    <Image
+                      src={image.imageUrl}
+                      alt=""
+                      fill
+                      sizes="80px"
+                      className="object-cover"
+                    />
+                  </button>
+                ))}
+              </HorizontalScrollRail>
             </div>
           ) : null}
         </DialogPrimitive.Content>

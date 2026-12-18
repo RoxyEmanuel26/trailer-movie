@@ -345,7 +345,11 @@ function postLoopbackRevalidate(payload: {
 }
 
 async function defaultRevalidateCatalog(paths: string[], refreshSitemaps: boolean) {
-  clearAllPublicMemoryCaches({ includeHeavy: true });
+  // Preserve 60-minute heavy site-wide aggregate caches (`preserveOnGlobalClear: true`)
+  // so post-import sitemap rebuilds + crawler bursts never trigger a cold-cache
+  // 53300 ("Catalog query wait queue is full") stampede. Heavy caches refresh naturally
+  // via TTL and fall back to stale values if the DB queue is momentarily saturated.
+  clearAllPublicMemoryCaches();
   const revalidated = new Set<string>();
   let sitemapTriggered = false;
 
@@ -855,7 +859,7 @@ export class DailyAutoImportService {
           (mode === 'daily' ||
             mode === 'manual' ||
             publishedMoviePaths.size > 0 ||
-            completed > 0);
+            trendingUpdatedCount > 0);
 
         let seoRan = false;
         let upcomingPromoted = 0;
@@ -878,7 +882,6 @@ export class DailyAutoImportService {
           for (const p of seoRes.franchises.updatedPaths) revalidationPaths.add(p);
 
           const hasCatalogChanges =
-            completed > 0 ||
             publishedMoviePaths.size > 0 ||
             trendingUpdatedCount > 0 ||
             upcomingPromoted > 0 ||

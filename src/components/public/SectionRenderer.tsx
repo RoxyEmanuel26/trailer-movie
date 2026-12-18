@@ -80,8 +80,12 @@ export function SectionRenderer({ section }: SectionRendererProps) {
         ) : null}
       </div>
 
-      {/* Horizontal snap-scroll rail on Phone (< 640px), responsive poster grid on Tablet & PC */}
-      <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 no-scrollbar sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 md:grid-cols-4 lg:grid-cols-6">
+      {/* Horizontal snap-scroll rail on Phone (< 640px), balanced symmetric grid on Tablet (3x2 for 6 items, 4xN for 8+) & 6-col on PC */}
+      <div
+        className={`-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 no-scrollbar sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 ${
+          movies.length > 6 ? 'md:grid-cols-4 ' : ''
+        }lg:grid-cols-6`}
+      >
         {movies.map((movie, index) => (
           <MovieCard
             key={movie.id}

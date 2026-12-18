@@ -7,6 +7,7 @@ import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
 import { SectionRenderer } from '@/components/public/SectionRenderer';
 import { MovieCard } from '@/components/public/MovieCard';
+import { HorizontalScrollRail } from '@/components/public/HorizontalScrollRail';
 import { Button } from '@/components/ui/button';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { buildOrganizationJsonLd, buildSpeakableJsonLd } from '@/lib/seo-metadata';
@@ -299,35 +300,42 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Quick Discovery Chip Bar (Phone swipe strip · Tablet/PC clean ribbon) */}
+      {/* Quick Discovery Chip Bar (Phone swipe strip · Tablet/PC scroll rail with arrows, wheel & drag) */}
       <div className="border-b border-border/65 bg-card/45">
-        <div className="mx-auto flex max-w-[90rem] items-center gap-2 overflow-x-auto px-4 py-3 no-scrollbar sm:px-6 lg:px-8">
-          {[
-            { href: '/popular/trending', label: 'Trending Today', highlight: true },
-            { href: '/upcoming', label: 'Upcoming' },
-            { href: '/tonight', label: 'Movie Picker' },
-            { href: '/streaming/netflix/in/us', label: 'Netflix US' },
-            { href: '/streaming/netflix/in/uk', label: 'Netflix UK' },
-            { href: '/movies/under-90-minutes', label: 'Under 90 min' },
-            { href: '/popular/top-rated', label: 'Top Rated' },
-            { href: '/collections', label: 'Franchises' },
-            { href: '/studio/a24', label: 'A24' },
-            { href: '/decade/2020s', label: '2020s' },
-          ].map((chip) => (
-            <Link
-              key={chip.href}
-              href={chip.href}
-              prefetch={false}
-              className={
-                chip.highlight
-                  ? 'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/18 sm:text-sm'
-                  : 'inline-flex shrink-0 items-center rounded-full border border-border/80 bg-background/85 px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:text-primary sm:text-sm'
-              }
-            >
-              {chip.highlight ? <Flame className="h-3.5 w-3.5" aria-hidden="true" /> : null}
-              {chip.label}
-            </Link>
-          ))}
+        <div className="mx-auto max-w-[90rem]">
+          <HorizontalScrollRail
+            tone="surface"
+            ariaLabel="Quick discovery shortcuts"
+            wheelToHorizontal
+            trackClassName="gap-2 px-4 py-3 sm:px-6 lg:px-8"
+          >
+            {[
+              { href: '/popular/trending', label: 'Trending Today', highlight: true },
+              { href: '/upcoming', label: 'Upcoming' },
+              { href: '/tonight', label: 'Movie Picker' },
+              { href: '/streaming/netflix/in/us', label: 'Netflix US' },
+              { href: '/streaming/netflix/in/uk', label: 'Netflix UK' },
+              { href: '/movies/under-90-minutes', label: 'Under 90 min' },
+              { href: '/popular/top-rated', label: 'Top Rated' },
+              { href: '/collections', label: 'Franchises' },
+              { href: '/studio/a24', label: 'A24' },
+              { href: '/decade/2020s', label: '2020s' },
+            ].map((chip) => (
+              <Link
+                key={chip.href}
+                href={chip.href}
+                prefetch={false}
+                className={
+                  chip.highlight
+                    ? 'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/18 sm:text-sm'
+                    : 'inline-flex min-h-9 shrink-0 items-center rounded-full border border-border/80 bg-background/85 px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:text-primary sm:text-sm'
+                }
+              >
+                {chip.highlight ? <Flame className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+                {chip.label}
+              </Link>
+            ))}
+          </HorizontalScrollRail>
         </div>
       </div>
 
@@ -366,7 +374,7 @@ export default async function HomePage() {
               <ChevronRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
             </Link>
           </div>
-          <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 no-scrollbar sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 md:grid-cols-4 lg:grid-cols-6">
+          <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 no-scrollbar sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-6">
             {upcomingSpotlight.data.map((movie) => (
               <MovieCard
                 key={`home-upcoming-${movie.id}`}

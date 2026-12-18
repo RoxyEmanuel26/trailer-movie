@@ -3,6 +3,10 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const Module = require('module');
+const { AsyncLocalStorage } = require('async_hooks');
+
+const requestOverloadStore = new AsyncLocalStorage();
+globalThis.__movieflixRequestOverloadStore = requestOverloadStore;
 
 const dir = path.resolve(__dirname);
 
@@ -288,6 +292,9 @@ function installPublicCacheHeaderHook() {
         delete req.headers['next-router-state-tree'];
       }
       res.__movieflixReq = req;
+      const overloadCtx = { transientOverload: false };
+      res.__movieflixOverloadCtx = overloadCtx;
+      return requestOverloadStore.run(overloadCtx, () => origEmit.apply(this, arguments));
     }
     return origEmit.apply(this, arguments);
   };
@@ -298,6 +305,45 @@ function installPublicCacheHeaderHook() {
     try {
       const req = this.__movieflixReq;
       const code = typeof statusCode === 'number' ? statusCode : this.statusCode;
+
+      // SEO Protection: if a public request hit a transient catalog queue overload (53300/57014),
+      // upgrade Next.js's 500 error boundary status to 503 Service Unavailable + Retry-After: 10
+      // + Cache-Control: no-store so Googlebot/Bingbot retry politely without ranking drops.
+      const overloadCtx = this.__movieflixOverloadCtx;
+      if (req && code === 500 && overloadCtx && overloadCtx.transientOverload) {
+        const hdrArgIndex =
+          typeof statusMessage === 'object' && statusMessage !== null
+            ? 1
+            : typeof headers === 'object' && headers !== null
+              ? 2
+              : -1;
+        const rawHdrArg = hdrArgIndex === 1 ? statusMessage : hdrArgIndex === 2 ? headers : null;
+        if (!Array.isArray(rawHdrArg)) {
+          const hdrObj = rawHdrArg ? { ...rawHdrArg } : null;
+          const setOverloadHdr = (name, value) => {
+            if (hdrObj) {
+              for (const k of Object.keys(hdrObj)) {
+                if (k.toLowerCase() === name.toLowerCase()) delete hdrObj[k];
+              }
+            }
+            this.setHeader(name, value);
+          };
+          this.statusCode = 503;
+          setOverloadHdr('Retry-After', '10');
+          setOverloadHdr('Cache-Control', 'no-store');
+          nextArgs = Array.from(arguments);
+          if (typeof nextArgs[0] === 'number') {
+            nextArgs[0] = 503;
+          }
+          if (typeof nextArgs[1] === 'string') {
+            nextArgs[1] = 'Service Unavailable';
+          }
+          if (hdrObj && hdrArgIndex >= 0) {
+            nextArgs[hdrArgIndex] = hdrObj;
+          }
+          return origWriteHead.apply(this, nextArgs);
+        }
+      }
       if (req && code === 200 && (req.method === 'GET' || req.method === 'HEAD')) {
         const rawUrl = req.url || '/';
         const qIndex = rawUrl.indexOf('?');
@@ -796,14 +842,17 @@ async function runDiskHousekeeping() {
     } catch {}
   };
 
-  // 1. Remove build/dev-only Next.js caches that are never needed at production runtime
-  const buildOnlyDirs = [
+  // 1. Remove build/dev-only Next.js caches and any leftover runtime ISR route-cache
+  // (runtime ISR stays in bounded 64 MB RAM LRU via experimental.isrFlushToDisk: false
+  // so small VPS/Pterodactyl 3 GiB disks can never fill up from bot crawls)
+  const ephemeralNextDirs = [
     path.join(dir, '.next', 'dev'),
     path.join(dir, '.next', 'cache', 'turbopack'),
     path.join(dir, '.next', 'cache', 'webpack'),
     path.join(dir, '.next', 'cache', 'swc'),
+    path.join(dir, '.next', 'server', 'route-cache'),
   ];
-  for (const target of buildOnlyDirs) {
+  for (const target of ephemeralNextDirs) {
     try {
       if (fs.existsSync(target)) {
         const files = await collectFilesRecursive(target, 6);
@@ -930,7 +979,7 @@ function scheduleDiskHousekeeping() {
     void runDiskHousekeeping().catch(() => {});
     setInterval(() => {
       void runDiskHousekeeping().catch(() => {});
-    }, 6 * 3600 * 1000).unref();
+    }, 1 * 3600 * 1000).unref();
   }, 120_000).unref();
 }
 

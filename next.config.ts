@@ -25,14 +25,22 @@ const nextConfig: NextConfig = {
       './.cache/**/*',
     ],
   },
-  // Keep build-time database fan-out within a small self-hosted PostgreSQL server.
-  experimental: { cpus: 1 },
+  // Keep build-time database fan-out within a small self-hosted PostgreSQL server,
+  // and keep runtime On-Demand ISR + fetch-cache strictly in bounded RAM (64 MB LRU)
+  // rather than flushing unbounded 660 KB/page files to `.next/server/route-cache/`.
+  // Cloudflare CDN (`s-maxage=3600`) absorbs long-tail repeat traffic with zero disk growth.
+  cacheMaxMemorySize: 64 * 1024 * 1024,
+  experimental: {
+    cpus: 1,
+    isrFlushToDisk: false,
+  },
   // Resolve metadata before sending headers so redirects and not-found responses
   // keep their real HTTP status for crawlers, browsers, and link checkers.
   htmlLimitedBots: /.*/,
   images: {
     loader: 'custom',
     loaderFile: './src/lib/tmdb-image-loader.ts',
+    maximumDiskCacheSize: 0,
     remotePatterns: [
       {
         protocol: 'https',

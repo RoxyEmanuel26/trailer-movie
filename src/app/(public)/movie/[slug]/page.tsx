@@ -958,7 +958,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
                   <h2 id="movie-cast-heading" className="text-xl font-semibold">Top Cast</h2>
                   <span className="text-xs text-muted-foreground sm:hidden">Swipe to explore</span>
                 </div>
-                <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
+                <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 no-scrollbar sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
                   {cast.map((c) => (
                     <Link
                       href={personPath(c.person.slug)}
@@ -997,7 +997,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
                   <h2 id="movie-crew-heading" className="text-xl font-semibold">Key Crew</h2>
                   <span className="text-xs text-muted-foreground sm:hidden">Swipe to explore</span>
                 </div>
-                <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
+                <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 no-scrollbar sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
                   {otherCrew.map((c) => (
                     <Link
                       href={personPath(c.person.slug)}
@@ -1091,9 +1091,13 @@ export default async function MovieDetailPage({ params }: PageProps) {
                 </Link>
               ) : null}
             </div>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:grid-cols-5">
+            <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 no-scrollbar sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 md:grid-cols-4 lg:grid-cols-5">
               {relatedMovies.map((rm) => (
-                <MovieCard key={rm.id} movie={rm} />
+                <MovieCard
+                  key={rm.id}
+                  movie={rm}
+                  className="w-[43vw] max-w-[10.75rem] shrink-0 snap-start sm:w-auto sm:max-w-none"
+                />
               ))}
             </div>
           </div>

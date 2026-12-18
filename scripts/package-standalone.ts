@@ -10,13 +10,14 @@ function log(msg: string) {
   console.log(`\x1b[36m[Deploy Pack]\x1b[0m ${msg}`);
 }
 
-function copyRecursiveSync(src: string, dest: string) {
+function copyRecursiveSync(src: string, dest: string, excludeDirNames?: Set<string>) {
   if (!fs.existsSync(src)) return;
   const stat = fs.statSync(src);
   if (stat.isDirectory()) {
     fs.mkdirSync(dest, { recursive: true });
     for (const item of fs.readdirSync(src)) {
-      copyRecursiveSync(path.join(src, item), path.join(dest, item));
+      if (excludeDirNames?.has(item)) continue;
+      copyRecursiveSync(path.join(src, item), path.join(dest, item), excludeDirNames);
     }
   } else {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -55,7 +56,7 @@ async function main() {
   fs.mkdirSync(stagingNext, { recursive: true });
 
   log('Copying .next/server and .next/static...');
-  copyRecursiveSync(path.join(ROOT, '.next', 'server'), path.join(stagingNext, 'server'));
+  copyRecursiveSync(path.join(ROOT, '.next', 'server'), path.join(stagingNext, 'server'), new Set(['route-cache']));
   copyRecursiveSync(path.join(ROOT, '.next', 'static'), path.join(stagingNext, 'static'));
 
   // Record the exact file list of .next/server and .next/static so start.sh can
@@ -250,7 +251,7 @@ fi
 # Remove leftover upload archives if not manually deleted after Unarchive
 rm -f "$ROOT/movieflix-deploy.tar.gz" "$ROOT/movieflix-source.tar.gz" 2>/dev/null || true
 
-# Remove build/dev-only Next.js caches and stale fetch/image caches (never needed at runtime)
+# Remove build/dev-only Next.js caches, stale fetch/image caches, and any leftover ISR route-cache
 rm -rf \\
   "$ROOT/.next/dev" \\
   "$ROOT/.next/cache/turbopack" \\
@@ -258,6 +259,7 @@ rm -rf \\
   "$ROOT/.next/cache/swc" \\
   "$ROOT/.next/cache/fetch-cache" \\
   "$ROOT/.next/cache/images" \\
+  "$ROOT/.next/server/route-cache" \\
   "$ROOT/.next/node_modules" \\
   2>/dev/null || true
 
@@ -319,8 +321,8 @@ for SM_DIR in "$CUSTOM_SM_DIR" "$ROOT/.cache/sitemaps" "$ROOT/shared/sitemaps"; 
   fi
 done
 
-# Clear package manager download/metadata caches
-rm -rf "$HOME/.cache/pnpm" "$HOME/.npm" "$ROOT/.npm" "$ROOT/.cache/pnpm" 2>/dev/null || true
+# Clear package manager & Prisma download/metadata caches
+rm -rf "$HOME/.cache/pnpm" "$HOME/.cache/prisma" "$HOME/.npm" "$ROOT/.npm" "$ROOT/.cache/pnpm" "$ROOT/.cache/prisma" 2>/dev/null || true
 
 # 1. Install production dependencies if node_modules is missing, pnpm-lock.yaml changed,
 # core pinned runtime packages drifted, or devDependencies bloat is still installed
@@ -419,6 +421,7 @@ fi
 
 if command -v du >/dev/null 2>&1; then
   echo "[MovieFlix] Disk usage after cleanup: $(du -sh "$ROOT" 2>/dev/null | awk '{print $1}')"
+  echo "[MovieFlix] Top disk folders: $(du -sh "$ROOT"/* "$ROOT/.next" "$ROOT/.cache" "$ROOT/.local" 2>/dev/null | sort -hr | head -n 6 | awk '{sub("^.*/", "", $2); printf "%s=%s ", $2, $1}')"
 fi
 
 echo "============================================================"

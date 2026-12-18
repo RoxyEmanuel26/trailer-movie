@@ -13,6 +13,7 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { HOMEPAGE_CATALOG_TAG } from '../homepage-cache';
 import { coreIndexNowPaths, submitIndexNowUrls } from '../indexnow';
 import { clearAllPublicMemoryCaches, createMemoryCache, stableCacheKey } from '../memory-cache';
+import { isTransientDatabaseError } from '../database-errors';
 import { readPublicSnapshotWithAge, writePublicSnapshot } from '../public-catalog-snapshot';
 import { ImportQualityService } from './ImportQualityService';
 import { extractYouTubeId } from '../utils/youtube';
@@ -165,13 +166,15 @@ async function loadPublicTopRatedPage(
 }
 
 const publicCatalogPageCache = createMemoryCache<{ total: number; data: PublicMovieCardRecord[] }>({
-  maxEntries: 500,
-  ttlMs: 15 * 60_000,
+  maxEntries: 1500,
+  ttlMs: 30 * 60_000,
+  staleOnErrorMs: 2 * 3_600_000,
 });
 
 const publicTopRatedPageCache = createMemoryCache<{ total: number; data: PublicMovieCardRecord[] }>({
-  maxEntries: 100,
-  ttlMs: 15 * 60_000,
+  maxEntries: 200,
+  ttlMs: 30 * 60_000,
+  staleOnErrorMs: 2 * 3_600_000,
 });
 
 const publicRelatedMoviesCache = createMemoryCache<PublicMovieCardRecord[]>({
@@ -218,8 +221,9 @@ const publicSearchCache = createMemoryCache<{
   total: number;
   totalCapped?: boolean;
 }>({
-  maxEntries: 500,
-  ttlMs: 5 * 60_000,
+  maxEntries: 800,
+  ttlMs: 10 * 60_000,
+  staleOnErrorMs: 30 * 60_000,
 });
 
 const dedupeCatalogPageInRequest = cache(async (serializedQuery: string) =>
@@ -272,8 +276,9 @@ const publicMovieCache = createMemoryCache<PublicMovieLookupResult>({
 });
 
 const tonightDeckPoolCache = createMemoryCache<TonightMovieCard[]>({
-  maxEntries: 120,
-  ttlMs: 3 * 60_000,
+  maxEntries: 200,
+  ttlMs: 15 * 60_000,
+  staleOnErrorMs: 2 * 3_600_000,
 });
 
 type SimilarMoviesGuideLookupResult = {
@@ -295,6 +300,7 @@ const directRecCountCache = createMemoryCache<number>({
 const popularHubCountsCache = createMemoryCache<Awaited<ReturnType<typeof MovieRepository.getPopularHubCounts>>>({
   maxEntries: 2,
   ttlMs: 60 * 60_000,
+  preserveOnGlobalClear: true,
 });
 
 const originGroupsCache = createMemoryCache<Map<string, number>>({
@@ -1232,7 +1238,20 @@ export class MovieService {
 
   static async getCatalogStats(filters: Parameters<typeof MovieRepository.getCatalogStats>[0]) {
     const key = stableCacheKey(filters);
-    return publicCatalogStatsCache.getOrLoad(key, () => MovieRepository.getCatalogStats(filters));
+    try {
+      return await publicCatalogStatsCache.getOrLoad(key, () => MovieRepository.getCatalogStats(filters));
+    } catch (error) {
+      if (isTransientDatabaseError(error)) {
+        return {
+          total: 0,
+          earliestYear: null,
+          latestYear: null,
+          dominantGenres: [],
+          highlights: [],
+        };
+      }
+      throw error;
+    }
   }
 
   static countPublishedDirectRecommendations = cache(async (movieId: string) =>

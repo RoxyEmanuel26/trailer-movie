@@ -142,32 +142,69 @@ function buildCatalogWhere(params: CatalogFilters): Prisma.MovieWhereInput {
 }
 
 export const MAX_CONCURRENT_CATALOG_QUERIES = 3;
-const MAX_CATALOG_QUEUE_DEPTH = 24;
+export const MAX_CATALOG_QUEUE_DEPTH = 48;
+export const MAX_CONCURRENT_FAST_CATALOG_QUERIES = 6;
+export const MAX_FAST_CATALOG_QUEUE_DEPTH = 80;
 const MAX_CATALOG_QUEUE_WAIT_MS = 15_000;
 const CATALOG_SEMAPHORE_KEY = '__movieflixCatalogQuerySemaphore';
+const FAST_CATALOG_SEMAPHORE_KEY = '__movieflixFastCatalogQuerySemaphore';
+const REQUEST_OVERLOAD_STORE_KEY = '__movieflixRequestOverloadStore';
+
+export type CatalogQueryLane = 'heavy' | 'fast';
 
 interface CatalogQuerySemaphore {
   active: number;
   queue: Array<() => void>;
 }
 
-function getCatalogQuerySemaphore(): CatalogQuerySemaphore {
-  const g = globalThis as typeof globalThis & { [CATALOG_SEMAPHORE_KEY]?: CatalogQuerySemaphore };
-  if (!g[CATALOG_SEMAPHORE_KEY]) {
-    g[CATALOG_SEMAPHORE_KEY] = { active: 0, queue: [] };
+interface RequestOverloadContext {
+  transientOverload?: boolean;
+}
+
+interface RequestOverloadAsyncStore {
+  getStore?: () => RequestOverloadContext | undefined;
+}
+
+function markCurrentRequestTransientOverload(): void {
+  const g = globalThis as typeof globalThis & {
+    [REQUEST_OVERLOAD_STORE_KEY]?: RequestOverloadAsyncStore;
+  };
+  const store = g[REQUEST_OVERLOAD_STORE_KEY]?.getStore?.();
+  if (store) {
+    store.transientOverload = true;
   }
-  return g[CATALOG_SEMAPHORE_KEY];
+}
+
+function getCatalogQuerySemaphore(lane: CatalogQueryLane = 'heavy'): CatalogQuerySemaphore {
+  const key = lane === 'fast' ? FAST_CATALOG_SEMAPHORE_KEY : CATALOG_SEMAPHORE_KEY;
+  const g = globalThis as typeof globalThis & {
+    [CATALOG_SEMAPHORE_KEY]?: CatalogQuerySemaphore;
+    [FAST_CATALOG_SEMAPHORE_KEY]?: CatalogQuerySemaphore;
+  };
+  if (!g[key]) {
+    g[key] = { active: 0, queue: [] };
+  }
+  return g[key]!;
 }
 
 /**
- * Limits simultaneous heavy catalog/aggregate PostgreSQL queries across all server
- * route bundles (via `globalThis`) so crawler bursts never thrash a 128 MB
- * `shared_buffers` database into 57014 statement timeouts.
+ * Limits simultaneous catalog/aggregate PostgreSQL queries across all server
+ * route bundles (via `globalThis`) using two isolated lanes:
+ * - `'fast'` (6 slots, queue 80): user-facing paginated card & Tonight queries.
+ *   Never blocked behind slow background sitemaps or site-wide aggregations.
+ * - `'heavy'` (3 slots, queue 48): sitemaps, stats, facet & group aggregations.
  */
-export async function runBoundedCatalogQuery<T>(fn: () => Promise<T>): Promise<T> {
-  const sem = getCatalogQuerySemaphore();
-  while (sem.active >= MAX_CONCURRENT_CATALOG_QUERIES) {
-    if (sem.queue.length >= MAX_CATALOG_QUEUE_DEPTH) {
+export async function runBoundedCatalogQuery<T>(
+  fn: () => Promise<T>,
+  lane: CatalogQueryLane = 'heavy',
+): Promise<T> {
+  const sem = getCatalogQuerySemaphore(lane);
+  const maxConcurrent = lane === 'fast' ? MAX_CONCURRENT_FAST_CATALOG_QUERIES : MAX_CONCURRENT_CATALOG_QUERIES;
+  const maxQueueDepth = lane === 'fast' ? MAX_FAST_CATALOG_QUEUE_DEPTH : MAX_CATALOG_QUEUE_DEPTH;
+
+  while (sem.active >= maxConcurrent) {
+    if (sem.queue.length >= maxQueueDepth) {
+      markCurrentRequestTransientOverload();
       const err = new Error('Catalog query wait queue is full');
       (err as Error & { code?: string }).code = '53300';
       throw err;
@@ -180,6 +217,7 @@ export async function runBoundedCatalogQuery<T>(fn: () => Promise<T>): Promise<T
       const timer = setTimeout(() => {
         const idx = sem.queue.indexOf(onGrant);
         if (idx >= 0) sem.queue.splice(idx, 1);
+        markCurrentRequestTransientOverload();
         const err = new Error('Timed out waiting in catalog query wait queue');
         (err as Error & { code?: string }).code = '57014';
         reject(err);
@@ -198,13 +236,18 @@ export async function runBoundedCatalogQuery<T>(fn: () => Promise<T>): Promise<T
   }
 }
 
+export async function runFastCatalogQuery<T>(fn: () => Promise<T>): Promise<T> {
+  return runBoundedCatalogQuery(fn, 'fast');
+}
+
 export async function runReadOnlyCatalogTransaction<T>(
   db: DbClient,
   fn: (runner: DbClient) => Promise<T>,
-  options: { timeoutSec?: number; workMemMb?: number } = {},
+  options: { timeoutSec?: number; workMemMb?: number; lane?: CatalogQueryLane } = {},
 ): Promise<T> {
   const timeoutSec = Math.max(10, Math.min(120, Math.floor(options.timeoutSec ?? 45)));
   const workMemMb = Math.max(8, Math.min(64, Math.floor(options.workMemMb ?? 16)));
+  const lane: CatalogQueryLane = options.lane ?? 'heavy';
   return runBoundedCatalogQuery(async () => {
     if ('$transaction' in db && typeof db.$transaction === 'function') {
       return db.$transaction(
@@ -221,7 +264,7 @@ export async function runReadOnlyCatalogTransaction<T>(
       );
     }
     return fn(db);
-  });
+  }, lane);
 }
 
 type SortColumnName =
@@ -438,8 +481,9 @@ export class MovieRepository {
     db: DbClient,
     fn: (runner: DbClient) => Promise<T>,
     timeoutSec = 45,
+    lane: CatalogQueryLane = 'heavy',
   ): Promise<T> {
-    return runReadOnlyCatalogTransaction(db, fn, { timeoutSec, workMemMb: 16 });
+    return runReadOnlyCatalogTransaction(db, fn, { timeoutSec, workMemMb: 16, lane });
   }
 
   static async countStreamingGroups(
@@ -1215,6 +1259,7 @@ export class MovieRepository {
               ), '[]'::json) AS "cards"
           `),
         30,
+        'fast',
       );
       const row = rows[0];
       const rawTotal = Number(row?.total || 0);
@@ -1272,6 +1317,7 @@ export class MovieRepository {
               ), '[]'::json) AS "cards"
           `),
         30,
+        'fast',
       );
       const row = rows[0];
       return { data: mapSqlCardRows(row?.cards), total: Number(row?.total || 0) };
@@ -1329,6 +1375,7 @@ export class MovieRepository {
             ), '[]'::json) AS "cards"
         `),
       30,
+      'fast',
     );
 
     const row = rows[0];
@@ -1390,7 +1437,7 @@ export class MovieRepository {
         const total = await runner.movie.count({ where });
         return { data, total };
       },
-      { timeoutSec: 30, workMemMb: 16 },
+      { timeoutSec: 30, workMemMb: 16, lane: 'fast' },
     );
   }
 
@@ -1493,6 +1540,7 @@ export class MovieRepository {
             ), '[]'::json) AS "cards"
         `),
       30,
+      'fast',
     );
     const row = rows[0];
     const data: PublicMovieCardRecord[] = (row?.cards || []).map((card) => ({
@@ -1979,6 +2027,7 @@ export class MovieRepository {
           LIMIT ${take}
         `),
       25,
+      'fast',
     );
 
     const ids = idRows.map((row) => row.id);

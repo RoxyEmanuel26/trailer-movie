@@ -3,11 +3,18 @@ export interface MemoryCacheOptions {
   ttlMs: number;
   /** Keep slow site-wide aggregate caches warm across routine single-entity mutations. */
   preserveOnGlobalClear?: boolean;
+  /**
+   * Extra grace window (ms) after `ttlMs` during which `getOrLoad` may return the
+   * last good cached value if the refresh loader fails (e.g. DB queue saturation 53300).
+   * Defaults to up to 4 hours for `preserveOnGlobalClear` heavy caches, or 0 otherwise.
+   */
+  staleOnErrorMs?: number;
 }
 
 interface CacheEntry<T> {
   value: T;
   expiresAt: number;
+  staleUntil: number;
 }
 
 const GLOBAL_CACHE_REGISTRY_KEY = '__movieflixActiveMemoryCaches';
@@ -53,13 +60,22 @@ export function createMemoryCache<T>(options: MemoryCacheOptions) {
   const inFlight = new Map<string, Promise<T>>();
   let epoch = 0;
   const { maxEntries, ttlMs } = options;
+  const staleOnErrorMs =
+    typeof options.staleOnErrorMs === 'number'
+      ? Math.max(0, options.staleOnErrorMs)
+      : options.preserveOnGlobalClear
+        ? Math.min(ttlMs * 4, 4 * 3_600_000)
+        : 0;
 
   const instance = {
     get(key: string): T | undefined {
       const entry = store.get(key);
       if (!entry) return undefined;
-      if (Date.now() > entry.expiresAt) {
-        store.delete(key);
+      const now = Date.now();
+      if (now > entry.expiresAt) {
+        if (now > entry.staleUntil) {
+          store.delete(key);
+        }
         return undefined;
       }
       // Refresh LRU order
@@ -77,17 +93,34 @@ export function createMemoryCache<T>(options: MemoryCacheOptions) {
           store.delete(oldestKey);
         }
       }
+      const now = Date.now();
+      const expiresAt = now + customTtlMs;
       store.set(key, {
         value,
-        expiresAt: Date.now() + customTtlMs,
+        expiresAt,
+        staleUntil: expiresAt + (value === null || value === undefined ? 0 : staleOnErrorMs),
       });
     },
 
     async getOrLoad(key: string, loader: () => Promise<T>, customTtlMs = ttlMs): Promise<T> {
-      const cached = instance.get(key);
-      if (cached !== undefined) {
-        return cached;
+      const now = Date.now();
+      const existing = store.get(key);
+      if (existing) {
+        if (now <= existing.expiresAt) {
+          // Refresh LRU order on fresh hit
+          store.delete(key);
+          store.set(key, existing);
+          return existing.value;
+        }
+        if (now > existing.staleUntil) {
+          store.delete(key);
+        }
       }
+
+      const staleFallback =
+        existing && now <= existing.staleUntil && existing.value !== null && existing.value !== undefined
+          ? existing.value
+          : undefined;
 
       const existingPromise = inFlight.get(key);
       if (existingPromise) {
@@ -114,6 +147,9 @@ export function createMemoryCache<T>(options: MemoryCacheOptions) {
         .catch((err) => {
           if (inFlight.get(key) === promise) {
             inFlight.delete(key);
+          }
+          if (staleFallback !== undefined && epoch === startEpoch) {
+            return staleFallback;
           }
           throw err;
         });

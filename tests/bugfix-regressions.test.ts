@@ -1471,3 +1471,111 @@ test('Waves 1-5 TMDB Efficiency, Live Trending Hub, SEO Perfection, Quick Traile
   assert.match(searchSrc, /\/api\/trending/);
   assert.match(searchSrc, /DECADE_CATALOG/);
 });
+
+test('3 GiB Disk Quota Protection: memory-only ISR (isrFlushToDisk: false), bounded 64 MB RAM cache, route-cache cleanup & pack exclusion', () => {
+  const nextConfigSrc = readFileSync(path.resolve('next.config.ts'), 'utf8');
+  assert.match(nextConfigSrc, /cacheMaxMemorySize:\s*64\s*\*\s*1024\s*\*\s*1024/);
+  assert.match(nextConfigSrc, /isrFlushToDisk:\s*false/);
+  assert.match(nextConfigSrc, /maximumDiskCacheSize:\s*0/);
+
+  const serverSrc = readFileSync(path.resolve('server.js'), 'utf8');
+  assert.match(serverSrc, /path\.join\(dir,\s*'\.next',\s*'server',\s*'route-cache'\)/);
+  assert.match(serverSrc, /1\s*\*\s*3600\s*\*\s*1000/);
+
+  const packSrc = readFileSync(path.resolve('scripts/package-standalone.ts'), 'utf8');
+  assert.match(packSrc, /new Set\(\['route-cache'\]\)/);
+  assert.match(packSrc, /"\$ROOT\/\.next\/server\/route-cache"/);
+});
+
+test('53300 Catalog Queue Stampede Protection: stale-on-error SWR cache, preserve heavy caches during auto-import, queue depth >= 48 & stats fallback', async () => {
+  // 1. Memory cache serves stale value on transient loader error (e.g. 53300 queue full) instead of crashing HTTP 500
+  const swrCache = createMemoryCache<string>({
+    maxEntries: 4,
+    ttlMs: 25,
+    preserveOnGlobalClear: true,
+    staleOnErrorMs: 5_000,
+  });
+  const first = await swrCache.getOrLoad('hub-stats', async () => 'warm-stats-v1');
+  assert.equal(first, 'warm-stats-v1');
+  await new Promise((r) => setTimeout(r, 40));
+  // Strict get() sees expired entry as undefined, while getOrLoad() falls back to stale on 53300
+  assert.equal(swrCache.get('hub-stats'), undefined);
+  const recovered = await swrCache.getOrLoad('hub-stats', async () => {
+    const err = new Error('Catalog query wait queue is full') as Error & { code?: string };
+    err.code = '53300';
+    throw err;
+  });
+  assert.equal(recovered, 'warm-stats-v1');
+
+  // 2. DailyAutoImportService preserves heavy 60-min aggregate caches and skips drain SEO rebuild when 0 movies published
+  const autoImportSrc = readFileSync(path.resolve('src/lib/services/DailyAutoImportService.ts'), 'utf8');
+  assert.doesNotMatch(autoImportSrc, /clearAllPublicMemoryCaches\(\{\s*includeHeavy:\s*true\s*\}\)/);
+  assert.match(autoImportSrc, /clearAllPublicMemoryCaches\(\);/);
+
+  // 3. MovieRepository raises queue depth to >= 48 while keeping concurrent DB slots capped at 3
+  const { MAX_CONCURRENT_CATALOG_QUERIES, MAX_CATALOG_QUEUE_DEPTH } = await import(
+    '../src/lib/repositories/MovieRepository'
+  );
+  assert.equal(MAX_CONCURRENT_CATALOG_QUERIES, 3);
+  assert.ok(MAX_CATALOG_QUEUE_DEPTH >= 48, `Expected MAX_CATALOG_QUEUE_DEPTH >= 48, got ${MAX_CATALOG_QUEUE_DEPTH}`);
+
+  // 4. MovieService keeps popularHubCountsCache across routine clears and degrades getCatalogStats cleanly on transient DB errors
+  const movieServiceSrc = readFileSync(path.resolve('src/lib/services/MovieService.ts'), 'utf8');
+  assert.match(movieServiceSrc, /popularHubCountsCache[\s\S]{0,220}preserveOnGlobalClear:\s*true/);
+  assert.match(movieServiceSrc, /getCatalogStats[\s\S]{0,360}isTransientDatabaseError\(error\)/);
+});
+
+test('Dual-Lane Catalog Semaphore & SEO-Safe HTTP 503 Overload Guard: fast public pages never stall behind heavy background queries', async () => {
+  const {
+    MAX_CONCURRENT_CATALOG_QUERIES,
+    MAX_CONCURRENT_FAST_CATALOG_QUERIES,
+    MAX_FAST_CATALOG_QUEUE_DEPTH,
+    runBoundedCatalogQuery,
+    runFastCatalogQuery,
+  } = await import('../src/lib/repositories/MovieRepository');
+
+  assert.equal(MAX_CONCURRENT_CATALOG_QUERIES, 3);
+  assert.equal(MAX_CONCURRENT_FAST_CATALOG_QUERIES, 6);
+  assert.ok(MAX_FAST_CATALOG_QUEUE_DEPTH >= 80);
+
+  // Occupy ALL 3 heavy background slots; fast public catalog queries must still run immediately in parallel
+  let releaseHeavy!: () => void;
+  const heavyGate = new Promise<void>((resolve) => {
+    releaseHeavy = resolve;
+  });
+  let heavyEntered = 0;
+  const heavyTasks = Array.from({ length: MAX_CONCURRENT_CATALOG_QUERIES }, () =>
+    runBoundedCatalogQuery(async () => {
+      heavyEntered += 1;
+      await heavyGate;
+    }, 'heavy'),
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(heavyEntered, MAX_CONCURRENT_CATALOG_QUERIES);
+
+  let fastActive = 0;
+  let fastPeak = 0;
+  const fastResults = await Promise.all(
+    Array.from({ length: 10 }, (_, idx) =>
+      runFastCatalogQuery(async () => {
+        fastActive += 1;
+        fastPeak = Math.max(fastPeak, fastActive);
+        await new Promise((r) => setTimeout(r, 15));
+        fastActive -= 1;
+        return idx;
+      }),
+    ),
+  );
+  releaseHeavy();
+  await Promise.all(heavyTasks);
+
+  assert.equal(fastResults.length, 10);
+  assert.equal(fastPeak, MAX_CONCURRENT_FAST_CATALOG_QUERIES);
+
+  // Verify server.js upgrades 500 -> 503 + Retry-After: 10 when AsyncLocalStorage flags transientOverload
+  const serverSrc = readFileSync(path.resolve('server.js'), 'utf8');
+  assert.match(serverSrc, /__movieflixRequestOverloadStore/);
+  assert.match(serverSrc, /transientOverload/);
+  assert.match(serverSrc, /Retry-After', '10'/);
+  assert.match(serverSrc, /this\.statusCode = 503/);
+});
