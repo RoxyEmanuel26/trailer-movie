@@ -21,9 +21,9 @@ import { THEME_CATALOG } from '@/lib/theme-catalog';
 import { isTransientDatabaseError } from '@/lib/database-errors';
 import { logger } from '@/lib/logger';
 
-const homepageTitle = 'MovieFlix: Official Movie Trailers, Cast & Streaming Guide';
+const homepageTitle = 'MovieFlix: 80,000+ Official Trailers & Streaming Guides';
 const homepageDescription =
-  'Independent movie database & official YouTube trailer guide. Explore cast, ratings, and licensed streaming guides across the US, UK, Europe, and Asia.';
+  'Preview official YouTube trailers, verified cast, and ratings for 80,000+ films. Compare licensed streaming across the US, UK, Canada, Europe & Asia.';
 
 export async function generateMetadata(): Promise<Metadata> {
   const homepage = await HomepageService.getSmartHomepageData();
@@ -164,14 +164,12 @@ export default async function HomePage() {
               return {
                 '@type': 'ListItem',
                 position: index + 1,
-                url: movieUrl,
-                name: movie.title,
                 item: {
                   '@type': 'Movie',
                   name: movie.title,
                   url: movieUrl,
                   ...(datePublished ? { datePublished } : {}),
-                  ...(movie.posterUrl ? { image: movie.posterUrl } : {}),
+                  ...(movie.posterUrl ? { image: getTmdbImageUrl(movie.posterUrl, 780) } : {}),
                 },
               };
             }),
@@ -197,13 +195,13 @@ export default async function HomePage() {
               <Clapperboard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
                 {typeof heroTrendingRank === 'number' && heroTrendingRank > 0
-                  ? `#${heroTrendingRank} Live TMDB Trending · Official Trailer`
-                  : 'Featured discovery'}
+                  ? `#${heroTrendingRank} Trending Worldwide Today · Official Trailer`
+                  : 'Featured Official Trailer'}
               </span>
             </p>
 
             <h1 className="max-w-[18ch] text-balance text-[2.05rem] font-semibold leading-[1.02] tracking-[-0.045em] sm:text-5xl md:text-6xl lg:text-[4.45rem] lg:leading-[0.98]">
-              Official movie trailers, cast &amp; streaming guides
+              Official movie trailers &amp; licensed streaming guides
             </h1>
 
             {headline && hero ? (
@@ -235,7 +233,7 @@ export default async function HomePage() {
                 data-speakable="summary"
                 className="mt-3 line-clamp-3 max-w-xl text-sm leading-relaxed text-white/76 sm:mt-4 sm:text-base sm:leading-7 lg:text-[1.05rem]"
               >
-                Explore MovieFlix for official YouTube trailers, stories, cast, and licensed streaming guides.
+                Preview verified YouTube trailers, audience ratings, cast credits, and licensed streaming availability across 26 markets.
               </p>
             )}
 
@@ -248,7 +246,7 @@ export default async function HomePage() {
                 >
                   <Link href={moviePath(hero.slug)}>
                     <Play className="mr-2 h-4 w-4 fill-current" />
-                    Play trailer
+                    Play Official Trailer
                   </Link>
                 </Button>
               ) : null}
@@ -260,7 +258,7 @@ export default async function HomePage() {
               >
                 <Link href="/tonight">
                   <Sparkles className="mr-2 h-4 w-4" />
-                  Pick tonight
+                  30-Sec Movie Picker
                 </Link>
               </Button>
               <Link
@@ -268,7 +266,7 @@ export default async function HomePage() {
                 prefetch={false}
                 className="hidden h-12 items-center gap-1.5 rounded-xl px-3.5 text-sm font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white sm:inline-flex"
               >
-                <span>Browse catalog</span>
+                <span>Browse 80,000+ Movies</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             </div>
@@ -311,15 +309,17 @@ export default async function HomePage() {
           >
             {[
               { href: '/popular/trending', label: 'Trending Today', highlight: true },
+              { href: '/in-theaters', label: 'In Theaters' },
               { href: '/upcoming', label: 'Upcoming' },
               { href: '/tonight', label: 'Movie Picker' },
               { href: '/streaming/netflix/in/us', label: 'Netflix US' },
               { href: '/streaming/netflix/in/uk', label: 'Netflix UK' },
               { href: '/movies/under-90-minutes', label: 'Under 90 min' },
+              { href: '/popular/highest-grossing', label: 'Box Office' },
               { href: '/popular/top-rated', label: 'Top Rated' },
               { href: '/collections', label: 'Franchises' },
-              { href: '/studio/a24', label: 'A24' },
-              { href: '/decade/2020s', label: '2020s' },
+              { href: '/studio/studio-ghibli', label: 'Studio Ghibli' },
+              { href: '/stats', label: 'Cinema Stats' },
             ].map((chip) => (
               <Link
                 key={chip.href}
@@ -417,10 +417,10 @@ export default async function HomePage() {
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold tracking-[-0.025em] sm:text-2xl">
-                Licensed Streaming Guides by Country
+                Licensed Streaming Catalogs by Country
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
-                US · UK · Canada · Australia · Europe · Japan · South Korea
+                Verified regional catalogs across the US, UK, Canada, Australia, Europe, Japan &amp; South Korea
               </p>
             </div>
             <Link href="/streaming" prefetch={false} className="text-xs font-semibold text-primary hover:underline sm:text-sm">
@@ -444,6 +444,8 @@ export default async function HomePage() {
               { href: '/streaming/netflix/in/japan', label: 'Netflix Japan' },
               { href: '/streaming/netflix/in/south-korea', label: 'Netflix South Korea' },
               { href: '/streaming/sky', label: 'Sky & NOW UK' },
+              { href: '/streaming/bbc-iplayer', label: 'BBC iPlayer UK' },
+              { href: '/streaming/shudder', label: 'Shudder Horror' },
               { href: '/streaming/u-next', label: 'U-NEXT Japan' },
               { href: '/streaming/watcha', label: 'Watcha Korea' },
               { href: '/streaming/viaplay', label: 'Viaplay Nordic' },
@@ -479,20 +481,20 @@ export default async function HomePage() {
             <div className="flex flex-wrap gap-1.5 sm:gap-2">
               {[
                 { slug: 'a24', label: 'A24' },
+                { slug: 'studio-ghibli', label: 'Studio Ghibli' },
                 { slug: 'blumhouse', label: 'Blumhouse' },
                 { slug: 'marvel-studios', label: 'Marvel Studios' },
                 { slug: 'pixar', label: 'Pixar' },
+                { slug: 'syncopy', label: 'Syncopy' },
                 { slug: 'warner-bros', label: 'Warner Bros.' },
                 { slug: 'universal-pictures', label: 'Universal' },
                 { slug: 'bbc-film', label: 'BBC Film' },
-                { slug: 'bfi', label: 'BFI' },
                 { slug: 'studiocanal', label: 'StudioCanal' },
                 { slug: 'film4', label: 'Film4' },
-                { slug: 'pathe', label: 'Pathé' },
+                { slug: 'working-title-films', label: 'Working Title' },
                 { slug: 'toho', label: 'TOHO' },
                 { slug: 'cj-enm', label: 'CJ ENM' },
-                { slug: 'kadokawa', label: 'KADOKAWA' },
-                { slug: 'toei-animation', label: 'Toei Animation' },
+                { slug: 'mappa', label: 'MAPPA' },
                 { slug: 'neon', label: 'NEON' },
               ].map((studio) => (
                 <Link
@@ -522,21 +524,21 @@ export default async function HomePage() {
             <div className="flex flex-wrap gap-1.5 sm:gap-2">
               {[
                 { slug: 'christmas', label: 'Christmas Movies' },
+                { slug: 'halloween', label: 'Halloween Movies' },
                 { slug: 'based-on-true-story', label: 'Based on a True Story' },
                 { slug: 'based-on-a-book', label: 'Based on a Book' },
                 { slug: 'time-travel', label: 'Time Travel' },
+                { slug: 'cult-classics', label: 'Cult Classics' },
                 { slug: 'found-footage', label: 'Found Footage' },
                 { slug: 'psychological-thriller', label: 'Psychological Thriller' },
                 { slug: 'anime', label: 'Anime Movies' },
                 { slug: 'plot-twist', label: 'Plot Twist' },
+                { slug: 'feel-good', label: 'Feel-Good Movies' },
+                { slug: 'date-night', label: 'Date Night' },
                 { slug: 'heist', label: 'Heist Movies' },
                 { slug: 'dystopian', label: 'Dystopian' },
-                { slug: 'dark-comedy', label: 'Dark Comedy' },
-                { slug: 'folk-horror', label: 'Folk Horror' },
+                { slug: 'disaster', label: 'Disaster Movies' },
                 { slug: 'cyberpunk', label: 'Cyberpunk' },
-                { slug: 'martial-arts', label: 'Martial Arts' },
-                { slug: 'kaiju', label: 'Kaiju' },
-                { slug: 'zombie', label: 'Zombie' },
               ].map((theme) => (
                 <Link
                   key={theme.slug}
@@ -555,16 +557,16 @@ export default async function HomePage() {
       <section className="mx-auto w-full max-w-[90rem] px-4 pb-8 pt-4 sm:px-6 sm:pb-12 lg:px-8">
         <div className="grid grid-cols-2 gap-3 border-t border-border/75 pt-6 sm:gap-4 md:grid-cols-3 lg:grid-cols-5">
           {[
-            { href: '/popular/trending', title: 'Trending today', text: 'Live daily and weekly TMDB trending movies with official trailers and streaming guides.' },
-            { href: '/upcoming', title: 'Upcoming releases', text: 'Preview verified official trailers and countdowns for upcoming theatrical films.' },
-            { href: '/tonight', title: 'What to watch tonight?', text: 'Swipe trailers solo in 30 seconds or match live with your partner or friends.' },
-            { href: '/collections', title: 'Franchises in order', text: 'Chronological watch orders and marathon runtimes for major movie franchises.' },
-            { href: '/studios', title: 'Film studios', text: 'Explore A24, Blumhouse, Pixar, BBC Film, StudioCanal, TOHO, CJ ENM, and more.' },
-            { href: '/themes', title: 'Themes & tropes', text: 'Time travel, true stories, heist, cyberpunk, folk horror, anime, and holiday picks.' },
-            { href: '/movies/under-90-minutes', title: 'Under 90 minutes', text: 'Tight, high-impact feature films you can finish on any weeknight.' },
-            { href: '/streaming', title: 'Streaming guides', text: 'Find movies on Netflix, Prime Video, Disney+, Apple TV, Sky, Rakuten TV, and more.' },
-            { href: '/countries', title: 'Cinema by country', text: 'Explore movies across US, British, French, Spanish, Nordic, Korean, and Japanese cinema.' },
-            { href: '/years', title: 'Years & decades', text: 'Travel from 2020s theatrical slates back through 1990s, 1980s, and classic cinema.' },
+            { href: '/in-theaters', title: 'Now in theaters', text: 'Current theatrical cinema releases with official YouTube trailers, cast lists, and ratings.' },
+            { href: '/popular/trending', title: 'Trending today', text: 'Live daily and weekly trending movies with official trailers and licensed streaming guides.' },
+            { href: '/upcoming', title: 'Upcoming calendar', text: 'Confirmed theatrical release dates, monthly schedules, countdowns, and official studio trailers.' },
+            { href: '/tonight', title: '30-sec movie picker', text: 'Swipe trailers solo in 30 seconds or match live with your partner or friends.' },
+            { href: '/collections', title: 'Franchises in order', text: 'Chronological watch orders and total marathon runtimes for major movie series.' },
+            { href: '/studios', title: 'Film studios', text: 'Browse filmographies from A24, Studio Ghibli, Blumhouse, Pixar, BBC Film, TOHO, and CJ ENM.' },
+            { href: '/themes', title: 'Themes & moods', text: 'Halloween, Christmas, plot twists, true stories, cult classics, heist, anime, and date night picks.' },
+            { href: '/movies/under-90-minutes', title: 'Under 90 minutes', text: 'Tight, high-impact feature films you can finish on any weeknight, plus PG-13 & family guides.' },
+            { href: '/streaming', title: 'Streaming catalogs', text: 'Compare movies on Netflix, Prime Video, Disney+, Apple TV, BBC iPlayer, Shudder, and Sky.' },
+            { href: '/stats', title: 'Cinema data report', text: 'Live benchmarks comparing streaming catalog sizes across 26 markets and runtime trends by decade.' },
           ].map((item) => (
             <Link key={item.href} href={item.href} prefetch={false} className="group rounded-2xl border border-border/80 bg-card/55 p-3.5 transition hover:border-primary/40 hover:bg-card sm:p-5">
               <h2 className="text-sm font-semibold tracking-[-0.02em] group-hover:text-primary sm:text-base">{item.title}</h2>

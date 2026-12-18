@@ -2,10 +2,11 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { ArrowLeft, ChevronDown, Clock, Film, Play, Sparkles, Star } from 'lucide-react';
+import { ArrowDown, ChevronDown, Compass, Film, Play, Sparkles } from 'lucide-react';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { MoviesLikeGrid, type MoviesLikeGridItem } from '@/components/public/MoviesLikeGrid';
 import { moviePath } from '@/lib/public-routes';
 import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
@@ -14,6 +15,7 @@ import {
   analyzeMovieSimilarity,
   buildMoviesLikeGuideContent,
   isEligibleForMoviesLikeIndex,
+  MOVIES_LIKE_MIN_VOTES,
 } from '@/lib/movies-like';
 
 interface PageProps {
@@ -167,8 +169,33 @@ export default async function MoviesLikePage({ params }: PageProps) {
     ],
   };
 
+  const gridItems: MoviesLikeGridItem[] = analyzed.map((item, idx) => ({
+    id: item.movie.id,
+    tmdbId: item.movie.tmdbId ?? null,
+    title: item.movie.title,
+    slug: item.movie.slug,
+    posterUrl: item.movie.posterUrl,
+    year: item.year,
+    voteAverage: item.movie.voteAverage ?? null,
+    runtimeMinutes: item.movie.runtimeMinutes ?? null,
+    runtimeComparison: item.runtimeComparison,
+    isShorter: Boolean(
+      movie.runtimeMinutes &&
+        item.movie.runtimeMinutes &&
+        item.movie.runtimeMinutes < movie.runtimeMinutes,
+    ),
+    synopsis: item.movie.synopsis ?? null,
+    reasonText: item.reasonText,
+    providerNames: item.providerNames,
+    youtubeTrailerId: item.movie.youtubeTrailerId ?? null,
+    hasSiblingGuide:
+      item.movie.importQualityStatus === 'READY' &&
+      (item.movie.voteCount ?? 0) >= MOVIES_LIKE_MIN_VOTES,
+    rank: idx + 1,
+  }));
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
+    <div className="mx-auto max-w-[90rem] px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
       <JsonLd data={jsonLd} />
 
       <nav
@@ -240,145 +267,59 @@ export default async function MoviesLikePage({ params }: PageProps) {
               <Link
                 href={sourceWatchPath}
                 prefetch={false}
-                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-90"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-90"
               >
                 <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                 <span>Watch {movie.title} Trailer</span>
               </Link>
-              <Link
-                href={sourceWatchPath}
-                prefetch={false}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/40 hover:text-primary"
+              <a
+                href="#comparison-table-heading"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/40 hover:text-primary"
               >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Full cast &amp; reviews</span>
-              </Link>
+                <span>Jump to Comparison Table</span>
+                <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
             </div>
           </div>
         </div>
       </header>
 
-      {/* Ranked Similar Movies Grid with Information Gain */}
+      {/* Ranked Similar Movies Grid with Interactive Filters, Trailers & Watchlist */}
       <section aria-labelledby="similar-picks-heading" className="mb-12">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 id="similar-picks-heading" className="text-2xl font-semibold tracking-[-0.03em]">
               Top {analyzed.length} Picks Similar to {movie.title}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Compared by shared themes, genres, runtime, ratings, and streaming availability
+              Compared by shared themes, genres, runtime, ratings, and licensed streaming availability
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {analyzed.map((item, idx) => {
-            const watchHref = moviePath(item.movie.slug);
-            return (
-              <article
-                key={item.movie.id}
-                className="group flex gap-4 rounded-2xl border bg-card/70 p-4 transition hover:border-primary/45 hover:bg-card"
-              >
-                <Link
-                  href={watchHref}
-                  prefetch={false}
-                  className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl border bg-muted sm:w-28"
-                >
-                  <span className="absolute left-1.5 top-1.5 z-10 rounded-md bg-black/80 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-white">
-                    #{idx + 1}
-                  </span>
-                  {item.movie.posterUrl ? (
-                    <Image
-                      src={item.movie.posterUrl}
-                      alt={`${item.movie.title}${item.year ? ` (${item.year})` : ''} official movie poster`}
-                      fill
-                      priority={idx < 2}
-                      sizes="112px"
-                      className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center">
-                      <Film className="h-6 w-6 text-muted-foreground/40" />
-                    </div>
-                  )}
-                </Link>
-
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-base font-semibold leading-snug tracking-[-0.02em] sm:text-lg">
-                      <Link href={watchHref} prefetch={false} className="hover:text-primary hover:underline">
-                        {item.movie.title}
-                      </Link>
-                      {item.year ? (
-                        <span className="ml-1.5 text-sm font-normal text-muted-foreground">({item.year})</span>
-                      ) : null}
-                    </h3>
-                    {item.movie.voteAverage && item.movie.voteAverage > 0 ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md border bg-muted/60 px-2 py-0.5 text-xs font-semibold tabular-nums">
-                        <Star className="h-3 w-3 fill-yellow-500 text-yellow-500" aria-hidden="true" />
-                        {item.movie.voteAverage.toFixed(1)}
-                      </span>
-                    ) : null}
-                  </div>
-
-                  <p className="mt-1.5 text-xs font-medium text-primary">{item.reasonText}</p>
-
-                  {item.movie.synopsis ? (
-                    <p className="mt-2 line-clamp-2 text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6">
-                      {item.movie.synopsis}
-                    </p>
-                  ) : null}
-
-                  <div className="mt-auto flex flex-wrap items-center gap-2 pt-3 text-[11px] text-muted-foreground">
-                    {item.movie.runtimeMinutes ? (
-                      <span className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-0.5">
-                        <Clock className="h-3 w-3" aria-hidden="true" />
-                        {item.movie.runtimeMinutes}m
-                        {item.runtimeComparison ? ` (${item.runtimeComparison})` : ''}
-                      </span>
-                    ) : null}
-                    {item.providerNames.slice(0, 2).map((provider) => (
-                      <span
-                        key={provider}
-                        className="rounded-md border bg-background px-2 py-0.5 font-medium text-foreground"
-                      >
-                        {provider}
-                      </span>
-                    ))}
-                    <Link
-                      href={watchHref}
-                      prefetch={false}
-                      className="ml-auto font-semibold text-primary hover:underline"
-                    >
-                      Trailer →
-                    </Link>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+        <MoviesLikeGrid sourceTitle={movie.title} items={gridItems} />
       </section>
 
       {/* Quick Comparison Table */}
       <section
         aria-labelledby="comparison-table-heading"
-        className="mb-12 overflow-hidden rounded-2xl border bg-card/55"
+        className="mb-12 scroll-mt-24 overflow-hidden rounded-2xl border bg-card/55"
       >
-        <div className="border-b px-5 py-4 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-4 sm:px-6">
           <h2 id="comparison-table-heading" className="text-lg font-semibold tracking-[-0.02em]">
             Side-by-Side Comparison: Movies Like {movie.title}
           </h2>
+          <span className="text-xs text-muted-foreground md:hidden">Swipe table →</span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full min-w-[42rem] text-left text-sm">
             <caption className="sr-only">
               Side-by-side comparison of movies similar to {content.titleWithYear}, including release year, rating, runtime delta, theme overlap, and licensed streaming platforms
             </caption>
             <thead className="border-b bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
                 <th scope="col" className="px-4 py-3 font-semibold">#</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Movie</th>
+                <th scope="col" className="sticky left-0 z-10 bg-muted/95 px-4 py-3 font-semibold backdrop-blur-xs">Movie</th>
                 <th scope="col" className="px-4 py-3 font-semibold">Year</th>
                 <th scope="col" className="px-4 py-3 font-semibold">Rating</th>
                 <th scope="col" className="px-4 py-3 font-semibold">Runtime</th>
@@ -390,7 +331,7 @@ export default async function MoviesLikePage({ params }: PageProps) {
             <tbody className="divide-y">
               <tr className="bg-primary/[0.06]">
                 <td className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-primary">Ref</td>
-                <td className="px-4 py-3 font-semibold">
+                <td className="sticky left-0 z-10 bg-card/95 px-4 py-3 font-semibold backdrop-blur-xs">
                   <Link href={sourceWatchPath} prefetch={false} className="text-foreground hover:text-primary hover:underline">
                     {movie.title}
                   </Link>
@@ -413,7 +354,7 @@ export default async function MoviesLikePage({ params }: PageProps) {
               {analyzed.map((item, idx) => (
                 <tr key={item.movie.id} className="transition-colors hover:bg-muted/30">
                   <td className="px-4 py-3 font-semibold tabular-nums text-muted-foreground">{idx + 1}</td>
-                  <td className="px-4 py-3 font-medium">
+                  <td className="sticky left-0 z-10 bg-card/95 px-4 py-3 font-medium backdrop-blur-xs">
                     <Link
                       href={moviePath(item.movie.slug)}
                       prefetch={false}
@@ -450,20 +391,20 @@ export default async function MoviesLikePage({ params }: PageProps) {
             Frequently asked questions
           </h2>
           <div className="divide-y overflow-hidden rounded-2xl border bg-card/50">
-            {content.faqs.map((faq) => (
+            {content.faqs.map((faq, index) => (
               <details
                 key={faq.question}
-                open
-                className="group/faq px-5 py-4 transition-colors open:bg-card/90"
+                open={index === 0}
+                className="group/faq px-5 py-3.5 transition-colors open:bg-card/90"
               >
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">
                   <span>{faq.question}</span>
                   <ChevronDown
                     className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open/faq:rotate-180"
                     aria-hidden="true"
                   />
                 </summary>
-                <p className="mt-2.5 max-w-[68ch] text-sm leading-6 text-muted-foreground sm:leading-7">
+                <p className="mt-2 max-w-[68ch] pb-1 text-sm leading-6 text-muted-foreground sm:leading-7">
                   {faq.answer}
                 </p>
               </details>
@@ -471,6 +412,56 @@ export default async function MoviesLikePage({ params }: PageProps) {
           </div>
         </section>
       ) : null}
+
+      {/* Keep Exploring Strip */}
+      <section
+        aria-labelledby="movies-like-explore-heading"
+        className="mt-12 rounded-2xl border bg-card/55 p-5 sm:p-6"
+      >
+        <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+          <Compass className="h-4 w-4" aria-hidden="true" />
+          <h2 id="movies-like-explore-heading">Keep exploring</h2>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href={sourceWatchPath}
+            prefetch={false}
+            className="inline-flex min-h-10 items-center rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+          >
+            {movie.title} Trailer &amp; Cast
+          </Link>
+          {primaryGenre ? (
+            <Link
+              href={`/genre/${primaryGenre.slug}`}
+              prefetch={false}
+              className="inline-flex min-h-10 items-center rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+            >
+              More {primaryGenre.name} Movies
+            </Link>
+          ) : null}
+          <Link
+            href="/movies/under-2-hours"
+            prefetch={false}
+            className="inline-flex min-h-10 items-center rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+          >
+            Movies Under 2 Hours
+          </Link>
+          <Link
+            href="/streaming"
+            prefetch={false}
+            className="inline-flex min-h-10 items-center rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+          >
+            Streaming Guides
+          </Link>
+          <Link
+            href="/tonight"
+            prefetch={false}
+            className="inline-flex min-h-10 items-center rounded-xl border border-primary/35 bg-primary/8 px-3.5 py-2 text-xs font-semibold text-primary transition hover:bg-primary/15 sm:text-sm"
+          >
+            30-Sec Movie Picker →
+          </Link>
+        </div>
+      </section>
     </div>
   );
 }

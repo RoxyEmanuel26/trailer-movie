@@ -3,6 +3,7 @@ import { prisma } from '../prisma';
 import { DbClient } from './base.types';
 import { runReadOnlyCatalogTransaction } from './MovieRepository';
 import {
+  getSitemapMaxPeople,
   getSitemapPersonMinPopularity,
   isPersonIndexableForPublicSeo,
 } from '../seo-indexability';
@@ -24,6 +25,8 @@ const publicProfileInclude = {
           posterUrl: true,
           releaseDate: true,
           voteAverage: true,
+          popularity: true,
+          youtubeTrailerId: true,
         },
       },
     },
@@ -114,7 +117,9 @@ export class PersonRepository {
         `),
       { timeoutSec: 45, workMemMb: 32 },
     );
-    return Number(rows[0]?.count || 0);
+    const rawCount = Number(rows[0]?.count || 0);
+    const maxPeople = getSitemapMaxPeople();
+    return maxPeople > 0 ? Math.min(rawCount, maxPeople) : rawCount;
   }
 
   static async listIndexableForSitemap(
@@ -122,7 +127,10 @@ export class PersonRepository {
     db: DbClient = prisma
   ) {
     const skip = Math.max(0, params.skip || 0);
-    const take = Math.min(45_000, Math.max(1, params.take || 45_000));
+    const maxPeople = getSitemapMaxPeople();
+    if (maxPeople > 0 && skip >= maxPeople) return [];
+    const remainingBudget = maxPeople > 0 ? maxPeople - skip : 45_000;
+    const take = Math.min(45_000, remainingBudget, Math.max(1, params.take || 45_000));
     const minPop = getSitemapPersonMinPopularity();
     return runReadOnlyCatalogTransaction(
       db,

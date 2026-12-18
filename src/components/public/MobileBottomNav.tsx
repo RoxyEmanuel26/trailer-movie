@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Bookmark, Flame, Home, Search, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { OPEN_SEARCH_EVENT } from './NavbarSearch';
+import { WatchlistCountBadge } from './WatchlistCountBadge';
 
 export function MobileBottomNav() {
   const pathname = usePathname();
@@ -97,6 +98,7 @@ export function MobileBottomNav() {
         <Link
           href="/watchlist"
           prefetch={false}
+          rel="nofollow"
           aria-current={isSaved ? 'page' : undefined}
           className={cn(
             'flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition-colors active:scale-95',
@@ -105,11 +107,12 @@ export function MobileBottomNav() {
         >
           <span
             className={cn(
-              'flex h-7 w-11 items-center justify-center rounded-full transition-colors',
+              'relative flex h-7 w-11 items-center justify-center rounded-full transition-colors',
               isSaved && 'bg-primary/15'
             )}
           >
             <Bookmark className="h-[1.15rem] w-[1.15rem]" aria-hidden="true" />
+            <WatchlistCountBadge className="right-1 top-0" />
           </span>
           <span>Saved</span>
         </Link>

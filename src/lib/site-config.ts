@@ -17,7 +17,7 @@ export const siteConfig = {
     );
   },
   description:
-    'MovieFlix is an independent movie database & official trailer guide—explore YouTube trailers, cast, ratings, and licensed streaming options.',
+    'MovieFlix is an independent movie database and official trailer guide covering YouTube trailers, cast, ratings, and licensed streaming across 26 markets.',
   get googleVerification() {
     return process.env.GOOGLE_SITE_VERIFICATION?.trim() || '';
   },
@@ -26,6 +26,19 @@ export const siteConfig = {
   },
   get twitterHandle() {
     return process.env.NEXT_PUBLIC_TWITTER_HANDLE?.trim() || '';
+  },
+  get orgSameAs(): string[] {
+    const raw = process.env.NEXT_PUBLIC_ORG_SAME_AS?.trim() || '';
+    const urls = raw
+      .split(/[\s,]+/)
+      .map((entry) => entry.trim())
+      .filter((entry) => /^https:\/\/[^\s]+$/i.test(entry));
+    const handle = this.twitterHandle.replace(/^@/, '').trim();
+    if (handle) {
+      const xUrl = `https://x.com/${handle}`;
+      if (!urls.includes(xUrl)) urls.unshift(xUrl);
+    }
+    return [...new Set(urls)];
   },
   get contactEmail() {
     return process.env.CONTACT_EMAIL?.trim() || '';
@@ -132,9 +145,9 @@ export function assertProductionSiteConfig() {
 
 export function normalizeMetaDescription(value: string | null | undefined, fallback: string) {
   const normalized = (value || fallback).replace(/\s+/g, ' ').trim();
-  if (normalized.length <= 160) return normalized;
-  const maxSlice = normalized.slice(0, 157);
+  if (normalized.length <= 155) return normalized;
+  const maxSlice = normalized.slice(0, 152);
   const lastSpace = maxSlice.lastIndexOf(' ');
-  const boundary = lastSpace >= 100 ? maxSlice.slice(0, lastSpace) : maxSlice;
+  const boundary = lastSpace >= 95 ? maxSlice.slice(0, lastSpace) : maxSlice;
   return `${boundary.replace(/[\s,;:\-—]+$/, '').trimEnd()}...`;
 }

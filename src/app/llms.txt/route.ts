@@ -155,8 +155,11 @@ ${trendingLines}
 
 ## Core Discovery Hubs
 
-- [Home](${siteConfig.url}): Featured official trailers, live TMDB trending discoveries, and curated movie rows.
-- [Trending Movies Today](${absoluteUrl('/popular/trending')}): Live daily and weekly TMDB trending chart with official YouTube trailers and streaming guides.
+- [Home](${siteConfig.url}): Featured official trailers, live trending discoveries, and curated movie rows.
+- [Now Playing in Theaters](${absoluteUrl('/in-theaters')}): Current theatrical cinema releases with official YouTube trailers, cast guides, and audience ratings.
+- [Global Streaming & Cinema Statistics Report](${absoluteUrl('/stats')}): Live data journalism dataset comparing Tier-1 country streaming catalogs, average movie runtime by decade, and upcoming release forecasts.
+- [Trending Movies Today](${absoluteUrl('/popular/trending')}): Live daily and weekly trending chart with official YouTube trailers and streaming guides.
+- [Highest-Grossing Box Office Movies](${absoluteUrl('/popular/highest-grossing')}): Top-earning theatrical films ranked by worldwide box office revenue.
 - [All Movies](${absoluteUrl('/movies')}): Complete chronologically ordered catalog of published films.
 - [Upcoming Movies & Official Trailers](${absoluteUrl('/upcoming')}): Verified upcoming theatrical releases across the US, Europe, and Asia with official YouTube trailers and countdowns.
 - [Movies Under 90 Minutes](${absoluteUrl('/movies/under-90-minutes')}): Feature films between 60 and 90 minutes for quick weeknight picks.
@@ -220,6 +223,8 @@ ${originLinks}
 - Streaming by genre guides: \`${siteConfig.url}/streaming/{platform-slug}/{genre-slug}\`
 - Release year pages: \`${siteConfig.url}/year/{yyyy}\`
 - Upcoming theatrical calendar by year: \`${siteConfig.url}/upcoming/{yyyy}\`
+- Upcoming theatrical calendar by month: \`${siteConfig.url}/upcoming/{yyyy}/{month}\` (e.g., \`/upcoming/2026/december\`)
+- Audience & runtime guides: \`${siteConfig.url}/movies/under-90-minutes\`, \`/movies/under-2-hours\`, \`/movies/over-150-minutes\`, \`/movies/pg-13\`, \`/movies/r-rated\`, \`/movies/family-friendly\`
 - Country & language pages: \`${siteConfig.url}/origin/{origin-slug}\`
 - Country & language by genre guides: \`${siteConfig.url}/origin/{origin-slug}/{genre-slug}\`
 

@@ -30,7 +30,7 @@ function rethrowNotFound(error: unknown) {
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!/^(?:core|(?:movies|movies-like|people)-(?:0|[1-9]\d*))$/.test(id)) notFound();
+  if (!/^(?:core|guides|(?:movies|movies-like|people)-(?:0|[1-9]\d*))$/.test(id)) notFound();
   // Version snapshots when eligibility or shard boundaries change, without
   // changing the public sitemap URLs or serving old overlapping shards.
   const snapshotKey = sitemapSnapshotKey(id);
@@ -46,6 +46,24 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       return xmlResponse(result.xml, { stale: result.stale, noStore: forceRefresh });
     } catch (error) {
       console.error('Core sitemap generation failed and no snapshot is available', error);
+      return sitemapUnavailableResponse();
+    }
+  }
+
+  if (id === 'guides') {
+    try {
+      const freshSnapshot = forceRefresh
+        ? null
+        : await readSitemapSnapshot(snapshotKey, STABLE_SITEMAP_SHARD_MAX_AGE_MS);
+      if (freshSnapshot) return xmlResponse(freshSnapshot);
+      const result = await generateSitemapWithFallback(
+        snapshotKey,
+        async () => serializeSitemap(await SeoService.generateGuidesSitemapData()),
+        STABLE_SITEMAP_SHARD_MAX_AGE_MS,
+      );
+      return xmlResponse(result.xml, { stale: result.stale, noStore: forceRefresh });
+    } catch (error) {
+      console.error('Guides sitemap generation failed and no snapshot is available', error);
       return sitemapUnavailableResponse();
     }
   }

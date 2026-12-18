@@ -4,8 +4,10 @@ import { MovieService } from '@/lib/services/MovieService';
 import { MovieCard } from '@/components/public/MovieCard';
 import { Pagination } from '@/components/public/Pagination';
 import { GenreService } from '@/lib/services/GenreService';
+import { SearchFiltersForm } from '@/components/public/SearchFiltersForm';
+import { HorizontalScrollRail } from '@/components/public/HorizontalScrollRail';
 import Link from 'next/link';
-import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { isPageOutOfRange, parseStrictPage } from '@/lib/pagination';
 import { notFound } from 'next/navigation';
 import { SearchResultsTracker } from '@/components/public/SearchResultsTracker';
@@ -34,12 +36,8 @@ export default async function SearchPage({ searchParams }: PageProps) {
   const genreSlug = typeof resolvedParams.genre === 'string' ? resolvedParams.genre.trim() || undefined : undefined;
   const collectionSlug =
     typeof resolvedParams.collection === 'string' ? resolvedParams.collection.trim() || undefined : undefined;
-  const sort =
-    typeof resolvedParams.sort === 'string'
-      ? resolvedParams.sort
-      : q
-        ? 'popularity_desc'
-        : 'createdAt_desc';
+  const defaultSort = q ? 'popularity_desc' : 'createdAt_desc';
+  const sort = typeof resolvedParams.sort === 'string' ? resolvedParams.sort : defaultSort;
   const page = parseStrictPage(resolvedParams.page);
   if (!page) notFound();
 
@@ -84,58 +82,48 @@ export default async function SearchPage({ searchParams }: PageProps) {
         </p>
       </div>
 
-      <form
-        action="/search"
-        method="get"
-        className="cinema-panel mb-8 grid gap-3 rounded-2xl p-4 sm:grid-cols-2 sm:items-end sm:p-5 lg:mb-10 lg:grid-cols-[minmax(15rem,1fr)_minmax(10rem,.35fr)_minmax(10rem,.35fr)_auto]"
-      >
-        <label className="grid gap-1.5 text-xs font-semibold text-muted-foreground">
-          <span>Search movie title</span>
-          <span className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" />
-            <input
-              name="q"
-              defaultValue={q}
-              placeholder="Try: racing, space, mystery…"
-              className="h-11 w-full rounded-xl border bg-background/70 pl-10 pr-3 text-sm text-foreground outline-none transition focus:border-primary"
-            />
-          </span>
-        </label>
-        <label className="grid gap-1.5 text-xs font-semibold text-muted-foreground">
-          <span>Genre</span>
-          <select
-            name="genre"
-            defaultValue={genreSlug || ''}
-            className="h-11 rounded-xl border bg-background/70 px-3 text-sm text-foreground outline-none transition focus:border-primary"
+      <SearchFiltersForm
+        initialQuery={q || ''}
+        initialGenre={genreSlug || ''}
+        initialCollection={collectionSlug || ''}
+        initialSort={sort}
+        defaultSort={defaultSort}
+        genres={genres.map((g) => ({ id: g.id, slug: g.slug, name: g.name }))}
+      />
+
+      {!q && !genreSlug && !collectionSlug ? (
+        <div className="mb-7">
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            Popular discovery shortcuts
+          </p>
+          <HorizontalScrollRail
+            ariaLabel="Popular discovery shortcuts"
+            wheelToHorizontal
+            trackClassName="gap-2 pb-1"
           >
-            <option value="">All genres</option>
-            {genres.map((genre) => (
-              <option key={genre.id} value={genre.slug}>
-                {genre.name}
-              </option>
+            {[
+              { href: '/in-theaters', label: 'In Theaters Now' },
+              { href: '/popular/trending', label: 'Trending Today' },
+              { href: '/tonight', label: '30-Sec Movie Picker' },
+              { href: '/streaming/netflix/in/us', label: 'Netflix US' },
+              { href: '/streaming/netflix/in/uk', label: 'Netflix UK' },
+              { href: '/movies/under-90-minutes', label: 'Under 90 min' },
+              { href: '/movies/pg-13', label: 'PG-13' },
+              { href: '/popular/highest-grossing', label: 'Highest-Grossing' },
+              { href: '/stats', label: '2026 Cinema Stats' },
+            ].map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                prefetch={false}
+                className="inline-flex min-h-10 shrink-0 items-center rounded-xl border bg-card/70 px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+              >
+                {item.label}
+              </Link>
             ))}
-          </select>
-        </label>
-        <label className="grid gap-1.5 text-xs font-semibold text-muted-foreground">
-          <span>Sort by</span>
-          <select
-            name="sort"
-            defaultValue={sort}
-            className="h-11 rounded-xl border bg-background/70 px-3 text-sm text-foreground outline-none transition focus:border-primary"
-          >
-            <option value="popularity_desc">Most popular</option>
-            <option value="voteAverage_desc">Top rated</option>
-            <option value="createdAt_desc">Recently added</option>
-            <option value="releaseDate_desc">Newest release</option>
-            <option value="releaseDate_asc">Oldest release</option>
-            <option value="title_asc">Title A–Z</option>
-          </select>
-        </label>
-        <button className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:brightness-110 active:scale-[.98] lg:w-auto">
-          <SlidersHorizontal className="mr-2 h-4 w-4" />
-          Apply
-        </button>
-      </form>
+          </HorizontalScrollRail>
+        </div>
+      ) : null}
 
       <div>
         {movies.length > 0 ? (

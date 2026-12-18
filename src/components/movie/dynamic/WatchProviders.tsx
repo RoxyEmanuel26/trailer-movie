@@ -49,6 +49,13 @@ function normalizeProviderName(rawName: string): string {
   if (/^wow/i.test(norm)) return 'WOW';
   if (/paramount/i.test(norm)) return 'Paramount+';
   if (/peacock/i.test(norm)) return 'Peacock';
+  if (/shudder/i.test(norm)) return 'Shudder';
+  if (/bbc iplayer/i.test(norm)) return 'BBC iPlayer';
+  if (/^itvx|^itv\b/i.test(norm)) return 'ITVX';
+  if (/channel 4|all 4/i.test(norm)) return 'Channel 4';
+  if (/criterion/i.test(norm)) return 'Criterion Channel';
+  if (/amc\+|amc plus/i.test(norm)) return 'AMC+';
+  if (/mgm\+|mgm plus/i.test(norm)) return 'MGM+';
   if (/roku channel/i.test(norm)) return 'The Roku Channel';
   if (/kanopy/i.test(norm)) return 'Kanopy';
   if (/fubo/i.test(norm)) return 'fuboTV';
@@ -79,21 +86,86 @@ function normalizeProviderName(rawName: string): string {
   return norm;
 }
 
+const AMAZON_DOMAIN_BY_COUNTRY: Record<string, string> = {
+  US: 'www.amazon.com',
+  GB: 'www.amazon.co.uk',
+  DE: 'www.amazon.de',
+  AT: 'www.amazon.de',
+  JP: 'www.amazon.co.jp',
+  CA: 'www.amazon.ca',
+  AU: 'www.amazon.com.au',
+  FR: 'www.amazon.fr',
+  BE: 'www.amazon.fr',
+  ES: 'www.amazon.es',
+  IT: 'www.amazon.it',
+  NL: 'www.amazon.nl',
+  SE: 'www.amazon.se',
+  SG: 'www.amazon.sg',
+};
+
+const QUICK_COUNTRY_CODES = ['US', 'GB', 'CA', 'AU', 'DE', 'JP'] as const;
+
+// Deterministic English region names avoid SSR/client hydration mismatches caused by
+// differing ICU/CLDR versions between Node.js and browser runtimes (e.g., TR, CZ, MK, SZ).
+const REGION_NAMES_EN: Record<string, string> = {
+  AD: 'Andorra', AE: 'United Arab Emirates', AG: 'Antigua & Barbuda', AL: 'Albania',
+  AO: 'Angola', AR: 'Argentina', AT: 'Austria', AU: 'Australia', AZ: 'Azerbaijan',
+  BA: 'Bosnia & Herzegovina', BB: 'Barbados', BE: 'Belgium', BF: 'Burkina Faso',
+  BG: 'Bulgaria', BH: 'Bahrain', BM: 'Bermuda', BO: 'Bolivia', BR: 'Brazil',
+  BS: 'Bahamas', BY: 'Belarus', BZ: 'Belize', CA: 'Canada', CD: 'Congo - Kinshasa',
+  CH: 'Switzerland', CI: 'Côte d’Ivoire', CL: 'Chile', CM: 'Cameroon', CN: 'China',
+  CO: 'Colombia', CR: 'Costa Rica', CU: 'Cuba', CV: 'Cape Verde', CY: 'Cyprus',
+  CZ: 'Czech Republic', DE: 'Germany', DK: 'Denmark', DO: 'Dominican Republic',
+  DZ: 'Algeria', EC: 'Ecuador', EE: 'Estonia', EG: 'Egypt', ES: 'Spain',
+  FI: 'Finland', FJ: 'Fiji', FR: 'France', GB: 'United Kingdom', GF: 'French Guiana',
+  GG: 'Guernsey', GH: 'Ghana', GI: 'Gibraltar', GQ: 'Equatorial Guinea', GR: 'Greece',
+  GT: 'Guatemala', GY: 'Guyana', HK: 'Hong Kong', HN: 'Honduras', HR: 'Croatia',
+  HU: 'Hungary', ID: 'Indonesia', IE: 'Ireland', IL: 'Israel', IN: 'India',
+  IQ: 'Iraq', IS: 'Iceland', IT: 'Italy', JM: 'Jamaica', JO: 'Jordan', JP: 'Japan',
+  KE: 'Kenya', KR: 'South Korea', KW: 'Kuwait', KZ: 'Kazakhstan', LB: 'Lebanon',
+  LC: 'St. Lucia', LI: 'Liechtenstein', LT: 'Lithuania', LU: 'Luxembourg', LV: 'Latvia',
+  LY: 'Libya', MA: 'Morocco', MC: 'Monaco', MD: 'Moldova', ME: 'Montenegro',
+  MG: 'Madagascar', MK: 'North Macedonia', ML: 'Mali', MT: 'Malta', MU: 'Mauritius',
+  MW: 'Malawi', MX: 'Mexico', MY: 'Malaysia', MZ: 'Mozambique', NE: 'Niger',
+  NG: 'Nigeria', NI: 'Nicaragua', NL: 'Netherlands', NO: 'Norway', NZ: 'New Zealand',
+  OM: 'Oman', PA: 'Panama', PE: 'Peru', PF: 'French Polynesia', PG: 'Papua New Guinea',
+  PH: 'Philippines', PK: 'Pakistan', PL: 'Poland', PS: 'Palestinian Territories',
+  PT: 'Portugal', PY: 'Paraguay', QA: 'Qatar', RO: 'Romania', RS: 'Serbia',
+  RU: 'Russia', SA: 'Saudi Arabia', SC: 'Seychelles', SE: 'Sweden', SG: 'Singapore',
+  SI: 'Slovenia', SK: 'Slovakia', SM: 'San Marino', SN: 'Senegal', SV: 'El Salvador',
+  SZ: 'Eswatini', TC: 'Turks & Caicos Islands', TD: 'Chad', TH: 'Thailand',
+  TN: 'Tunisia', TR: 'Turkey', TT: 'Trinidad & Tobago', TW: 'Taiwan', TZ: 'Tanzania',
+  UA: 'Ukraine', UG: 'Uganda', US: 'United States', UY: 'Uruguay', VA: 'Vatican City',
+  VE: 'Venezuela', VN: 'Vietnam', XK: 'Kosovo', YE: 'Yemen', ZA: 'South Africa',
+  ZM: 'Zambia', ZW: 'Zimbabwe',
+};
+
+function getRegionDisplayName(code: string): string {
+  const upper = code.trim().toUpperCase();
+  return REGION_NAMES_EN[upper] || upper;
+}
+
 /**
  * Builds direct watch/search deep links on the streaming platform
- * so clicking immediately opens that service ready to watch the movie.
+ * so clicking immediately opens that service ready to check availability.
  */
-export function getDirectWatchUrl(providerName: string, movieTitle: string): string {
+export function getDirectWatchUrl(
+  providerName: string,
+  movieTitle: string,
+  countryCode?: string,
+): string {
   const norm = providerName.toLowerCase();
   const titleEnc = encodeURIComponent(movieTitle.trim());
+  const region = countryCode?.trim().toUpperCase() || 'US';
 
   // 1. Netflix
   if (norm.includes('netflix')) {
     return `https://www.netflix.com/search?q=${titleEnc}`;
   }
-  // 2. Amazon Prime Video / Amazon Video
+  // 2. Amazon Prime Video / Amazon Video (country-aware regional storefront)
   if (norm.includes('prime') || norm.includes('amazon')) {
-    return `https://www.amazon.com/s?k=${titleEnc}&i=instant-video`;
+    const amazonHost = AMAZON_DOMAIN_BY_COUNTRY[region] || 'www.amazon.com';
+    return `https://${amazonHost}/s?k=${titleEnc}&i=instant-video`;
   }
   // 3. Disney Plus
   if (norm.includes('disney')) {
@@ -127,17 +199,41 @@ export function getDirectWatchUrl(providerName: string, movieTitle: string): str
   if (norm.includes('peacock')) {
     return `https://www.peacocktv.com/search?q=${titleEnc}`;
   }
-  // 11. Vidio (Indonesia)
+  // 10b. Tier-1 UK & specialty platforms
+  if (norm.includes('shudder')) {
+    return `https://www.shudder.com/search?q=${titleEnc}`;
+  }
+  if (norm.includes('bbc iplayer')) {
+    return `https://www.bbc.co.uk/iplayer/search?q=${titleEnc}`;
+  }
+  if (norm.includes('itvx') || norm === 'itv') {
+    return `https://www.itv.com/watch?q=${titleEnc}`;
+  }
+  if (norm.includes('channel 4') || norm.includes('all 4')) {
+    return `https://www.channel4.com/search?q=${titleEnc}`;
+  }
+  if (norm.includes('criterion')) {
+    return `https://www.criterionchannel.com/search?q=${titleEnc}`;
+  }
+  if (norm.includes('amc+') || norm.includes('amc plus')) {
+    return `https://www.amcplus.com/search?q=${titleEnc}`;
+  }
+  if (norm.includes('mgm+') || norm.includes('mgm plus')) {
+    return `https://www.mgmplus.com/search?q=${titleEnc}`;
+  }
+  // 11. Vidio
   if (norm.includes('vidio')) {
     return `https://www.vidio.com/search?q=${titleEnc}`;
   }
-  // 12. Catchplay+
+  // 12. Catchplay+ (country-aware instead of hardcoded /id/)
   if (norm.includes('catchplay')) {
-    return `https://www.catchplay.com/id/search?q=${titleEnc}`;
+    const cpRegion = region === 'ID' ? 'id' : region === 'SG' ? 'sg' : 'tw';
+    return `https://www.catchplay.com/${cpRegion}/search?q=${titleEnc}`;
   }
-  // 13. Viu
+  // 13. Viu (country-aware instead of hardcoded /id/)
   if (norm.includes('viu')) {
-    return `https://www.viu.com/ott/id/id/all/search?keyword=${titleEnc}`;
+    const viuPath = region === 'ID' ? 'id/id' : region === 'HK' ? 'hk/en' : 'sg/en';
+    return `https://www.viu.com/ott/${viuPath}/all/search?keyword=${titleEnc}`;
   }
   // 14. Bioskop Online
   if (norm.includes('bioskop')) {
@@ -241,13 +337,21 @@ const POPULAR_WEIGHTS: Record<string, number> = {
   hulu: 80,
   'paramount+': 78,
   peacock: 76,
+  'bbc iplayer': 75,
   sky: 74,
+  itvx: 73,
   'canal+': 72,
   crave: 71,
   stan: 70,
+  'channel 4': 69,
   'u-next': 69,
+  shudder: 68,
+  'criterion channel': 68,
   watcha: 68,
   wavve: 67,
+  'amc+': 67,
+  'mgm+': 66,
+  starz: 66,
   tving: 66,
   viaplay: 65,
   filmin: 64,
@@ -297,8 +401,11 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
   }, [countryCodes]);
 
   const countryCode = providerRegion(countryCodes, preferredCountry);
-  const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
   const regionalLinks = countryCode ? links?.filter((link) => link.countryCode === countryCode) : links;
+  const quickCountries = React.useMemo(
+    () => QUICK_COUNTRY_CODES.filter((code) => countryCodes.includes(code)),
+    [countryCodes],
+  );
 
   const effectiveTitle = movieTitle?.trim() || movieSlug?.replace(/-/g, ' ') || 'Movie';
 
@@ -331,7 +438,7 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
           name: normalized,
           normalizedName: normalized,
           logoUrl: l.provider.logoUrl,
-          directUrl: getDirectWatchUrl(normalized, effectiveTitle),
+          directUrl: getDirectWatchUrl(normalized, effectiveTitle, countryCode),
           fallbackLink: l.linkUrl,
           priorityScore: getProviderScore(normalized, l.provider.displayPriority),
           types: new Set([accessCategory]),
@@ -368,7 +475,7 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
             logoUrl: typeof p.logo_path === 'string' && p.logo_path.trim()
               ? `https://image.tmdb.org/t/p/w92${p.logo_path}`
               : null,
-            directUrl: getDirectWatchUrl(normalized, effectiveTitle),
+            directUrl: getDirectWatchUrl(normalized, effectiveTitle, countryCode),
             fallbackLink: typeof providers.link === 'string' ? providers.link : null,
             priorityScore: getProviderScore(normalized, typeof p.display_priority === 'number' ? p.display_priority : undefined),
             types: new Set([cat]),
@@ -434,12 +541,56 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
       </div>
 
       {countryCodes.length ? (
-        <label className="mx-4 mb-3 grid gap-1.5 text-xs font-medium text-muted-foreground">
-          <span>Viewing country</span>
-          <select aria-label="Viewing country" value={countryCode} onChange={(event) => { setPreferredCountry(event.target.value); setFilter('all'); setIsExpanded(false); }} className="min-h-11 min-w-0 w-full rounded-xl border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {countryCodes.map((code) => <option key={code} value={code}>{countryNames.of(code) || code}</option>)}
-          </select>
-        </label>
+        <div className="mx-4 mb-3 flex flex-col gap-2">
+          {quickCountries.length > 1 ? (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick country switcher">
+              {quickCountries.map((code) => {
+                const territory = getTier1StreamingTerritoryByCode(code);
+                const label = territory?.shortName || code;
+                const active = countryCode === code;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setPreferredCountry(code);
+                      setFilter('all');
+                      setIsExpanded(false);
+                    }}
+                    className={`inline-flex min-h-9 cursor-pointer items-center rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      active
+                        ? 'border-primary/50 bg-primary/12 text-primary'
+                        : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+            <span>Viewing country</span>
+            <select
+              aria-label="Viewing country"
+              value={countryCode}
+              onChange={(event) => {
+                setPreferredCountry(event.target.value);
+                setFilter('all');
+                setIsExpanded(false);
+              }}
+              className="min-h-11 min-w-0 w-full rounded-xl border bg-background px-3 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+            >
+              {countryCodes.map((code) => (
+                <option key={code} value={code}>
+                  {getRegionDisplayName(code)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       ) : null}
       <p className="px-4 pb-3 text-xs leading-5 text-muted-foreground">Availability may change. Confirm access and pricing with the service.</p>
 
@@ -450,7 +601,7 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
             type="button"
             onClick={() => setFilter('all')}
             aria-pressed={filter === 'all'}
-            className={`min-h-11 rounded-lg px-1 py-1 text-center text-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[11px] ${
+            className={`min-h-11 cursor-pointer rounded-lg px-1.5 py-1 text-center text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               filter === 'all'
                 ? 'bg-background shadow-xs text-foreground font-semibold'
                 : 'text-muted-foreground hover:text-foreground'
@@ -462,7 +613,7 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
             type="button"
             onClick={() => setFilter('stream')}
             aria-pressed={filter === 'stream'}
-            className={`min-h-11 rounded-lg px-1 py-1 text-center text-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[11px] ${
+            className={`min-h-11 cursor-pointer rounded-lg px-1.5 py-1 text-center text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               filter === 'stream'
                 ? 'bg-background shadow-xs text-foreground font-semibold'
                 : 'text-muted-foreground hover:text-foreground'
@@ -474,7 +625,7 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
             type="button"
             onClick={() => setFilter('rent_buy')}
             aria-pressed={filter === 'rent_buy'}
-            className={`min-h-11 rounded-lg px-1 py-1 text-center text-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[11px] ${
+            className={`min-h-11 cursor-pointer rounded-lg px-1.5 py-1 text-center text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               filter === 'rent_buy'
                 ? 'bg-background shadow-xs text-foreground font-semibold'
                 : 'text-muted-foreground hover:text-foreground'
@@ -485,13 +636,13 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
         </div>
       )}
 
-      {/* Provider Grid */}
-      <div className="grid grid-cols-2 gap-2 px-4 pb-4 pt-3" aria-live="polite">
+      {/* Provider Grid: 2-col Phone, 3-col Tablet, full-width 1-col Desktop sidebar so service names never truncate */}
+      <div className="grid min-h-[16rem] content-start grid-cols-2 gap-2 px-4 pb-4 pt-3 sm:grid-cols-3 lg:grid-cols-1" aria-live="polite">
         {displayProviders.map((provider) => {
           const isStream = provider.types.has('stream');
           const isRentBuy = provider.types.has('rent') || provider.types.has('buy');
           const badgeText =
-            isStream && isRentBuy ? 'Stream/Rent' : isStream ? 'Stream' : 'Rent/Buy';
+            isStream && isRentBuy ? 'Stream / Rent' : isStream ? 'Subscription' : 'Rent / Buy';
 
           return (
             <a
@@ -501,7 +652,7 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
               rel="noopener noreferrer"
               title={`Find "${effectiveTitle}" on ${provider.name} ↗`}
               aria-label={`Find ${effectiveTitle} on ${provider.name} (${badgeText})`}
-              className="group relative flex min-h-[3.75rem] min-w-0 items-center gap-2 rounded-xl border bg-background p-2 shadow-xs transition-[border-color,background-color,transform] hover:-translate-y-0.5 hover:border-primary/50 hover:bg-primary/[0.03] active:scale-[.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transform-none sm:min-h-16 sm:gap-2.5 sm:p-2.5"
+              className="group relative flex min-h-[3.75rem] min-w-0 items-center gap-2.5 rounded-xl border bg-background p-2.5 shadow-xs transition-[border-color,background-color,transform] hover:-translate-y-0.5 hover:border-primary/50 hover:bg-primary/[0.03] active:scale-[.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transform-none sm:min-h-16"
             >
               {/* Logo / Thumbnail */}
               <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted shadow-xs sm:h-10 sm:w-10">
@@ -514,21 +665,21 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
                     className="object-cover transition-transform group-hover:scale-105 duration-200"
                   />
                 ) : (
-                  <div className="w-full h-full bg-muted flex items-center justify-center text-[10px] text-center font-bold px-1 text-muted-foreground">
+                  <div className="flex h-full w-full items-center justify-center bg-muted px-1 text-center text-[10px] font-bold text-muted-foreground">
                     {provider.name.slice(0, 4)}
                   </div>
                 )}
               </div>
 
-              <div className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-semibold leading-tight text-foreground group-hover:text-primary sm:pr-3 sm:text-sm">
+              <div className="min-w-0 flex-1 pr-4">
+                <span className="block truncate text-xs font-semibold leading-tight text-foreground group-hover:text-primary sm:text-sm">
                   {provider.name}
                 </span>
-                <span className="mt-1 block truncate text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
+                <span className="mt-1 block truncate text-[11px] font-medium text-muted-foreground">
                   {badgeText}
                 </span>
               </div>
-              <ExternalLink className="absolute right-2 top-2 hidden h-3 w-3 text-muted-foreground/60 transition-colors group-hover:text-primary sm:block" aria-hidden="true" />
+              <ExternalLink className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60 transition-colors group-hover:text-primary" aria-hidden="true" />
             </a>
           );
         })}
@@ -539,7 +690,7 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
         <button
           type="button"
           onClick={() => setIsExpanded(!isExpanded)}
-          className="mx-4 mb-4 flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mx-4 mb-4 flex min-h-11 w-[calc(100%-2rem)] cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {isExpanded ? (
             <>
@@ -557,20 +708,37 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
 
       {(() => {
         const activeTerritory = getTier1StreamingTerritoryByCode(countryCode);
-        const topHubProvider = allProviders.find((p) => {
+        const relatedHubs: Array<{ href: string; label: string }> = [];
+        const seen = new Set<string>();
+        for (const p of allProviders) {
+          if (relatedHubs.length >= 3) break;
           const slug = matchStreamingCatalogSlug(p.normalizedName);
-          return Boolean(slug && activeTerritory && isTier1MultiCountryPlatform(slug));
-        });
-        const topHubSlug = topHubProvider ? matchStreamingCatalogSlug(topHubProvider.normalizedName) : null;
-        return topHubProvider && topHubSlug && activeTerritory ? (
-          <div className="border-t bg-muted/10 px-4 py-2.5 text-xs">
-            <Link
-              href={streamingTerritoryPath(topHubSlug, activeTerritory.slug)}
-              prefetch={false}
-              className="font-medium text-primary hover:underline"
-            >
-              Explore more movies on {topHubProvider.name} {activeTerritory.shortName} →
-            </Link>
+          if (!slug || seen.has(slug)) continue;
+          seen.add(slug);
+          if (activeTerritory && isTier1MultiCountryPlatform(slug)) {
+            relatedHubs.push({
+              href: streamingTerritoryPath(slug, activeTerritory.slug),
+              label: `More on ${p.name} ${activeTerritory.shortName}`,
+            });
+          } else {
+            relatedHubs.push({
+              href: `/streaming/${slug}`,
+              label: `More on ${p.name}`,
+            });
+          }
+        }
+        return relatedHubs.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5 border-t bg-muted/10 px-4 py-3 text-xs">
+            {relatedHubs.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                prefetch={false}
+                className="inline-flex min-h-8 items-center rounded-lg border border-primary/25 bg-background px-2.5 py-1 font-medium text-primary transition hover:border-primary hover:bg-primary/5"
+              >
+                {item.label} →
+              </Link>
+            ))}
           </div>
         ) : null;
       })()}

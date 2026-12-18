@@ -10,6 +10,7 @@ import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-c
 import { moviePath } from '@/lib/public-routes';
 import { pagePath } from '@/lib/pagination';
 import { buildFaqJsonLd, type MovieFaqItem } from '@/lib/movie-aeo';
+import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
 import type { RelatedGuideLink } from '@/lib/programmatic-guides';
 
 type CatalogMovie = ComponentProps<typeof MovieCard>['movie'];
@@ -143,14 +144,12 @@ export function CatalogPage({
           return {
             '@type': 'ListItem',
             position: (currentPage - 1) * itemsPerPage + index + 1,
-            url: movieUrl,
-            name: movie.title,
             item: {
               '@type': 'Movie',
               name: movie.title,
               url: movieUrl,
               ...(datePublished ? { datePublished } : {}),
-              ...(movie.posterUrl ? { image: movie.posterUrl } : {}),
+              ...(movie.posterUrl ? { image: getTmdbImageUrl(movie.posterUrl, 780) } : {}),
             },
           };
         }),
@@ -183,7 +182,7 @@ export function CatalogPage({
         ))}
       </nav>
 
-      <header className="mb-7 max-w-3xl sm:mb-10">
+      <header className={headerControls || headerSlot ? 'mb-5 max-w-3xl sm:mb-7' : 'mb-7 max-w-3xl sm:mb-10'}>
         <p className="eyebrow mb-2.5 sm:mb-3">{eyebrow}</p>
         <h1 className="text-balance text-3xl font-semibold leading-[1.06] tracking-[-0.045em] sm:text-5xl lg:text-[3.5rem]">
           {title}
@@ -205,7 +204,7 @@ export function CatalogPage({
         <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           <span>
             <span className="font-semibold tabular-nums text-foreground">
-              {totalMovies.toLocaleString()}
+              {totalMovies.toLocaleString('en-US')}
             </span>{' '}
             {totalMovies === 1 ? 'movie' : 'movies'}
           </span>
@@ -228,8 +227,11 @@ export function CatalogPage({
             ))}
           </dl>
         ) : null}
-        {(headerControls || headerSlot) ? <div className="mt-6">{headerControls || headerSlot}</div> : null}
       </header>
+
+      {(headerControls || headerSlot) ? (
+        <div className="mb-7 w-full sm:mb-8">{headerControls || headerSlot}</div>
+      ) : null}
 
       {movies.length ? (
         <section aria-label={title}>
@@ -244,11 +246,13 @@ export function CatalogPage({
               />
             ))}
           </div>
-          <Pagination
-            currentPage={currentPage}
-            itemsPerPage={itemsPerPage}
-            totalItems={totalMovies}
-          />
+          {totalMovies > itemsPerPage ? (
+            <Pagination
+              currentPage={currentPage}
+              itemsPerPage={itemsPerPage}
+              totalItems={totalMovies}
+            />
+          ) : null}
           <AdSlot slot="catalog_bottom" />
         </section>
       ) : (
@@ -347,7 +351,7 @@ export function CatalogPage({
                 <span>{link.label}</span>
                 {typeof link.count === 'number' ? (
                   <span className="text-xs tabular-nums text-muted-foreground">
-                    {link.count.toLocaleString()}
+                    {link.count.toLocaleString('en-US')}
                   </span>
                 ) : null}
               </Link>
@@ -365,10 +369,10 @@ export function CatalogPage({
             Frequently asked questions
           </h2>
           <div className="divide-y overflow-hidden rounded-2xl border bg-card/50">
-            {faqs.map((faq) => (
+            {faqs.map((faq, index) => (
               <details
                 key={faq.question}
-                open
+                open={index === 0}
                 className="group/faq px-5 py-4 transition-colors open:bg-card/90"
               >
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">

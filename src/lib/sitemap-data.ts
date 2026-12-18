@@ -9,8 +9,8 @@ const PERSON_COUNT_FRESH_TTL_MS = 24 * 3_600_000;
 const PERSON_COUNT_FORCE_MIN_AGE_MS = 6 * 3_600_000;
 const SITEMAP_COUNT_DISK_MAX_AGE_MS = 7 * 24 * 3_600_000;
 const SITEMAP_COUNT_FAILURE_BACKOFF_MS = 15 * 60_000;
-const PERSON_COUNT_SNAPSHOT_KEY = 'sitemap-person-count-v2';
-const MOVIES_LIKE_COUNT_SNAPSHOT_KEY = 'sitemap-movies-like-count-v2';
+const PERSON_COUNT_SNAPSHOT_KEY = 'sitemap-person-count-v3';
+const MOVIES_LIKE_COUNT_SNAPSHOT_KEY = 'sitemap-movies-like-count-v3';
 const SITEMAP_DATA_STATE_KEY = '__movieflixSitemapCountState';
 
 interface SitemapCountState {
@@ -164,7 +164,7 @@ const loadMoviesLikeCount = async (forceRefresh = false) => {
   return refreshMoviesLikeCount();
 };
 
-const cachedMovieMeta = unstable_cache(loadMovieCountAndLastMod, ['sitemap-movie-meta-v7'], {
+const cachedMovieMeta = unstable_cache(loadMovieCountAndLastMod, ['sitemap-movie-meta-v8'], {
   revalidate: 300,
   tags: [HOMEPAGE_CATALOG_TAG],
 });

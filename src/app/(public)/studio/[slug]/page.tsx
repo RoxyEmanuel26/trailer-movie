@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { CatalogPage } from '@/components/public/CatalogPage';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
+import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import {
   buildStudioFaqs,
   getStudioBySlug,
@@ -60,7 +61,7 @@ export default async function StudioDetailPage({ params, searchParams }: PagePro
   const currentPage = parseStrictPage(query.page);
   if (!currentPage) notFound();
 
-  const [{ data: movies, total }, stats, studioCounts] = await Promise.all([
+  const [{ data: movies, total }, stats, studioCounts, dbLastModified] = await Promise.all([
     MovieService.getPublicCatalogPage({
       page: currentPage,
       itemsPerPage: ITEMS_PER_PAGE,
@@ -69,6 +70,7 @@ export default async function StudioDetailPage({ params, searchParams }: PagePro
     }),
     MovieService.getCatalogStats({ companyTmdbIds: studio.tmdbIds }),
     MovieService.countStudioGroups(STUDIO_CATALOG),
+    SeoRepository.getHomepageLastModified().catch(() => null),
   ]);
   if (isPageOutOfRange(currentPage, total, ITEMS_PER_PAGE)) notFound();
 
@@ -86,7 +88,7 @@ export default async function StudioDetailPage({ params, searchParams }: PagePro
       count: studioCounts.get(s.slug) || 0,
     }));
 
-  const dynamicDescription = `${studio.description} Browse ${total.toLocaleString('en-US')} published ${studio.name} titles${highlights.length > 0 ? `, led by ${highlights.slice(0, 3).join(', ')}` : ''}.`;
+  const dynamicDescription = `${studio.description} Browse ${total.toLocaleString('en-US')} ${studio.name} titles${highlights.length > 0 ? `, led by ${highlights.slice(0, 3).join(', ')}` : ''}.`;
 
   return (
     <CatalogPage
@@ -98,6 +100,7 @@ export default async function StudioDetailPage({ params, searchParams }: PagePro
       totalMovies={total}
       currentPage={currentPage}
       itemsPerPage={ITEMS_PER_PAGE}
+      dateModified={dbLastModified ? dbLastModified.toISOString() : null}
       breadcrumbs={[{ name: 'Film Studios', path: '/studios' }]}
       facts={[
         { label: 'Headquarters / Market', value: studio.countryLabel },

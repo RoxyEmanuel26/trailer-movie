@@ -4,7 +4,8 @@ import { CatalogPage } from '@/components/public/CatalogPage';
 import { GenreService } from '@/lib/services/GenreService';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
-import { getOriginCatalogItem, ORIGIN_CATALOG } from '@/lib/public-catalog';
+import { SeoRepository } from '@/lib/repositories/SeoRepository';
+import { getOriginCatalogItem } from '@/lib/public-catalog';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
 import { catalogInsightFacts } from '@/lib/catalog-insights';
 import { getOriginAdjective, getRelatedGuidesForOrigin } from '@/lib/programmatic-guides';
@@ -47,7 +48,7 @@ export default async function OriginPage({ params, searchParams }: PageProps) {
   const currentPage = parseStrictPage(query.page);
   if (!currentPage) notFound();
   const itemsPerPage = 24;
-  const [{ data: movies, total }, stats, genres, facetGuides] = await Promise.all([
+  const [{ data: movies, total }, stats, genres, facetGuides, dbLastModified] = await Promise.all([
     MovieService.getPublicCatalogPage({
       page: currentPage,
       itemsPerPage,
@@ -61,6 +62,7 @@ export default async function OriginPage({ params, searchParams }: PageProps) {
     }),
     GenreService.listGenres(),
     MovieService.getCachedIndexableFacetGuides().catch(() => null),
+    SeoRepository.getHomepageLastModified().catch(() => null),
   ]);
   if (isPageOutOfRange(currentPage, total, itemsPerPage)) notFound();
   const description = `Explore MovieFlix titles connected to ${item.label} through their production country or spoken language.`;
@@ -76,7 +78,7 @@ export default async function OriginPage({ params, searchParams }: PageProps) {
   const originFaqs = [
     {
       question: `How many ${adjective} movies are listed on MovieFlix?`,
-      answer: `MovieFlix currently indexes ${total.toLocaleString('en-US')} published films connected to ${item.label} through production country or spoken dialogue.`,
+      answer: `MovieFlix currently indexes ${total.toLocaleString('en-US')} films connected to ${item.label} through production country or spoken dialogue.`,
     },
     ...(highlights
       ? [
@@ -101,6 +103,7 @@ export default async function OriginPage({ params, searchParams }: PageProps) {
       movies={movies}
       totalMovies={total}
       currentPage={currentPage}
+      dateModified={dbLastModified ? dbLastModified.toISOString() : null}
       breadcrumbs={[{ name: 'Countries', path: '/countries' }]}
       facts={[
         { label: 'Matching rule', value: 'Production country or spoken language' },

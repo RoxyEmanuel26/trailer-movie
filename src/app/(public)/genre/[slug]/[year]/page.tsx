@@ -4,6 +4,7 @@ import { CatalogPage } from '@/components/public/CatalogPage';
 import { GenreService } from '@/lib/services/GenreService';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
+import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
 import { catalogInsightFacts } from '@/lib/catalog-insights';
 import { NotFoundError } from '@/lib/errors';
@@ -85,7 +86,7 @@ export default async function GenreYearPage({ params, searchParams }: PageProps)
   if (!currentPage) notFound();
 
   const itemsPerPage = 24;
-  const [{ data: movies, total }, stats, allGenres, facetGuides] = await Promise.all([
+  const [{ data: movies, total }, stats, allGenres, facetGuides, dbLastModified] = await Promise.all([
     MovieService.getPublicCatalogPage({
       page: currentPage,
       itemsPerPage,
@@ -99,6 +100,7 @@ export default async function GenreYearPage({ params, searchParams }: PageProps)
     }),
     GenreService.listGenres(),
     MovieService.getCachedIndexableFacetGuides().catch(() => null),
+    SeoRepository.getHomepageLastModified().catch(() => null),
   ]);
   if (total < MIN_VISIBLE_GUIDE_MOVIES || isPageOutOfRange(currentPage, total, itemsPerPage)) {
     notFound();
@@ -139,6 +141,7 @@ export default async function GenreYearPage({ params, searchParams }: PageProps)
       totalMovies={total}
       currentPage={currentPage}
       itemsPerPage={itemsPerPage}
+      dateModified={dbLastModified ? dbLastModified.toISOString() : null}
       breadcrumbs={[
         { name: 'Genres', path: '/genres' },
         { name: `${genre.name} movies`, path: `/genre/${genre.slug}` },
@@ -147,6 +150,8 @@ export default async function GenreYearPage({ params, searchParams }: PageProps)
         { label: 'Release year', value: String(year) },
         ...catalogInsightFacts(stats),
       ]}
+      showSummaryTable
+      summaryTableTitle={`Top ${Math.min(10, movies.length)} ${year} ${genre.name} Movies`}
       relatedHeading={`More ${genre.name.toLowerCase()} years & ${year} genres`}
       relatedLinks={relatedLinks}
       faqs={guide.faqs}

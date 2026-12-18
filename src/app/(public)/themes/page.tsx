@@ -11,14 +11,15 @@ import {
 import { MIN_INDEXABLE_GUIDE_MOVIES } from '@/lib/programmatic-guides';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'themes', {
-    title: 'Movies by Theme & Story Trope',
+    title: 'Movies by Theme, Mood & Story Trope',
     description:
-      'Discover movies by theme and trope—Christmas classics, true stories, time travel, found footage horror, plot twists, heist, and anime.',
+      'Discover movies by theme and mood: Halloween, Christmas, mind-bending twists, true stories, time travel, cult classics, heist, and anime.',
     path: '/themes',
   });
 }
@@ -47,10 +48,13 @@ export default async function ThemesHubPage() {
         '@id': `${canonicalUrl}#webpage`,
         url: canonicalUrl,
         name: 'Movies by Theme & Trope',
+        inLanguage: 'en',
+        breadcrumb: { '@id': `${canonicalUrl}#breadcrumb` },
         description:
           'Curated movie guides organized by popular story tropes, subgenres, and seasonal moods on MovieFlix.',
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
+        speakable: buildSpeakableJsonLd(),
         mainEntity: { '@id': `${canonicalUrl}#themes` },
       },
       {
@@ -101,8 +105,8 @@ export default async function ThemesHubPage() {
         <h1 className="text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
           Movies by Theme &amp; Mood
         </h1>
-        <p className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
-          Go beyond broad genres. Jump straight to time travel paradoxes, heist thrillers, movies based on true stories, folk horror, anime features, cyberpunk noir, or cozy holiday favorites.
+        <p data-speakable="summary" className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
+          Go beyond broad genres. Jump straight to Halloween scares, mind-bending plot twists, time travel paradoxes, heist thrillers, movies based on true stories, cult classics, anime features, or cozy holiday favorites.
         </p>
       </header>
 

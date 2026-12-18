@@ -24,52 +24,52 @@ const pages = {
   about: {
     eyebrow: 'About MovieFlix',
     title: 'A clearer way to discover movies',
-    metaTitle: 'About MovieFlix — Movie Database & Guide',
+    metaTitle: 'About: Independent Movie & Trailer Guide',
     metaDescription:
-      'Learn how MovieFlix organizes official YouTube movie trailers, cast credits, audience ratings, and licensed regional streaming guides.',
+      'How MovieFlix verifies 80,000+ official YouTube trailers, cast credits, Bayesian ratings, and licensed regional streaming data across 26 markets.',
     intro:
-      'MovieFlix is an independent movie discovery catalog for exploring trailers, cast and crew, ratings, and viewing options in one place.',
+      'MovieFlix is an independent movie discovery guide built by our Editorial & Catalog Team to organize official trailers, cast credits, audience ratings, and licensed viewing options in one fast place.',
     sections: [
-      ['What we do', 'MovieFlix organizes movie information into accessible discovery pages that help viewers understand a title before choosing what to watch. Each eligible film page brings together its official trailer, synopsis, release year, runtime, genres, production origins, spoken languages, cast, crew, ratings, and locally stored viewing-provider information. The catalog is designed for exploration rather than playback, so the emphasis remains on clear facts, useful connections, and direct paths to related movies and people.'],
-      ['How the catalog works', 'Movie records enter MovieFlix through authenticated administrative imports and persistent background jobs. Each record is validated, connected to its related catalog entities, and checked against a publication quality gate before it can appear publicly. MovieFlix serves browsing pages from its own catalog database, which keeps discovery fast, consistent, and independent from live third-party requests.'],
-      ['What gets published', 'A newly imported movie is eligible for publication when it has a title, release date, synopsis, poster, genre, and active official trailer—covering both released titles and verified upcoming theatrical releases with official trailers. Records that do not meet those requirements remain drafts for administrative review. Person pages use a separate search-index quality rule based on a usable headshot and meaningful biography or filmography. These rules do not claim that every record is complete; they prevent obviously incomplete pages from being promoted as finished discovery destinations.'],
-      ['How discovery is organized', 'Visitors can browse the catalog by genre, release year, production country, spoken language, popularity, and rating. Country and language pages deliberately use an inclusive rule: a Japanese production spoken in English can appear in both the Japan group and the English group. Popularity and audience ratings are kept distinct, and the top-rated list requires a meaningful vote threshold before a title can qualify. Related links connect movies with their directors, actors, genres, origins, years, and recommendations.'],
-      ['Our independence', 'MovieFlix is an independent discovery catalog. It is not a streaming platform, does not host feature films, and does not sell access to third-party services. Trailer players load only after a visitor chooses to play them, while viewing-provider links lead to destinations operated under their own terms. MovieFlix controls its own discovery experience, publication rules, navigation, and presentation.'],
-      ['Accuracy and corrections', 'Release information, credits, ratings, trailers, and streaming availability can change over time. MovieFlix reflects the latest successful catalog update, which may not include subsequent changes at a viewing service. When a record appears incorrect, visitors can send the exact MovieFlix URL, identify the field in question, and provide a reliable supporting source. Corrections are reviewed rather than copied automatically into the public catalog.'],
-      ['Privacy and performance', 'The public website is designed to work without an account and optional analytics remains off until a visitor accepts it. With consent, MovieFlix records limited anonymous events such as page views, searches, qualified movie views, trailer plays, and sampled Core Web Vitals so the catalog can be improved. Search text is normalized and obvious email addresses or phone numbers are redacted before analytics storage. Heavy video players are not loaded before interaction, and responsive image sizes are used to reduce bandwidth and layout movement.'],
-      ['Data attribution', 'This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability data is attributed to JustWatch where it is displayed. These source acknowledgements do not imply sponsorship of, control over, or ownership of MovieFlix.'],
+      ['What we do', 'MovieFlix organizes movie information into accessible discovery pages that help viewers understand a title before choosing what to watch. Each eligible film page brings together its official YouTube trailer, synopsis, release year, runtime, genres, production origins, spoken languages, cast, crew, ratings, and regional viewing-provider information. The catalog is designed strictly for discovery rather than video hosting, keeping the focus on verified facts and direct paths to related films and people.'],
+      ['Editorial curation and verification', 'Every film entry passes an automated multi-step verification pipeline overseen by the MovieFlix Editorial & Catalog Team before appearing publicly. We validate core metadata, connect directors, cast, studios, franchises, and regional streaming rights, and serve every public page from our own indexed catalog so discovery stays fast and consistent.'],
+      ['What gets listed', 'A newly added film qualifies for public listing when it carries a verified title, release date, synopsis, poster, genre, and active official trailer, covering both released films and confirmed upcoming theatrical titles. Incomplete placeholders remain unpublished until studios confirm media. Person profiles follow dedicated completeness standards requiring a portrait and substantive biography or filmography.'],
+      ['How discovery is organized', 'Visitors can browse by genre, release year, production country, spoken language, streaming service, studio, story theme, age rating, and runtime. Country and language pages use an inclusive rule so a Japanese production spoken in English appears in both groups. Popularity and Bayesian Top Rated rankings remain distinct so small-sample outliers never distort leaderboards.'],
+      ['Our independence', 'MovieFlix is an independent discovery catalog. It is not a streaming platform, does not host feature films, and does not sell subscriptions to third-party services. Trailer embeds load from YouTube only after you click play, and streaming links route directly to licensed services operated under their own terms.'],
+      ['Accuracy and corrections', 'Release dates, cast credits, trailers, and regional streaming rights change over time. MovieFlix reflects the latest verified catalog sync. If a listing appears outdated, send the exact MovieFlix URL, the field in question, and a reliable supporting source via our Contact page for editorial review.'],
+      ['Privacy and performance', 'MovieFlix requires zero login and keeps optional analytics disabled until you opt in. With consent, we record limited anonymous metrics (page views, searches, trailer plays, and sampled Core Web Vitals) with obvious personal emails or phone numbers redacted. Trailer iframes never load before interaction, keeping mobile and desktop pages fast.'],
+      ['Data attribution', 'This product uses the TMDB API but is not endorsed or certified by TMDB. Regional streaming availability data is attributed to JustWatch where displayed. These attributions do not imply sponsorship of, control over, or ownership of MovieFlix.'],
     ],
   },
   methodology: {
     eyebrow: 'How MovieFlix works',
     title: 'Catalog and rating methodology',
-    metaTitle: 'Catalog & Rating Methodology',
+    metaTitle: 'Catalog, Bayesian Rating & Data Methodology',
     metaDescription:
-      'Transparent publication quality gates, Bayesian top-rated formula (m=50), and Tier-1 regional streaming attribution rules on MovieFlix.',
+      'See how MovieFlix verifies movie pages, computes Bayesian Top Rated scores (m=50), and separates licensed streaming data across 26 countries.',
     intro:
-      'We use transparent quality rules to decide which movie and person pages are ready for public discovery and search indexing.',
+      'We publish transparent quality standards explaining how MovieFlix verifies film entries, ranks top-rated movies, and separates regional streaming catalogs.',
     sections: [
-      ['Catalog sources', 'MovieFlix combines accepted catalog information, credits, artwork, classifications, recommendations, and viewing-provider records in its own database. Source data is requested only by authenticated administrative or background processes. A public visit never starts a source refresh, and an incomplete source response does not silently erase previously valid catalog relationships.'],
-      ['Import and synchronization', 'Each movie import is handled as a persistent job with recorded stages, progress, attempts, heartbeat, completion state, and errors. Core movie data and detailed person enrichment run as separate stages so the same actor or crew profile does not require repeated work for every movie. Retryable network or service failures are deferred with controlled retries; permanent validation, authentication, and not-found failures remain visible for administrative review.'],
-      ['Publishing quality', 'A new movie must have a verified release or upcoming theatrical production status, a non-empty title, release date, synopsis, poster, at least one genre, and an effective active official trailer before automatic publication. Movies that fail the full rule remain drafts with explicit quality issues. Existing published movies are re-evaluated when essential poster or trailer media disappears.'],
-      ['Person and catalog indexing', 'Publication and search indexing are separate decisions. A person profile can remain accessible to users but receives noindex when it lacks a headshot or enough substantive information. To enter the person sitemap, a profile needs a headshot, at least one relationship to a published movie, and either a biography of at least 160 characters or three published movie credits. Genre, origin, year, and similar catalog pages need at least three published movies and suitable introductory information before indexing.'],
-      ['Top-rated ranking', 'The Top Rated list requires at least 50 recorded audience votes. Eligible movies are ordered with a Bayesian weighted rating that combines each movie’s vote average, vote count, the minimum-vote parameter, and the mean rating across the eligible catalog. This dampens small-sample extremes without replacing the displayed audience rating. Popularity and latest-release lists use their own explicit ordering rules and should not be interpreted as editorial endorsements.'],
-      ['Dates, availability, and trailers', 'Latest Releases excludes dates later than the current day, while year pages use an inclusive start-of-year and exclusive start-of-next-year range. Provider availability is informational and may vary by country, account, subscription, or time. MovieFlix does not create price Offer schema when a specific destination, currency, price, and availability cannot be verified. Trailer schema uses the stored video identifier, thumbnail, and publication date when available.'],
-      ['Corrections and freshness', 'Catalog updates follow administrative scheduling; MovieFlix does not promise real-time availability or a fixed daily refresh. Where a region selector is available, viewing options are grouped by the selected country rather than combined across countries. Confirm availability, pricing, and subscription requirements with the provider before purchasing. Correction requests should include the exact MovieFlix URL, the disputed field, the proposed value, and a reliable primary or authoritative source. Requests are reviewed before protected or manually edited fields are changed.'],
+      ['Catalog sources', 'MovieFlix maintains an independent database combining verified film metadata, credits, artwork, age classifications, recommendations, and regional streaming provider links. Updates run on scheduled background syncs so public browsing never stalls on third-party APIs and partial upstream responses never overwrite existing valid records.'],
+      ['Data integrity and enrichment', 'Film records and cast/crew profiles are enriched in separate verification passes so shared filmographies stay consistent across thousands of titles. Transient upstream errors retry automatically while permanent validation issues are flagged for editorial review.'],
+      ['Publication quality standards', 'A movie must carry a verified released or confirmed upcoming theatrical status, non-empty title, release date, synopsis, poster, at least one genre, and an active official YouTube trailer before publication. Existing entries are automatically re-checked whenever essential poster or trailer media becomes unavailable.'],
+      ['Profile completeness and search indexing', 'User accessibility and search indexing are evaluated independently. Thin film stubs without audience votes or notable momentum remain readable to visitors (HTTP 200) while carrying noindex to protect overall search quality. Notable cast and crew profiles enter search sitemaps when they include a verified headshot, a biography of at least 160 characters, notable audience popularity, and published film credits. Catalog and regional guides require clear editorial framing and strict minimum movie counts before indexing.'],
+      ['Bayesian Top Rated ranking', 'The Top Rated leaderboard requires at least 50 recorded audience votes. Eligible movies are ordered with a Bayesian weighted rating combining each film’s vote average, vote count, minimum-vote weight (m = 50), and the catalog mean rating. This prevents small-sample extremes from distorting rankings without altering displayed audience scores.'],
+      ['Dates, availability, and trailers', 'Latest Releases excludes future dates, while year and monthly calendars use exact UTC boundaries. Streaming availability is strictly informational and separated by country code across 26 tracked markets. Because regional pricing changes frequently, MovieFlix never invents unverified price Offer schema. Trailer schema embeds official YouTube identifiers, high-resolution thumbnails, and studio publication dates when available.'],
+      ['Corrections and freshness', 'Catalog syncs run automatically every day alongside 6-hour trending and theatrical chart refreshes. Always confirm current pricing and subscription tiers directly with the licensed provider before purchasing. To submit a correction, include the exact MovieFlix URL, disputed field, proposed correction, and authoritative reference source.'],
     ],
   },
   contact: {
     eyebrow: 'Contact MovieFlix',
     title: 'Corrections, rights, and general questions',
-    metaTitle: 'Contact MovieFlix — Corrections & Rights',
+    metaTitle: 'Contact Us: Corrections, Press & Rights',
     metaDescription:
-      'Contact MovieFlix to report movie metadata inaccuracies, broken trailers, privacy questions, or DMCA rights inquiries.',
+      'Contact the MovieFlix team to report movie metadata inaccuracies, broken trailers, press inquiries, privacy questions, or DMCA rights notices.',
     intro:
-      'Contact the MovieFlix administrator with the exact page URL and enough detail for us to investigate your request.',
+      'Contact the MovieFlix editorial and compliance team with the exact page URL and enough detail for us to investigate your request promptly.',
     sections: [
-      ['Catalog corrections', 'Include the movie or person URL, the field that appears incorrect, and a reliable source showing the correct information.'],
-      ['Rights notices', 'For copyright or rights-related requests, use the requirements described on our DMCA page so the notice can be reviewed efficiently.'],
-      ['Privacy questions', 'For questions about analytics or account information, describe the request without sending passwords, authentication tokens, or other sensitive credentials.'],
+      ['Catalog corrections', 'Include the movie or person URL, the field that appears incorrect, and a reliable source showing the accurate information.'],
+      ['Rights notices', 'For copyright or rights-related requests, follow the checklist on our DMCA Compliance page so your notice can be reviewed quickly.'],
+      ['Privacy questions', 'For questions about optional analytics or account information, describe the request without sending passwords or authentication tokens.'],
     ],
   },
   privacy: {
@@ -131,13 +131,13 @@ const pages = {
     title: 'DMCA and Copyright Compliance Notice',
     metaTitle: 'DMCA & Non-Hosting Copyright Policy',
     metaDescription:
-      'MovieFlix does NOT host, upload, or stream full-length movies. Official trailers play via YouTube and links point only to licensed services.',
+      'MovieFlix hosts zero full-length movies or pirated streams. Official trailers embed via YouTube and links point strictly to licensed streaming services.',
     intro:
-      'MovieFlix is a strictly legal, informational movie database and official trailer guide (similar to IMDb, TMDB, and JustWatch). We do NOT host, upload, store, transcode, or link to unauthorized full-length movies or pirated streams.',
+      'MovieFlix is a strictly legal, informational movie database and official trailer guide (similar to IMDb, TMDB, and JustWatch). We host zero full-length movie files and never link to unauthorized or pirated streams.',
     sections: [
       [
         'Notice to Rights Holders & Anti-Piracy Agencies',
-        'If you represent a film studio, distributor, or automated anti-piracy enforcement vendor (such as DigiGuardians, MUSO, Corsearch, MarkMonitor, or Link-Busters), please note that MovieFlix contains ZERO pirated media or unauthorized playback links. Every movie page on www.movieflix.site displays only: (1) factual film metadata and promotional artwork sourced via the official TMDB API, (2) official promotional trailer embeds served directly from YouTube (governed by YouTube Terms of Service and Content ID—disabling embedding or removing a trailer on YouTube removes it from MovieFlix automatically), and (3) outbound links exclusively to licensed subscription, rental, and purchase services powered by JustWatch (Netflix, Apple TV, Prime Video, Disney+, Google Play, etc.). To add www.movieflix.site to your authorized informational/directory whitelist, please contact us directly below.',
+        'If you represent a film studio, distributor, or automated anti-piracy enforcement vendor (such as DigiGuardians, MUSO, Corsearch, MarkMonitor, or Link-Busters), please note that MovieFlix contains zero pirated media or unauthorized playback links. Every movie page on www.movieflix.site displays only: (1) factual film metadata and promotional artwork sourced via the official TMDB API, (2) official promotional trailer embeds served directly from YouTube (governed by YouTube Terms of Service and Content ID, so disabling embedding or removing a trailer on YouTube removes it from MovieFlix automatically), and (3) outbound links exclusively to licensed subscription, rental, and purchase services powered by JustWatch (Netflix, Apple TV, Prime Video, Disney+, Google Play, and regional broadcasters). To add www.movieflix.site to your authorized informational directory whitelist, contact us directly below.',
       ],
       [
         'Submitting a DMCA Notice (17 U.S.C. § 512(c)(3))',
@@ -145,7 +145,7 @@ const pages = {
       ],
       [
         'Expedited Review & Removal SLA',
-        'We review complete rights notices promptly—typically within 24 to 48 business hours—and will restrict or unpublish legitimately disputed pages or trailers upon verification while documenting the request for compliance records.',
+        'We review complete rights notices promptly, typically within 24 to 48 business hours, and restrict or unpublish legitimately disputed pages or trailers upon verification while documenting the request for compliance records.',
       ],
       [
         'False-Positive Notices & Counter-Notifications',
@@ -271,17 +271,46 @@ export default async function InfoPage({ params }: { params: Promise<{ info: str
           {page.intro}
         </p>
       </header>
+      {info === 'dmca' ? (
+        <section
+          aria-labelledby="dmca-glance-heading"
+          className="mb-10 rounded-2xl border border-primary/25 bg-primary/5 p-5 sm:p-6"
+        >
+          <h2 id="dmca-glance-heading" className="text-base font-semibold tracking-tight text-foreground">
+            Compliance At-a-Glance
+          </h2>
+          <ul className="mt-3 grid gap-2.5 text-sm leading-6 text-muted-foreground sm:grid-cols-3">
+            <li className="rounded-xl border bg-background/75 p-3.5">
+              <strong className="block font-semibold text-foreground">Zero Hosted Movies</strong>
+              Informational metadata database only. Zero full-length video files or unauthorized streams.
+            </li>
+            <li className="rounded-xl border bg-background/75 p-3.5">
+              <strong className="block font-semibold text-foreground">Official YouTube Embeds</strong>
+              Promotional trailers play via official YouTube iframes governed by YouTube Content ID.
+            </li>
+            <li className="rounded-xl border bg-background/75 p-3.5">
+              <strong className="block font-semibold text-foreground">Licensed Links Only</strong>
+              Regional streaming links point exclusively to verified services attributed to JustWatch.
+            </li>
+          </ul>
+        </section>
+      ) : null}
       {showLiveMetrics ? (
         <section
           aria-labelledby="live-catalog-snapshot-heading"
           className="mb-10 rounded-2xl border bg-card/55 p-5 sm:p-6"
         >
-          <h2 id="live-catalog-snapshot-heading" className="text-base font-semibold tracking-tight">
-            Live Catalog &amp; Verification Snapshot
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="live-catalog-snapshot-heading" className="text-base font-semibold tracking-tight">
+              Live Catalog &amp; Verification Snapshot
+            </h2>
+            <Link href="/stats" prefetch={false} className="text-xs font-semibold text-primary hover:underline">
+              View live data report →
+            </Link>
+          </div>
           <dl className="mt-4 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
             <div>
-              <dt className="text-xs text-muted-foreground">Published Films</dt>
+              <dt className="text-xs text-muted-foreground">Verified Films</dt>
               <dd className="mt-1 text-lg font-semibold tabular-nums text-foreground">
                 {typeof totalPublishedCount === 'number' && totalPublishedCount > 0
                   ? totalPublishedCount.toLocaleString('en-US')
@@ -289,7 +318,7 @@ export default async function InfoPage({ params }: { params: Promise<{ info: str
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Tier-A Search Index</dt>
+              <dt className="text-xs text-muted-foreground">Featured Film Profiles</dt>
               <dd className="mt-1 text-lg font-semibold tabular-nums text-foreground">
                 {typeof priorityIndexedCount === 'number' && priorityIndexedCount > 0
                   ? priorityIndexedCount.toLocaleString('en-US')
@@ -297,7 +326,7 @@ export default async function InfoPage({ params }: { params: Promise<{ info: str
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Tier-1 Markets</dt>
+              <dt className="text-xs text-muted-foreground">Tracked Streaming Markets</dt>
               <dd className="mt-1 text-lg font-semibold tabular-nums text-foreground">
                 {TIER1_COUNTRIES.length} countries
               </dd>

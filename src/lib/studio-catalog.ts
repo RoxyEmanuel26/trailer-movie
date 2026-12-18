@@ -414,6 +414,106 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
       'Browse Dharma Productions Bollywood movies with official trailers, stars, ratings, and streaming guides.',
   },
   {
+    slug: 'studio-ghibli',
+    name: 'Studio Ghibli',
+    region: 'asia',
+    countryLabel: 'Japan',
+    tmdbIds: [10342],
+    tagline: 'Hand-drawn Japanese animation masterpieces from Hayao Miyazaki and Isao Takahata.',
+    description:
+      'Browse Studio Ghibli movies including Spirited Away, My Neighbor Totoro, and Princess Mononoke with official trailers, cast, and streaming guides.',
+  },
+  {
+    slug: 'illumination',
+    name: 'Illumination',
+    region: 'us',
+    countryLabel: 'United States',
+    tmdbIds: [6704],
+    tagline: 'Global animated family blockbusters including Despicable Me, Minions, and The Super Mario Bros. Movie.',
+    description:
+      'Browse Illumination animated films with official trailers, voice casts, runtimes, and licensed regional streaming options.',
+  },
+  {
+    slug: 'new-line-cinema',
+    name: 'New Line Cinema',
+    region: 'us',
+    countryLabel: 'United States',
+    tmdbIds: [12],
+    tagline: 'Fantasy epics and horror franchises from The Lord of the Rings to The Conjuring Universe.',
+    description:
+      'Browse New Line Cinema movies with official YouTube trailers, cast credits, audience scores, and licensed streaming guides.',
+  },
+  {
+    slug: 'syncopy',
+    name: 'Syncopy',
+    region: 'europe',
+    countryLabel: 'United Kingdom & US',
+    tmdbIds: [9996],
+    tagline: 'Large-format sci-fi, historical epics, and mind-bending thrillers from Christopher Nolan and Emma Thomas.',
+    description:
+      'Browse Syncopy films including Oppenheimer, Interstellar, Inception, and The Dark Knight trilogy with official trailers and streaming guides.',
+  },
+  {
+    slug: 'working-title-films',
+    name: 'Working Title Films',
+    region: 'europe',
+    countryLabel: 'United Kingdom',
+    tmdbIds: [10163],
+    tagline: 'Beloved British romantic comedies, period dramas, and prestige thrillers.',
+    description:
+      'Browse Working Title Films movies with official trailers, British and international casts, ratings, and UK/global streaming guides.',
+  },
+  {
+    slug: 'dc-studios',
+    name: 'DC Studios',
+    region: 'us',
+    countryLabel: 'United States',
+    tmdbIds: [128064, 429, 9993],
+    tagline: 'Superhero spectacles and graphic novel adaptations featuring Batman, Superman, and Wonder Woman.',
+    description:
+      'Browse DC Studios and DC Films movies with official trailers, chronological watch orders, cast lists, and streaming guides.',
+  },
+  {
+    slug: 'miramax',
+    name: 'Miramax',
+    region: 'us',
+    countryLabel: 'United States',
+    tmdbIds: [14],
+    tagline: 'Oscar-winning independent cinema classics, crime masterpieces, and 1990s cultural landmarks.',
+    description:
+      'Browse Miramax movies including Pulp Fiction, Good Will Hunting, and No Country for Old Men with official trailers and streaming availability.',
+  },
+  {
+    slug: 'mappa',
+    name: 'MAPPA',
+    region: 'asia',
+    countryLabel: 'Japan',
+    tmdbIds: [21444],
+    tagline: 'High-octane Japanese anime features from Jujutsu Kaisen 0 to acclaimed theatrical originals.',
+    description:
+      'Browse MAPPA anime movies with official trailers, Japanese and English voice casts, runtimes, and streaming guides.',
+  },
+  {
+    slug: 'kyoto-animation',
+    name: 'Kyoto Animation',
+    region: 'asia',
+    countryLabel: 'Japan',
+    tmdbIds: [5438],
+    tagline: 'Emotionally resonant, exquisitely animated Japanese cinema like A Silent Voice and Violet Evergarden.',
+    description:
+      'Browse Kyoto Animation feature films with official trailers, cast credits, audience scores, and licensed streaming guides.',
+  },
+  {
+    slug: 'ufotable',
+    name: 'ufotable',
+    region: 'asia',
+    countryLabel: 'Japan',
+    tmdbIds: [5887],
+    tagline: 'Record-breaking Japanese anime action spectacles led by Demon Slayer and Fate/stay night.',
+    description:
+      'Browse ufotable anime movies with official YouTube trailers, cast profiles, box office milestones, and streaming guides.',
+  },
+  {
     slug: 'yash-raj-films',
     name: 'Yash Raj Films',
     region: 'asia',
@@ -473,19 +573,19 @@ export function buildStudioFaqs(input: {
   return [
     {
       question: `How many ${input.studio.name} movies are listed on MovieFlix?`,
-      answer: `MovieFlix currently indexes ${input.total.toLocaleString('en-US')} quality-verified ${input.studio.name} films (${input.studio.countryLabel}) with official YouTube trailers, posters, synopses, cast credits, and streaming availability.`,
+      answer: `MovieFlix currently indexes ${input.total.toLocaleString('en-US')} verified ${input.studio.name} films (${input.studio.countryLabel}) with official YouTube trailers, posters, synopses, cast credits, and streaming availability.`,
     },
     ...(topList
       ? [
           {
-            question: `What are the most popular ${input.studio.name} movies to watch?`,
-            answer: `Popular ${input.studio.name} titles on MovieFlix include ${topList}. Open any title to watch its official trailer, check audience ratings, and compare licensed streaming availability in your region.`,
+            question: `What are the most popular ${input.studio.name} movies right now?`,
+            answer: `Popular ${input.studio.name} titles include ${topList}. Open any title to preview its official trailer, check audience ratings, and compare licensed streaming availability in your region.`,
           },
         ]
       : []),
     {
-      question: `Which licensed platforms offer ${input.studio.name} movies?`,
-      answer: `Licensed streaming, rental, and digital purchase rights for ${input.studio.name} titles vary across the US, Europe, and Asia. MovieFlix does not host full films—each movie page displays verified regional availability across Netflix, Prime Video, Disney+, Apple TV, Max, Sky, Rakuten TV, and more.`,
+      question: `Which licensed platforms carry ${input.studio.name} movies?`,
+      answer: `Licensed streaming, rental, and digital purchase rights for ${input.studio.name} titles vary across the US, Europe, and Asia. Open any movie page to compare verified regional availability across Netflix, Prime Video, Disney+, Apple TV, Max, Sky, and local stores.`,
     },
   ];
 }

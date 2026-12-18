@@ -2,20 +2,21 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { GenreService } from '@/lib/services/GenreService';
 import { SeoService } from '@/lib/services/SeoService';
+import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { MovieService } from '@/lib/services/MovieService';
 import { CatalogPage } from '@/components/public/CatalogPage';
+import { CatalogFilterBar } from '@/components/public/CatalogFilterBar';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
 import { catalogInsightFacts } from '@/lib/catalog-insights';
 import { NotFoundError } from '@/lib/errors';
 import { ORIGIN_CATALOG } from '@/lib/public-catalog';
 import { STREAMING_CATALOG } from '@/lib/streaming-catalog';
 import { getRelatedGuidesForGenre } from '@/lib/programmatic-guides';
-
-const GENRE_ORDER_BY = [
-  { releaseDate: { sort: 'desc' as const, nulls: 'last' as const } },
-  { popularity: 'desc' as const },
-  { id: 'asc' as const },
-];
+import {
+  buildCatalogSortPills,
+  getCatalogSortOrderBy,
+  parseCatalogSort,
+} from '@/lib/catalog-sort';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -28,18 +29,19 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     const genre = await GenreService.getBySlug(slug);
     const page = parseStrictPage(query.page);
     if (!page) notFound();
+    const sort = parseCatalogSort(query.sort, 'newest');
     const { total } = await MovieService.getPublicCatalogPage({
       page,
       itemsPerPage: 24,
       genreSlug: genre.slug,
-      orderBy: GENRE_ORDER_BY,
+      orderBy: getCatalogSortOrderBy(sort),
     });
     if (isPageOutOfRange(page, total, 24)) notFound();
     return SeoService.generateMetadata('Genre', genre.id, {
       title: `${genre.name} Movies & Official Trailers`,
       description: genre.description || `Browse the best ${genre.name} movies and official trailers on MovieFlix.`,
       path: pagePath(`/genre/${genre.slug}`, page),
-      indexable: total >= 3 && Boolean(genre.description?.trim()),
+      indexable: sort === 'newest' && total >= 3 && Boolean(genre.description?.trim()),
     });
   } catch (error) {
     if (error instanceof NotFoundError) notFound();
@@ -51,7 +53,7 @@ export const revalidate = 3600;
 
 export default async function GenrePage({ params, searchParams }: PageProps) {
   const { slug } = await params;
-  const { page } = await searchParams;
+  const query = await searchParams;
 
   let genre;
   try {
@@ -61,20 +63,23 @@ export default async function GenrePage({ params, searchParams }: PageProps) {
     throw error;
   }
 
-  const currentPage = parseStrictPage(page);
+  const currentPage = parseStrictPage(query.page);
   if (!currentPage) notFound();
+  const sort = parseCatalogSort(query.sort, 'newest');
   const itemsPerPage = 24;
 
-  const [{ data: movies, total: totalMovies }, stats, facetGuides] = await Promise.all([
-    MovieService.getPublicCatalogPage({
-      page: currentPage,
-      itemsPerPage,
-      genreSlug: genre.slug,
-      orderBy: GENRE_ORDER_BY,
-    }),
-    MovieService.getCatalogStats({ genreSlug: genre.slug }),
-    MovieService.getCachedIndexableFacetGuides().catch(() => null),
-  ]);
+  const [{ data: movies, total: totalMovies }, stats, facetGuides, dbLastModified] =
+    await Promise.all([
+      MovieService.getPublicCatalogPage({
+        page: currentPage,
+        itemsPerPage,
+        genreSlug: genre.slug,
+        orderBy: getCatalogSortOrderBy(sort),
+      }),
+      MovieService.getCatalogStats({ genreSlug: genre.slug }),
+      MovieService.getCachedIndexableFacetGuides().catch(() => null),
+      SeoRepository.getHomepageLastModified().catch(() => null),
+    ]);
   if (isPageOutOfRange(currentPage, totalMovies, itemsPerPage)) notFound();
 
   const description =
@@ -96,7 +101,7 @@ export default async function GenrePage({ params, searchParams }: PageProps) {
   const genreFaqs = [
     {
       question: `How many ${genre.name.toLowerCase()} movies are on MovieFlix?`,
-      answer: `MovieFlix currently lists ${totalMovies.toLocaleString('en-US')} published ${genre.name.toLowerCase()} films with verified official YouTube trailers, cast credits, audience scores, and licensed streaming guides.`,
+      answer: `MovieFlix currently lists ${totalMovies.toLocaleString('en-US')} ${genre.name.toLowerCase()} films with official YouTube trailers, cast credits, audience scores, and licensed streaming guides.`,
     },
     ...(highlights
       ? [
@@ -112,6 +117,34 @@ export default async function GenrePage({ params, searchParams }: PageProps) {
     },
   ];
 
+  const headerControls = (
+    <CatalogFilterBar
+      rows={[
+        {
+          label: 'Sort by',
+          ariaLabel: `Sort ${genre.name} movies`,
+          items: buildCatalogSortPills(`/genre/${genre.slug}`, sort, 'newest'),
+        },
+        ...(relatedLinks.length > 0
+          ? [
+              {
+                label: 'Explore',
+                ariaLabel: `Explore ${genre.name} sub-guides`,
+                items: relatedLinks.slice(0, 10).map((link) => ({
+                  href: link.href,
+                  label: link.label,
+                  count: link.count,
+                })),
+              },
+            ]
+          : []),
+      ]}
+    />
+  );
+
+  const effectiveModified =
+    dbLastModified?.toISOString() || (genre.updatedAt ? genre.updatedAt.toISOString() : null);
+
   return (
     <CatalogPage
       eyebrow="Genre collection"
@@ -122,8 +155,9 @@ export default async function GenrePage({ params, searchParams }: PageProps) {
       totalMovies={totalMovies}
       currentPage={currentPage}
       itemsPerPage={itemsPerPage}
-      dateModified={genre.updatedAt ? genre.updatedAt.toISOString() : null}
-      emptyMessage="No movies have been published in this genre yet."
+      dateModified={effectiveModified}
+      headerControls={headerControls}
+      emptyMessage="No movies are listed in this genre yet."
       breadcrumbs={[{ name: 'Genres', path: '/genres' }]}
       facts={catalogInsightFacts(stats)}
       showSummaryTable

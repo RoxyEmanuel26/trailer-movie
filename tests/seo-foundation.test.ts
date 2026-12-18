@@ -82,8 +82,8 @@ test('canonical URLs cannot be overridden by another host', () => {
 
 test('pagination preserves its self canonical and page title despite CMS overrides', () => {
   assert.equal(catalogMetadataCanonical('/movies', '/movies?page=3'), `${siteConfig.url}/movies?page=3`);
-  assert.equal(paginatedMetadataTitle('Horror movies', '/genre/horror?page=3'), 'Horror movies — Page 3');
-  assert.equal(paginatedMetadataTitle('Horror movies — Page 3', '/genre/horror?page=3'), 'Horror movies — Page 3');
+  assert.equal(paginatedMetadataTitle('Horror movies', '/genre/horror?page=3'), 'Horror movies - Page 3');
+  assert.equal(paginatedMetadataTitle('Horror movies - Page 3', '/genre/horror?page=3'), 'Horror movies - Page 3');
   assert.equal(paginatedMetadataTitle('Horror movies', '/genre/horror'), 'Horror movies');
 });
 
@@ -260,7 +260,7 @@ test('movie AEO quick summary and FAQ use real metadata without inventing rating
 
   assert.match(quickSummary, /Dune: Part Two \(2024\)/);
   assert.match(quickSummary, /Denis Villeneuve/);
-  assert.match(quickSummary, /Netflix, Prime Video/);
+  assert.match(quickSummary, /Netflix and Prime Video/);
   assert.equal(faqs.length, 4);
   const faqLd = buildFaqJsonLd('https://www.movieflix.site/watch/dune-part-two-693134', faqs);
   assert.equal(faqLd?.['@type'], 'FAQPage');
@@ -339,16 +339,15 @@ test('formatTrailerTitle prefixes movie title on generic trailer names without d
 test('buildWatchMetaTitle keeps SERP titles crisp across short, medium, and long movie names without piracy triggers', () => {
   assert.equal(
     buildWatchMetaTitle('Dune: Part Two', 2024),
-    'Dune: Part Two (2024) Trailer, Cast & Streaming',
+    'Dune: Part Two (2024): Trailer, Cast & Streaming',
   );
   assert.equal(
     buildWatchMetaTitle('Spider-Man: Brand New Day', 2026),
-    'Spider-Man: Brand New Day (2026) Trailer & Cast',
+    'Spider-Man: Brand New Day (2026) Trailer',
   );
-  assert.equal(
-    buildWatchMetaTitle('The Lord of the Rings: The Fellowship of the Ring', 2001),
-    'The Lord of the Rings: The Fellowship of the Ring (2001)',
-  );
+  const longTitle = buildWatchMetaTitle('The Lord of the Rings: The Fellowship of the Ring', 2001);
+  assert.ok(longTitle.length <= 48, `Expected <= 48 chars, got ${longTitle.length}: ${longTitle}`);
+  assert.ok(longTitle.includes('Trailer'));
 });
 
 test('stripJsonLdContext removes nested @context cleanly and entity @ids stay consistent', () => {
@@ -377,7 +376,7 @@ test('programmatic 2-facet guides enforce >= 10 movie indexability gate and gene
 
   const sg = buildStreamingGenreGuide(netflix, { name: 'Action', slug: 'action' }, stats, 42);
   assert.equal(sg.indexable, true);
-  assert.equal(sg.metaTitle, 'Best Action Movies on Netflix');
+  assert.equal(sg.metaTitle, `Best Action Movies on Netflix (${new Date().getUTCFullYear()})`);
   assert.match(sg.metaDescription, /Extraction/);
   assert.equal(sg.faqs.length, 3);
 

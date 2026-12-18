@@ -26,9 +26,9 @@ import { SITEMAP_SNAPSHOT_VERSION } from '../src/lib/sitemap-cache';
 
 const FORBIDDEN_ANTI_DMCA_RE = /\b(where to watch|where to stream|watch online|watch free|free streaming)\b/i;
 
-describe('Wave 1: Sitemap v7 demand curation & thin-stub indexability', () => {
-  it('rotates sitemap snapshot version to v7', () => {
-    assert.equal(SITEMAP_SNAPSHOT_VERSION, 'v7');
+describe('Wave 1: Sitemap v8 demand curation & thin-stub indexability', () => {
+  it('rotates sitemap snapshot version to v8', () => {
+    assert.equal(SITEMAP_SNAPSHOT_VERSION, 'v8');
   });
 
   it('excludes 0-vote low-popularity past stubs and obscure 0-vote shorts from indexation', () => {
@@ -302,6 +302,7 @@ describe('Wave 3: Video Rich Results schema resilience', () => {
     assert.equal(node['@type'], 'VideoObject');
     assert.deepEqual(node.thumbnailUrl, [
       'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg',
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg',
       'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
     ]);
     assert.equal(node.uploadDate, '2026-01-15T12:00:00.000Z');

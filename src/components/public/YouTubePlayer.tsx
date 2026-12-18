@@ -31,11 +31,19 @@ export function YouTubePlayer({
 }: YouTubePlayerProps) {
   const [isReady, setIsReady] = React.useState(false);
   const [hasStarted, setHasStarted] = React.useState(false);
+  const [fallbackToHq, setFallbackToHq] = React.useState(false);
 
   const safeVideoId = extractYouTubeId(videoId);
+  React.useEffect(() => {
+    setFallbackToHq(false);
+  }, [safeVideoId, backdropUrl]);
   if (!safeVideoId) return null;
 
-  const previewSrc = backdropUrl || `https://i.ytimg.com/vi/${safeVideoId}/hqdefault.jpg`;
+  const previewSrc =
+    backdropUrl ||
+    (fallbackToHq
+      ? `https://i.ytimg.com/vi/${safeVideoId}/hqdefault.jpg`
+      : `https://i.ytimg.com/vi/${safeVideoId}/maxresdefault.jpg`);
   const cleanTitle = movieTitle?.trim();
   const previewAlt = cleanTitle ? `${cleanTitle} official YouTube trailer preview` : 'Official movie trailer preview';
   const playLabel = cleanTitle ? `Play ${cleanTitle} official YouTube trailer preview` : 'Play official YouTube trailer preview';
@@ -65,6 +73,9 @@ export function YouTubePlayer({
               priority
               sizes={compact ? '(max-width: 640px) 100vw, 380px' : '(max-width: 1280px) 100vw, 1280px'}
               className="object-cover"
+              onError={() => {
+                if (!backdropUrl && !fallbackToHq) setFallbackToHq(true);
+              }}
             />
             <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-black/45 transition group-hover:via-black/15" />
 

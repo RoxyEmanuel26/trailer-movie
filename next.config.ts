@@ -66,7 +66,11 @@ const nextConfig: NextConfig = {
     const ogImageHeaders = [
       { key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' },
     ];
-    const siteBase = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.movieflix.site').replace(/\/+$/, '');
+    const siteBase = (
+      process.env.NEXT_PUBLIC_APP_URL ||
+      process.env.NEXT_PUBLIC_SITE_URL ||
+      'https://www.movieflix.site'
+    ).replace(/\/+$/, '');
     const agentLinkHeader = `<${siteBase}/llms.txt>; rel="alternate"; type="text/plain"; title="LLMs Guide", <${siteBase}/llms-full.txt>; rel="alternate"; type="text/markdown"; title="LLMs Full Catalog"`;
 
     return [

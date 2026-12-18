@@ -92,7 +92,7 @@ export default async function TagPage({ params, searchParams }: PageProps) {
             {tag.name}
           </h1>
           <p className="text-sm font-medium mt-2 text-muted-foreground">
-            {totalMovies.toLocaleString()} {totalMovies === 1 ? 'movie' : 'movies'}
+            {totalMovies.toLocaleString('en-US')} {totalMovies === 1 ? 'movie' : 'movies'}
           </p>
         </div>
       </header>

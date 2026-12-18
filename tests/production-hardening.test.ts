@@ -115,10 +115,10 @@ test('sitemap cache warmer writes versioned v6 snapshot keys read by sitemap rou
   const previous = process.env.SITEMAP_CACHE_DIR;
   process.env.SITEMAP_CACHE_DIR = directory;
   try {
-    assert.equal(sitemapSnapshotKey('sitemap-index'), 'v7-sitemap-index');
-    assert.equal(sitemapSnapshotKey('core'), 'v7-core');
-    assert.equal(sitemapSnapshotKey('movies-0'), 'v7-movies-0');
-    assert.equal(sitemapSnapshotKey('people-0'), 'v7-people-0');
+    assert.equal(sitemapSnapshotKey('sitemap-index'), 'v8-sitemap-index');
+    assert.equal(sitemapSnapshotKey('core'), 'v8-core');
+    assert.equal(sitemapSnapshotKey('movies-0'), 'v8-movies-0');
+    assert.equal(sitemapSnapshotKey('people-0'), 'v8-people-0');
 
     const summary = await warmSitemapSnapshots({
       siteUrl: 'https://www.movieflix.site',

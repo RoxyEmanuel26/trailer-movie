@@ -3,9 +3,36 @@
 import { useEffect } from 'react';
 import { useAnalyticsConsent } from './AnalyticsConsentProvider';
 import { sendAnalyticsEvent } from '@/lib/analytics/client';
+import {
+  recordRecentlyViewedMovie,
+  type RecentlyViewedMovie,
+} from '@/lib/recently-viewed';
 
-export function EntityViewTracker({ eventName, entityId }: { eventName: 'movie_view' | 'person_view'; entityId: string }) {
+export function EntityViewTracker({
+  eventName,
+  entityId,
+  recentlyViewedMovie,
+}: {
+  eventName: 'movie_view' | 'person_view';
+  entityId: string;
+  recentlyViewedMovie?: Omit<RecentlyViewedMovie, 'viewedAt'>;
+}) {
   const consent = useAnalyticsConsent();
+
+  useEffect(() => {
+    if (eventName === 'movie_view' && recentlyViewedMovie) {
+      recordRecentlyViewedMovie(recentlyViewedMovie);
+    }
+  }, [
+    eventName,
+    recentlyViewedMovie?.id,
+    recentlyViewedMovie?.slug,
+    recentlyViewedMovie?.title,
+    recentlyViewedMovie?.posterUrl,
+    recentlyViewedMovie?.releaseYear,
+    recentlyViewedMovie?.runtimeMinutes,
+    recentlyViewedMovie?.voteAverage,
+  ]);
 
   useEffect(() => {
     if (consent !== 'granted') return;

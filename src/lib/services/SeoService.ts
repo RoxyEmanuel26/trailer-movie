@@ -16,6 +16,7 @@ import { STREAMING_CATALOG } from '../streaming-catalog';
 import {
   getTier1StreamingTerritoryByCode,
   streamingTerritoryPath,
+  TIER1_MULTI_COUNTRY_PLATFORM_SLUGS,
 } from '../tier1-geo';
 import { STUDIO_CATALOG } from '../studio-catalog';
 import { THEME_CATALOG } from '../theme-catalog';
@@ -30,10 +31,11 @@ import {
   paginatedMetadataTitle,
   socialImage,
 } from '../seo-metadata';
-import { formatTrailerTitle, trailerSchema } from '../trailer-schema';
+import { formatTrailerTitle, pickVideoSitemapThumbnailUrl, trailerSchema } from '../trailer-schema';
 import { clearAllPublicMemoryCaches, createMemoryCache } from '../memory-cache';
 import { MIN_INDEXABLE_GUIDE_MOVIES } from '../programmatic-guides';
 import { MOVIES_LIKE_SITEMAP_PAGE_SIZE } from '../movies-like';
+import { upcomingMonthPath } from '../upcoming-guides';
 
 export const PERSON_SITEMAP_PAGE_SIZE = 45_000;
 // Movie entries include image/video metadata; leave headroom below Google's
@@ -444,7 +446,7 @@ export class SeoService {
     const studioCountMap = await MovieService.countStudioGroups(STUDIO_CATALOG);
     const themeCountMap = await MovieService.countThemeGroups(THEME_CATALOG);
     const upcomingYears = await MovieService.listUpcomingReleaseYears();
-    const facetGuides = (await MovieService.getIndexableFacetGuides({ throwOnFailure: true }))!;
+    const upcomingMonths = await MovieService.listUpcomingReleaseMonths().catch(() => []);
     const territoryGuides = await MovieService.getIndexableStreamingTerritoryGuides({
       throwOnFailure: true,
     });
@@ -455,11 +457,17 @@ export class SeoService {
 
     const sitemap: SitemapEntry[] = [
       { url: siteConfig.url, lastModified: homepageLastModified, changeFrequency: 'daily', priority: 1.0 },
+      { url: absoluteUrl('/in-theaters'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.9 },
+      { url: absoluteUrl('/stats'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.9 },
       { url: absoluteUrl('/movies'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.8 },
       { url: absoluteUrl('/upcoming'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.8 },
       { url: absoluteUrl('/tonight'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
       { url: absoluteUrl('/movies/under-90-minutes'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
       { url: absoluteUrl('/movies/under-2-hours'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/movies/over-150-minutes'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/movies/pg-13'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/movies/r-rated'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/movies/family-friendly'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
       { url: absoluteUrl('/collections'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
       { url: absoluteUrl('/studios'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
       { url: absoluteUrl('/themes'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
@@ -534,7 +542,7 @@ export class SeoService {
         priority: 0.6,
       })
     );
-    years.filter((item) => Number(item.count) >= 3).forEach((item) =>
+    years.filter((item) => Number(item.count) >= 3 && item.year >= 2000).forEach((item) =>
       sitemap.push({
         url: absoluteUrl(`/year/${item.year}`),
         lastModified: item.updatedAt,
@@ -565,6 +573,14 @@ export class SeoService {
         priority: 0.7,
       })
     );
+    upcomingMonths.forEach((item) =>
+      sitemap.push({
+        url: absoluteUrl(upcomingMonthPath(item.year, item.month)),
+        lastModified: item.updatedAt,
+        changeFrequency: 'daily',
+        priority: 0.8,
+      })
+    );
 
     // High-CPM Tier-1 Territory-Verified Streaming Guides (/streaming/[platform]/in/[country])
     territoryGuides.forEach((entry) => {
@@ -578,40 +594,20 @@ export class SeoService {
       });
     });
 
-    // High-intent 2-facet programmatic SEO guides (strict >= 10 published movies quality gate)
-    facetGuides.streamingGenre.forEach((entry) =>
-      sitemap.push({
-        url: absoluteUrl(`/streaming/${entry.streamingSlug}/${entry.genreSlug}`),
-        lastModified: homepageLastModified,
-        changeFrequency: 'weekly',
-        priority: 0.7,
-      })
-    );
-    facetGuides.genreYear.forEach((entry) =>
-      sitemap.push({
-        url: absoluteUrl(`/genre/${entry.genreSlug}/${entry.year}`),
-        lastModified: homepageLastModified,
-        changeFrequency: 'weekly',
-        priority: 0.7,
-      })
-    );
-    facetGuides.originGenre.forEach((entry) =>
-      sitemap.push({
-        url: absoluteUrl(`/origin/${entry.originSlug}/${entry.genreSlug}`),
-        lastModified: homepageLastModified,
-        changeFrequency: 'weekly',
-        priority: 0.6,
-      })
-    );
-
     const entityPaths = new Map<string, string>([
       ...genres.map((genre) => [`Genre:${genre.id}`, `/genre/${genre.slug}`] as const),
       ...collections.map((collection) => [`Collection:${collection.id}`, `/collection/${collection.slug}`] as const),
     ]);
     const pageIdToPath: Record<string, string> = {
       home: '/',
+      'in-theaters': '/in-theaters',
+      stats: '/stats',
       'movies-under-90-minutes': '/movies/under-90-minutes',
       'movies-under-2-hours': '/movies/under-2-hours',
+      'movies-over-150-minutes': '/movies/over-150-minutes',
+      'movies-pg-13': '/movies/pg-13',
+      'movies-r-rated': '/movies/r-rated',
+      'movies-family-friendly': '/movies/family-friendly',
     };
     const excludedUrls = new Set(overrides.flatMap((override) => {
       let path = override.routePath || entityPaths.get(`${override.seoableType}:${override.seoableId}`);
@@ -632,6 +628,93 @@ export class SeoService {
       if (!path && override.seoableType === 'OriginGenreGuide') path = `/origin/${override.seoableId}`;
       return path ? [absoluteUrl(path)] : [];
     }));
+    return sitemap.filter((entry) => !excludedUrls.has(entry.url));
+  }
+
+  /**
+   * Dedicated 2-facet & historical archive sitemap shard (`/sitemaps/guides`).
+   * Keeps `/sitemaps/core` ultra-focused on cornerstone hubs while filtering
+   * 2-facet programmatic URLs strictly to high-demand Tier-1 markets & modern years.
+   */
+  static async generateGuidesSitemapData(): Promise<SitemapEntry[]> {
+    const [homepageLastModified, overrides, years, facetGuides] = await Promise.all([
+      SeoRepository.getHomepageLastModified(),
+      SeoRepository.listSitemapOverrides(),
+      MovieService.listPublishedReleaseYearStats(),
+      MovieService.getIndexableFacetGuides({ throwOnFailure: true }),
+    ]);
+
+    const tier1StreamingSlugs = new Set<string>([
+      ...TIER1_MULTI_COUNTRY_PLATFORM_SLUGS,
+      ...STREAMING_CATALOG.filter((item) => item.regionFocus !== 'asia-tier1' || ['u-next', 'watcha', 'tving'].includes(item.slug))
+        .slice(0, 22)
+        .map((item) => item.slug),
+    ]);
+    const tier1OriginSlugs = new Set<string>(
+      ORIGIN_CATALOG.filter((item) => item.tier === 1).map((item) => item.slug),
+    );
+
+    const sitemap: SitemapEntry[] = [];
+
+    // High-CPM Streaming x Genre guides (Tier-1 platforms only, >= 15 movies)
+    (facetGuides?.streamingGenre || [])
+      .filter((entry) => tier1StreamingSlugs.has(entry.streamingSlug) && entry.count >= 15)
+      .forEach((entry) =>
+        sitemap.push({
+          url: absoluteUrl(`/streaming/${entry.streamingSlug}/${entry.genreSlug}`),
+          lastModified: homepageLastModified,
+          changeFrequency: 'weekly',
+          priority: 0.7,
+        }),
+      );
+
+    // Modern Genre x Year guides (year >= 2000, >= 20 movies)
+    (facetGuides?.genreYear || [])
+      .filter((entry) => entry.year >= 2000 && entry.count >= 20)
+      .forEach((entry) =>
+        sitemap.push({
+          url: absoluteUrl(`/genre/${entry.genreSlug}/${entry.year}`),
+          lastModified: homepageLastModified,
+          changeFrequency: 'weekly',
+          priority: 0.7,
+        }),
+      );
+
+    // Tier-1 Origin x Genre guides (Tier-1 markets only, >= 20 movies)
+    (facetGuides?.originGenre || [])
+      .filter((entry) => tier1OriginSlugs.has(entry.originSlug) && entry.count >= 20)
+      .forEach((entry) =>
+        sitemap.push({
+          url: absoluteUrl(`/origin/${entry.originSlug}/${entry.genreSlug}`),
+          lastModified: homepageLastModified,
+          changeFrequency: 'weekly',
+          priority: 0.6,
+        }),
+      );
+
+    // Classic cinema single-year archives (< 2000, >= 10 movies) kept cleanly out of core
+    years
+      .filter((item) => item.year < 2000 && Number(item.count) >= 10)
+      .forEach((item) =>
+        sitemap.push({
+          url: absoluteUrl(`/year/${item.year}`),
+          lastModified: item.updatedAt,
+          changeFrequency: 'monthly',
+          priority: 0.5,
+        }),
+      );
+
+    const excludedUrls = new Set(
+      overrides.flatMap((override) => {
+        let p = override.routePath;
+        if (!p && override.seoableType === 'StreamingGenreGuide') p = `/streaming/${override.seoableId}`;
+        if (!p && override.seoableType === 'GenreYearGuide') p = `/genre/${override.seoableId}`;
+        if (!p && override.seoableType === 'OriginGenreGuide') p = `/origin/${override.seoableId}`;
+        if (!p && override.seoableType === 'YearCatalog') p = `/year/${override.seoableId}`;
+        return p ? [absoluteUrl(p)] : [];
+      }),
+    );
+
     return sitemap.filter((entry) => !excludedUrls.has(entry.url));
   }
 
@@ -690,8 +773,11 @@ export class SeoService {
         ...(youtubeId
           ? {
               video: {
-                thumbnailLoc:
-                  trailer?.thumbnailUrl || `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
+                thumbnailLoc: pickVideoSitemapThumbnailUrl({
+                  videoId: youtubeId,
+                  backdropUrl: movie.backdropUrl,
+                  thumbnailUrl: trailer?.thumbnailUrl,
+                }),
                 title: formatTrailerTitle(movie.title, trailer?.title, year),
                 description,
                 playerLoc: `https://www.youtube.com/embed/${youtubeId}`,

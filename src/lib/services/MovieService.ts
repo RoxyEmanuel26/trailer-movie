@@ -37,7 +37,7 @@ import {
 import { extractUniqueProviders } from '../movie-aeo';
 import { buildTmdbTrendingRankMap, getTmdbTrendingSnapshot } from '../tmdb/trending';
 
-const RELATED_MOVIE_LIMIT = 8;
+const RELATED_MOVIE_LIMIT = 10;
 
 async function loadRelatedMovies(movieId: string, sortedGenreIds: string[]): Promise<PublicMovieCardRecord[]> {
   const selected: PublicMovieCardRecord[] = [];
@@ -116,11 +116,15 @@ export interface PublicCatalogPageQuery {
   releaseYear?: number;
   releaseYearFrom?: number;
   releaseYearTo?: number;
+  releaseDateGte?: string;
+  releaseDateLt?: string;
   latestReleasesOnly?: boolean;
   upcomingOnly?: boolean;
   minimumVotes?: number;
   minRuntimeMinutes?: number;
   maxRuntimeMinutes?: number;
+  mpaaRatings?: string[];
+  minRevenue?: number;
 }
 
 async function loadPublicCatalogPage(
@@ -144,10 +148,14 @@ async function loadPublicCatalogPage(
     releaseYear: query.releaseYear,
     releaseYearFrom: query.releaseYearFrom,
     releaseYearTo: query.releaseYearTo,
+    releaseDateGte: query.releaseDateGte ? new Date(query.releaseDateGte) : undefined,
+    releaseDateLt: query.releaseDateLt ? new Date(query.releaseDateLt) : undefined,
     upcomingOnly: query.upcomingOnly,
     minimumVotes: query.minimumVotes,
     minRuntimeMinutes: query.minRuntimeMinutes,
     maxRuntimeMinutes: query.maxRuntimeMinutes,
+    mpaaRatings: query.mpaaRatings,
+    minRevenue: query.minRevenue,
     latestReleasesOnly: !query.upcomingOnly && Boolean(query.latestReleasesOnly),
   });
 }
@@ -204,6 +212,14 @@ const themeGroupCountsCache = createMemoryCache<Map<string, number>>({
   maxEntries: 5,
   ttlMs: 60 * 60_000,
   preserveOnGlobalClear: true,
+});
+
+const upcomingReleaseMonthsCache = createMemoryCache<
+  Awaited<ReturnType<typeof MovieRepository.listUpcomingReleaseMonths>>
+>({
+  maxEntries: 2,
+  ttlMs: 30 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 const liveTrendingCatalogCache = createMemoryCache<{
@@ -602,6 +618,9 @@ function notifyPublicCatalogMutation(slug?: string, submitToIndexNow = false) {
     revalidatePath('/streaming');
     revalidatePath('/feed.xml');
     revalidatePath('/llms.txt');
+    revalidatePath('/llms-full.txt');
+    revalidatePath('/in-theaters');
+    revalidatePath('/stats');
     revalidatePath('/sitemap.xml');
     revalidatePath('/sitemaps', 'layout');
     if (detailPath) revalidatePath(detailPath);
@@ -753,6 +772,10 @@ export class MovieService {
 
   static listUpcomingReleaseYears = cache(async () =>
     upcomingReleaseYearsCache.getOrLoad('upcoming-release-years', () => MovieRepository.listUpcomingReleaseYears())
+  );
+
+  static listUpcomingReleaseMonths = cache(async () =>
+    upcomingReleaseMonthsCache.getOrLoad('upcoming-release-months', () => MovieRepository.listUpcomingReleaseMonths())
   );
 
   static async getTonightDeck(filters: {
@@ -1123,7 +1146,7 @@ export class MovieService {
               isPrimary: true,
               status: 'ACTIVE',
               dataSource: 'MANUAL',
-              thumbnailUrl: `https://i.ytimg.com/vi/${normalizedYoutubeId}/hqdefault.jpg`,
+              thumbnailUrl: `https://i.ytimg.com/vi/${normalizedYoutubeId}/maxresdefault.jpg`,
             },
             create: {
               movieId: id,
@@ -1134,7 +1157,7 @@ export class MovieService {
               isPrimary: true,
               status: 'ACTIVE',
               dataSource: 'MANUAL',
-              thumbnailUrl: `https://i.ytimg.com/vi/${normalizedYoutubeId}/hqdefault.jpg`,
+              thumbnailUrl: `https://i.ytimg.com/vi/${normalizedYoutubeId}/maxresdefault.jpg`,
             },
           });
         } else {

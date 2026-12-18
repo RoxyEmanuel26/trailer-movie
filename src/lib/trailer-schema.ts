@@ -1,4 +1,46 @@
 import { organizationSchemaId } from './site-config';
+import { getTmdbImageUrl } from './tmdb-image-loader';
+
+export function buildTrailerThumbnailUrls(input: {
+  videoId: string;
+  backdropUrl?: string | null;
+  thumbnailUrl?: string | null;
+}): string[] {
+  const candidates: string[] = [];
+  const pushUnique = (url: string | null | undefined) => {
+    const clean = url?.trim();
+    if (!clean || candidates.includes(clean)) return;
+    candidates.push(clean);
+  };
+
+  if (input.backdropUrl?.trim()) {
+    pushUnique(getTmdbImageUrl(input.backdropUrl, 1280));
+  }
+  pushUnique(`https://i.ytimg.com/vi/${input.videoId}/maxresdefault.jpg`);
+  pushUnique(`https://i.ytimg.com/vi/${input.videoId}/sddefault.jpg`);
+
+  const custom = input.thumbnailUrl?.trim();
+  if (custom && !/\/hqdefault\.jpg$/i.test(custom)) {
+    pushUnique(custom);
+  }
+  pushUnique(`https://i.ytimg.com/vi/${input.videoId}/hqdefault.jpg`);
+  return candidates;
+}
+
+export function pickVideoSitemapThumbnailUrl(input: {
+  videoId: string;
+  backdropUrl?: string | null;
+  thumbnailUrl?: string | null;
+}): string {
+  if (input.backdropUrl?.trim()) {
+    return getTmdbImageUrl(input.backdropUrl, 1280);
+  }
+  const custom = input.thumbnailUrl?.trim();
+  if (custom && !/\/(?:hqdefault|mqdefault|default)\.jpg$/i.test(custom)) {
+    return custom;
+  }
+  return `https://i.ytimg.com/vi/${input.videoId}/maxresdefault.jpg`;
+}
 
 export function formatTrailerTitle(
   movieTitle: string,
@@ -32,11 +74,14 @@ export function formatIsoDurationSeconds(seconds: number | null | undefined): st
 }
 
 export function trailerSchema(input: {
+  id?: string;
+  aboutId?: string;
   videoId: string | null | undefined;
   title: string;
   description: string;
   movieTitle?: string;
   year?: number | null;
+  backdropUrl?: string | null;
   thumbnailUrl?: string | null;
   publishedDate?: Date | string | null;
   fallbackCreatedAt?: Date | string | null;
@@ -53,14 +98,15 @@ export function trailerSchema(input: {
   const name = input.movieTitle
     ? formatTrailerTitle(input.movieTitle, input.title, input.year)
     : input.title;
-  const thumbnailUrl = input.thumbnailUrl?.trim()
-    ? input.thumbnailUrl.trim()
-    : [
-        `https://i.ytimg.com/vi/${input.videoId}/maxresdefault.jpg`,
-        `https://i.ytimg.com/vi/${input.videoId}/hqdefault.jpg`,
-      ];
+  const thumbnailUrl = buildTrailerThumbnailUrls({
+    videoId: input.videoId,
+    backdropUrl: input.backdropUrl,
+    thumbnailUrl: input.thumbnailUrl,
+  });
   return {
     '@type': 'VideoObject',
+    ...(input.id ? { '@id': input.id } : {}),
+    ...(input.aboutId ? { about: { '@id': input.aboutId } } : {}),
     name,
     description: input.description,
     thumbnailUrl,

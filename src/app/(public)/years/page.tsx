@@ -8,7 +8,7 @@ import { SeoService } from '@/lib/services/SeoService';
 export const dynamic = 'force-dynamic';
 
 function describeReleaseYear(year: number, count: number, currentYear: number): string {
-  const formattedCount = count.toLocaleString();
+  const formattedCount = count.toLocaleString('en-US');
   if (year > currentYear) {
     return `Preview ${formattedCount} upcoming ${year} theatrical and streaming titles with official trailers, early cast lineups, and release schedules.`;
   }
@@ -54,7 +54,7 @@ export default async function YearsPage() {
 
   const hubDescription =
     newestYear && oldestYear
-      ? `Navigate ${totalMovies.toLocaleString()} published films and trailers across ${years.length} release years (${oldestYear}–${newestYear}), organized chronologically with verified cast and streaming metadata.`
+      ? `Navigate ${totalMovies.toLocaleString('en-US')} published films and trailers across ${years.length} release years (${oldestYear}–${newestYear}), organized chronologically with verified cast and streaming metadata.`
       : 'Move through the MovieFlix timeline and discover published films grouped by their original release year.';
 
   const decadeCountMap = new Map<number, number>();

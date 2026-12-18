@@ -1,12 +1,13 @@
 import React from 'react';
 import { ThemeProvider } from '@/components/theme-provider';
-import { Toaster } from 'sonner';
 import { Navbar } from '@/components/public/Navbar';
 import { Footer } from '@/components/public/Footer';
 import { MobileBottomNav } from '@/components/public/MobileBottomNav';
 import { AnalyticsTracker } from '@/components/public/AnalyticsTracker';
 import { WebVitalsTracker } from '@/components/public/WebVitalsTracker';
 import { AnalyticsConsentProvider } from '@/components/public/AnalyticsConsentProvider';
+import { QuickTrailerModalProvider } from '@/components/public/QuickTrailerModalProvider';
+import { LazyToaster } from '@/components/public/LazyToaster';
 
 export default function PublicLayout({
   children,
@@ -21,18 +22,20 @@ export default function PublicLayout({
       disableTransitionOnChange
     >
       <AnalyticsConsentProvider>
-        <a href="#main-content" className="skip-link">Skip to content</a>
-        <div className="site-shell relative flex min-h-screen flex-col bg-background text-foreground">
-          <AnalyticsTracker />
-          <WebVitalsTracker />
-          <Navbar />
-          <main id="main-content" className="flex-1">
-            {children}
-          </main>
-          <Footer />
-          <MobileBottomNav />
-        </div>
-        <Toaster />
+        <QuickTrailerModalProvider>
+          <a href="#main-content" className="skip-link">Skip to content</a>
+          <div className="site-shell relative flex min-h-screen flex-col bg-background text-foreground">
+            <AnalyticsTracker />
+            <WebVitalsTracker />
+            <Navbar />
+            <main id="main-content" className="flex-1">
+              {children}
+            </main>
+            <Footer />
+            <MobileBottomNav />
+          </div>
+          <LazyToaster />
+        </QuickTrailerModalProvider>
       </AnalyticsConsentProvider>
     </ThemeProvider>
   );

@@ -21,8 +21,8 @@ export async function Footer() {
             <MovieFlixLogo markClassName="h-8 w-8" wordmarkClassName="text-lg" />
           </Link>
           <p className="text-sm text-muted-foreground">
-            MovieFlix is an independent movie database &amp; official trailer guide. We do not host,
-            upload, or stream full-length movies—official trailers play via YouTube and viewing links
+            MovieFlix is an independent movie database and official trailer guide. We do not host,
+            upload, or stream full-length movies; official trailers play via YouTube and viewing links
             point exclusively to licensed services.
           </p>
           <p className="text-xs leading-5 text-muted-foreground/80">
@@ -32,22 +32,31 @@ export async function Footer() {
         </div>
 
         <div>
-          <h2 className="font-semibold mb-4 text-sm">Discover</h2>
-          <ul className="flex flex-col text-sm text-muted-foreground">
+          <h2 className="mb-3 text-sm font-semibold">Discover</h2>
+          <ul className="flex flex-col gap-0.5 text-sm text-muted-foreground">
             <li>
               <Link
                 href="/popular/trending"
                 prefetch={false}
-                className="flex min-h-11 items-center font-medium text-foreground hover:text-primary"
+                className="flex min-h-9 items-center font-medium text-foreground hover:text-primary md:min-h-10"
               >
                 Trending Today
               </Link>
             </li>
             <li>
               <Link
+                href="/in-theaters"
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                Now Playing in Theaters
+              </Link>
+            </li>
+            <li>
+              <Link
                 href="/movies"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 All Movies
               </Link>
@@ -56,7 +65,7 @@ export async function Footer() {
               <Link
                 href="/upcoming"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Upcoming Releases
               </Link>
@@ -65,16 +74,26 @@ export async function Footer() {
               <Link
                 href="/tonight"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Movie Night Picker
               </Link>
             </li>
             <li>
               <Link
+                href="/stats"
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                Cinema &amp; Streaming Stats
+              </Link>
+            </li>
+            <li>
+              <Link
                 href="/watchlist"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                rel="nofollow"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 My Watchlist
               </Link>
@@ -83,7 +102,7 @@ export async function Footer() {
               <Link
                 href="/popular"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Popular &amp; Top Rated
               </Link>
@@ -92,7 +111,7 @@ export async function Footer() {
               <Link
                 href="/collections"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Franchises in Order
               </Link>
@@ -101,7 +120,7 @@ export async function Footer() {
               <Link
                 href="/studios"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Film Studios
               </Link>
@@ -110,7 +129,7 @@ export async function Footer() {
               <Link
                 href="/themes"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Themes &amp; Tropes
               </Link>
@@ -119,34 +138,25 @@ export async function Footer() {
               <Link
                 href="/movies/under-90-minutes"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Movies Under 90 Min
               </Link>
             </li>
             <li>
               <Link
-                href="/movies/under-2-hours"
+                href="/movies/pg-13"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
-                Movies Under 2 Hours
-              </Link>
-            </li>
-            <li>
-              <Link
-                href="/decade/2020s"
-                prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
-              >
-                2020s Movies
+                PG-13 &amp; Family Guides
               </Link>
             </li>
             <li>
               <Link
                 href="/streaming"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Streaming services
               </Link>
@@ -155,7 +165,7 @@ export async function Footer() {
               <Link
                 href="/genres"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Movie genres
               </Link>
@@ -164,7 +174,7 @@ export async function Footer() {
               <Link
                 href="/countries"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Countries &amp; languages
               </Link>
@@ -173,7 +183,7 @@ export async function Footer() {
               <Link
                 href="/years"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Release years
               </Link>
@@ -182,13 +192,13 @@ export async function Footer() {
         </div>
 
         <div>
-          <h2 className="font-semibold mb-4 text-sm">Popular guides</h2>
-          <ul className="flex flex-col text-sm text-muted-foreground">
+          <h2 className="mb-3 text-sm font-semibold">Popular guides</h2>
+          <ul className="flex flex-col gap-0.5 text-sm text-muted-foreground">
             <li>
               <Link
                 href="/streaming/netflix/in/us"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Movies on Netflix US
               </Link>
@@ -197,7 +207,7 @@ export async function Footer() {
               <Link
                 href="/streaming/netflix/in/uk"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Movies on Netflix UK
               </Link>
@@ -206,7 +216,7 @@ export async function Footer() {
               <Link
                 href="/streaming/prime-video/in/uk"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Prime Video UK movies
               </Link>
@@ -215,7 +225,7 @@ export async function Footer() {
               <Link
                 href="/streaming/disney-plus/in/us"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Movies on Disney+ US
               </Link>
@@ -224,7 +234,7 @@ export async function Footer() {
               <Link
                 href="/streaming/netflix/in/japan"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Movies on Netflix Japan
               </Link>
@@ -233,7 +243,7 @@ export async function Footer() {
               <Link
                 href="/streaming/netflix/in/south-korea"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Movies on Netflix Korea
               </Link>
@@ -242,7 +252,7 @@ export async function Footer() {
               <Link
                 href={latestActionYear ? `/genre/action/${latestActionYear}` : '/genre/action'}
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 {latestActionYear ? `${latestActionYear} Action movies` : 'Action movies'}
               </Link>
@@ -251,7 +261,7 @@ export async function Footer() {
               <Link
                 href={latestHorrorYear ? `/genre/horror/${latestHorrorYear}` : '/genre/horror'}
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 {latestHorrorYear ? `${latestHorrorYear} Horror movies` : 'Horror movies'}
               </Link>
@@ -260,87 +270,88 @@ export async function Footer() {
               <Link
                 href="/origin/south-korea-korean/thriller"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Korean thriller movies
               </Link>
             </li>
             <li>
               <Link
+                href="/streaming/bbc-iplayer"
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                BBC iPlayer UK movies
+              </Link>
+            </li>
+            <li>
+              <Link
                 href="/streaming/sky"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Movies on Sky &amp; NOW
               </Link>
             </li>
             <li>
               <Link
-                href="/origin/nordic"
+                href="/studio/studio-ghibli"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
-                Nordic cinema
+                Studio Ghibli movies
               </Link>
             </li>
             <li>
               <Link
                 href="/studio/a24"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 A24 movies
               </Link>
             </li>
             <li>
               <Link
-                href="/studio/toho"
+                href="/theme/halloween"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
-                TOHO movies
+                Halloween movies
               </Link>
             </li>
             <li>
               <Link
                 href="/theme/time-travel"
                 prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Time travel movies
-              </Link>
-            </li>
-            <li>
-              <Link
-                href="/theme/based-on-true-story"
-                prefetch={false}
-                className="flex min-h-11 items-center hover:text-foreground"
-              >
-                Based on a true story
               </Link>
             </li>
           </ul>
         </div>
 
-        <div>
-          <h2 className="font-semibold mb-4 text-sm">MovieFlix</h2>
-          <ul className="flex flex-col text-sm text-muted-foreground">
-            <li><Link href="/about" className="flex min-h-11 items-center hover:text-foreground">About</Link></li>
-            <li><Link href="/methodology" className="flex min-h-11 items-center hover:text-foreground">Methodology</Link></li>
-            <li><Link href="/about#data-attribution" className="flex min-h-11 items-center hover:text-foreground">Data credits</Link></li>
-            <li><Link href="/contact" className="flex min-h-11 items-center hover:text-foreground">Contact</Link></li>
+        <div className="col-span-2 border-t border-border/60 pt-5 md:col-span-1 md:border-t-0 md:pt-0">
+          <h2 className="mb-3 text-sm font-semibold">MovieFlix</h2>
+          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground md:flex-col md:gap-0.5">
+            <li><Link href="/about" className="flex min-h-9 items-center hover:text-foreground md:min-h-10">About</Link></li>
+            <li><Link href="/methodology" className="flex min-h-9 items-center hover:text-foreground md:min-h-10">Methodology</Link></li>
+            <li><Link href="/stats" className="flex min-h-9 items-center hover:text-foreground md:min-h-10">Data report</Link></li>
+            <li><Link href="/about#data-attribution" className="flex min-h-9 items-center hover:text-foreground md:min-h-10">Data credits</Link></li>
+            <li><Link href="/contact" className="flex min-h-9 items-center hover:text-foreground md:min-h-10">Contact</Link></li>
             <li>
-              <Link href="/privacy" className="flex min-h-11 items-center hover:text-foreground">
+              <Link href="/privacy" className="flex min-h-9 items-center hover:text-foreground md:min-h-10">
                 Privacy policy
               </Link>
             </li>
             <li>
-              <Link href="/terms" className="flex min-h-11 items-center hover:text-foreground">
+              <Link href="/terms" className="flex min-h-9 items-center hover:text-foreground md:min-h-10">
                 Terms of service
               </Link>
             </li>
             <li>
-              <Link href="/dmca" className="flex min-h-11 items-center hover:text-foreground">
+              <Link href="/dmca" className="flex min-h-9 items-center hover:text-foreground md:min-h-10">
                 DMCA
               </Link>
             </li>

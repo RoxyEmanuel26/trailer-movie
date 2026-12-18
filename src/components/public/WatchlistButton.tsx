@@ -59,7 +59,7 @@ export function WatchlistButton({
         type="button"
         onClick={handleToggle}
         aria-pressed={saved}
-        className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition active:scale-[.98] ${
+        className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition active:scale-[.98] ${
           saved
             ? 'border-primary/40 bg-primary/12 text-primary'
             : 'bg-card text-foreground hover:border-primary/40 hover:text-primary'
@@ -85,7 +85,7 @@ export function WatchlistButton({
       type="button"
       onClick={handleToggle}
       aria-pressed={saved}
-      className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition active:scale-[.98] ${
+      className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition active:scale-[.98] ${
         saved
           ? 'border-primary/50 bg-primary/15 text-primary'
           : 'border-border bg-card text-foreground hover:border-primary/40 hover:text-primary'

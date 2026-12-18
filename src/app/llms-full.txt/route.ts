@@ -5,6 +5,7 @@ import { DECADE_CATALOG } from '@/lib/decade-catalog';
 import {
   getTier1StreamingTerritoryByCode,
   streamingTerritoryPath,
+  TIER1_MULTI_COUNTRY_PLATFORM_SLUGS,
 } from '@/lib/tier1-geo';
 import { cleanFranchiseName, formatMarathonRuntime } from '@/lib/franchise-guides';
 import { absoluteUrl, normalizeMetaDescription, siteConfig } from '@/lib/site-config';
@@ -129,10 +130,12 @@ async function buildLlmsFullDocument(): Promise<string> {
           })
           .filter(Boolean)
           .join('\n')
-      : STREAMING_CATALOG.slice(0, 8)
+      : TIER1_MULTI_COUNTRY_PLATFORM_SLUGS.slice(0, 8)
+          .map((slug) => getStreamingCatalogItem(slug))
+          .filter((platform): platform is NonNullable<typeof platform> => Boolean(platform))
           .map(
             (platform) =>
-              `- [${platform.label} in United States](${absoluteUrl(streamingTerritoryPath(platform.slug, 'us'))}): Licensed US catalog availability on ${platform.label}.`,
+              `- [${platform.label} in the United States](${absoluteUrl(streamingTerritoryPath(platform.slug, 'us'))}): Licensed US catalog availability on ${platform.label}.`,
           )
           .join('\n');
 
@@ -154,6 +157,8 @@ async function buildLlmsFullDocument(): Promise<string> {
 
 - **Canonical Origin:** ${siteConfig.url}
 - **Compact Index:** ${absoluteUrl('/llms.txt')}
+- **Live Data & Streaming Report:** ${absoluteUrl('/stats')}
+- **Now Playing in Theaters:** ${absoluteUrl('/in-theaters')}
 - **Last Refreshed:** ${lastUpdatedIso}
 - **Catalog Scale:** ${totalPublishedLabel} published quality-verified films (${priorityIndexedLabel} high-demand Tier-A indexed titles)
 - **Non-Hosting Policy (Anti-DMCA):** ${siteConfig.name} is strictly an informational movie database and official trailer guide. It does **NOT** host, upload, mirror, or stream full-length movie files. Official trailers are embedded directly from YouTube; film metadata is sourced via the TMDB API; licensed regional subscription, rental, and purchase availability across 26 Tier-1 markets is powered by JustWatch.

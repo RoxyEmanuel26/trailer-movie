@@ -439,6 +439,72 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
       'Explore kaiju and giant monster movies with official trailers, release dates, ratings, and streaming platforms.',
   },
   {
+    slug: 'halloween',
+    label: 'Halloween Movies',
+    title: 'Best Halloween Movies',
+    category: 'seasonal-favorites',
+    keywordTmdbIds: [3335, 10292, 9826],
+    keywordNames: ['halloween', 'trick or treat', 'haunted house', 'pumpkin'],
+    tagline: 'Spooky October classics, haunted houses, witches, and crowd-pleasing Halloween scares.',
+    description:
+      'Browse the best Halloween movies for spooky season with official trailers, age ratings, runtimes, and licensed streaming guides.',
+  },
+  {
+    slug: 'cult-classics',
+    label: 'Cult Classic Movies',
+    title: 'Best Cult Classic Movies',
+    category: 'seasonal-favorites',
+    keywordTmdbIds: [12999, 10183],
+    keywordNames: ['cult film', 'cult classic', 'midnight movie'],
+    tagline: 'Unforgettable midnight movies, genre-bending favorites, and fiercely devoted cinema classics.',
+    description:
+      'Browse iconic cult classic movies with official trailers, cast credits, audience scores, and licensed regional streaming options.',
+  },
+  {
+    slug: 'feel-good',
+    label: 'Feel-Good Movies',
+    title: 'Best Feel-Good Movies',
+    category: 'seasonal-favorites',
+    keywordTmdbIds: [6054, 10683, 18035],
+    keywordNames: ['friendship', 'heartwarming', 'uplifting', 'family relationships'],
+    tagline: 'Heartwarming comedies, uplifting dramas, and crowd-pleasing comfort films for any evening.',
+    description:
+      'Browse uplifting feel-good movies with official YouTube trailers, runtimes, cast guides, and licensed streaming options.',
+  },
+  {
+    slug: 'date-night',
+    label: 'Date Night Movies',
+    title: 'Best Date Night Movies',
+    category: 'seasonal-favorites',
+    keywordTmdbIds: [9799, 9840, 128],
+    keywordNames: ['romantic comedy', 'romance', 'love triangle', 'blind date'],
+    tagline: 'Charming romantic comedies, sharp banter, and crowd-pleasing stories built for two.',
+    description:
+      'Browse top date night movies and romantic comedies with official trailers, audience ratings, runtimes, and streaming guides.',
+  },
+  {
+    slug: 'disaster',
+    label: 'Disaster Movies',
+    title: 'Best Disaster Movies',
+    category: 'action-world',
+    keywordTmdbIds: [10617, 10950, 9748],
+    keywordNames: ['disaster', 'earthquake', 'asteroid', 'tsunami', 'volcano'],
+    tagline: 'High-stakes natural catastrophes, apocalyptic spectacles, and edge-of-your-seat survival epics.',
+    description:
+      'Browse intense disaster movies with official trailers, cast lists, runtimes, audience scores, and licensed streaming options.',
+  },
+  {
+    slug: 'courtroom-drama',
+    label: 'Courtroom & Legal Dramas',
+    title: 'Best Courtroom & Legal Movies',
+    category: 'true-stories',
+    keywordTmdbIds: [10909, 6149, 10051],
+    keywordNames: ['lawyer', 'courtroom', 'trial', 'jury', 'legal drama'],
+    tagline: 'Razor-sharp cross-examinations, landmark trials, and high-stakes legal thrillers.',
+    description:
+      'Browse gripping courtroom dramas and legal thrillers with official trailers, casts, ratings, and licensed streaming guides.',
+  },
+  {
     slug: 'samurai-and-yakuza',
     label: 'Samurai & Yakuza Movies',
     title: 'Best Samurai & Yakuza Movies',

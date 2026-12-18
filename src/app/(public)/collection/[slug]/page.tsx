@@ -2,19 +2,21 @@ import { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Calendar, ChevronDown, Clock, Layers, Star } from 'lucide-react';
+import { Calendar, ChevronDown, Clock, Compass, Layers, Star } from 'lucide-react';
 import { CollectionService } from '@/lib/services/CollectionService';
 import { SeoService } from '@/lib/services/SeoService';
 import { MovieService } from '@/lib/services/MovieService';
 import { MovieCard } from '@/components/public/MovieCard';
 import { Pagination } from '@/components/public/Pagination';
+import { HorizontalScrollRail } from '@/components/public/HorizontalScrollRail';
+import { FranchiseMarathonChecklist } from '@/components/public/FranchiseMarathonChecklist';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
 import { NotFoundError } from '@/lib/errors';
 import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 import { moviePath } from '@/lib/public-routes';
-import { buildFranchiseWatchGuide } from '@/lib/franchise-guides';
+import { buildFranchiseWatchGuide, cleanFranchiseName } from '@/lib/franchise-guides';
 import { buildFaqJsonLd } from '@/lib/movie-aeo';
 
 type SortMode = 'order' | 'latest' | 'top-rated';
@@ -108,16 +110,21 @@ export default async function CollectionPage({ params, searchParams }: PageProps
   const sortMode = parseSortMode(query.sort);
   const itemsPerPage = 24;
 
-  const [{ data: movies, total: totalMovies }, chronologicalMovies] = await Promise.all([
-    MovieService.getPublicCatalogPage({
-      page: currentPage,
-      itemsPerPage,
-      collectionSlug: collection.slug,
-      orderBy: getCollectionOrderBy(sortMode),
-    }),
-    CollectionService.listChronologicalMovies(collection.id),
-  ]);
+  const [{ data: movies, total: totalMovies }, chronologicalMovies, siblingFranchisesResult] =
+    await Promise.all([
+      MovieService.getPublicCatalogPage({
+        page: currentPage,
+        itemsPerPage,
+        collectionSlug: collection.slug,
+        orderBy: getCollectionOrderBy(sortMode),
+      }),
+      CollectionService.listChronologicalMovies(collection.id),
+      CollectionService.listActiveFranchiseGuides(1, 8).catch(() => ({ items: [], total: 0 })),
+    ]);
   if (isPageOutOfRange(currentPage, totalMovies, itemsPerPage)) notFound();
+  const siblingFranchises = siblingFranchisesResult.items
+    .filter((entry) => entry.slug !== collection.slug)
+    .slice(0, 6);
 
   const guide = buildFranchiseWatchGuide({
     title: collection.title,
@@ -235,7 +242,7 @@ export default async function CollectionPage({ params, searchParams }: PageProps
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-[#0d0e0c] via-[#0d0e0c]/65 to-transparent" />
 
-        <div className="relative z-10 mx-auto w-full max-w-[90rem] px-4 pb-8 sm:px-6 sm:pb-10 lg:px-8">
+        <div className="relative z-10 mx-auto w-full max-w-[90rem] px-4 pb-8 pt-10 sm:px-6 sm:pb-10 sm:pt-12 lg:px-8">
           <nav
             aria-label="Breadcrumb"
             className="mb-4 flex flex-wrap items-center gap-2 text-xs font-medium text-white/70"
@@ -313,7 +320,7 @@ export default async function CollectionPage({ params, searchParams }: PageProps
         ) : null}
 
         {/* Sort Controls */}
-        <div className="mb-7 flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+        <div className="mb-7 flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-muted-foreground">
             {sortMode === 'order'
               ? 'Ordered chronologically by release date (#1 to latest)'
@@ -321,11 +328,15 @@ export default async function CollectionPage({ params, searchParams }: PageProps
                 ? 'Ordered from newest release to oldest'
                 : 'Ordered by highest audience rating'}
           </p>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+          <HorizontalScrollRail
+            ariaLabel="Sort franchise movies"
+            wheelToHorizontal
+            trackClassName="gap-2 py-0.5"
+          >
             <Link
               href={basePath}
               prefetch={false}
-              className={`rounded-lg border px-3 py-2 transition ${sortMode === 'order' ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:border-primary/40'}`}
+              className={`inline-flex min-h-11 shrink-0 items-center rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${sortMode === 'order' ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:border-primary/40'}`}
             >
               Watch Order (#1 → #{totalMovies})
             </Link>
@@ -333,7 +344,7 @@ export default async function CollectionPage({ params, searchParams }: PageProps
               href={`${basePath}?sort=latest`}
               prefetch={false}
               rel="nofollow"
-              className={`rounded-lg border px-3 py-2 transition ${sortMode === 'latest' ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:border-primary/40'}`}
+              className={`inline-flex min-h-11 shrink-0 items-center rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${sortMode === 'latest' ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:border-primary/40'}`}
             >
               Newest First
             </Link>
@@ -341,11 +352,11 @@ export default async function CollectionPage({ params, searchParams }: PageProps
               href={`${basePath}?sort=top-rated`}
               prefetch={false}
               rel="nofollow"
-              className={`rounded-lg border px-3 py-2 transition ${sortMode === 'top-rated' ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:border-primary/40'}`}
+              className={`inline-flex min-h-11 shrink-0 items-center rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${sortMode === 'top-rated' ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:border-primary/40'}`}
             >
               Highest Rated
             </Link>
-          </div>
+          </HorizontalScrollRail>
         </div>
 
         {movies.length > 0 ? (
@@ -354,15 +365,12 @@ export default async function CollectionPage({ params, searchParams }: PageProps
               {movies.map((movie, index) => {
                 const position = (currentPage - 1) * itemsPerPage + index + 1;
                 return (
-                  <div key={movie.id} className="relative">
-                    <span
-                      className="pointer-events-none absolute left-2 top-2 z-20 inline-flex h-7 min-w-7 items-center justify-center rounded-lg border border-white/20 bg-black/80 px-2 text-xs font-bold tabular-nums text-white shadow-md backdrop-blur-sm"
-                      aria-label={`Order number ${position}`}
-                    >
-                      #{position}
-                    </span>
-                    <MovieCard movie={movie} headingLevel="h2" />
-                  </div>
+                  <MovieCard
+                    key={movie.id}
+                    movie={movie}
+                    headingLevel="h2"
+                    badge={`#${position}`}
+                  />
                 );
               })}
             </div>
@@ -373,81 +381,23 @@ export default async function CollectionPage({ params, searchParams }: PageProps
               totalItems={totalMovies}
             />
 
-            {/* Quick Chronological Checklist Table (always full series & chronological regardless of ?sort=) */}
+            {/* Interactive Chronological Marathon Checklist (localStorage progress, 0 CLS) */}
             {currentPage === 1 && guide.chronologicalMovies.length >= 2 ? (
-              <section
-                aria-labelledby="watch-order-table-heading"
-                className="mt-12 overflow-hidden rounded-2xl border bg-card/55"
-              >
-                <div className="border-b px-5 py-4 sm:px-6">
-                  <h2 id="watch-order-table-heading" className="text-lg font-semibold tracking-[-0.02em]">
-                    {guide.franchiseName} Quick Marathon Checklist
-                  </h2>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Complete chronological release timeline, age rating, runtime, and audience score
-                  </p>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <caption className="sr-only">
-                      Complete chronological watch order for all {guide.chronologicalMovies.length} {guide.franchiseName} movies with release year, age rating, runtime, and audience score
-                    </caption>
-                    <thead className="border-b bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
-                      <tr>
-                        <th scope="col" className="px-5 py-3 font-semibold">#</th>
-                        <th scope="col" className="px-5 py-3 font-semibold">Movie</th>
-                        <th scope="col" className="px-5 py-3 font-semibold">Release</th>
-                        <th scope="col" className="px-5 py-3 font-semibold">MPAA</th>
-                        <th scope="col" className="px-5 py-3 font-semibold">Runtime</th>
-                        <th scope="col" className="px-5 py-3 font-semibold">Rating</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {guide.chronologicalMovies.map((movie, idx) => {
-                        const year = movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null;
-                        return (
-                          <tr key={movie.id} className="transition-colors hover:bg-muted/30">
-                            <td className="px-5 py-3 font-semibold tabular-nums text-muted-foreground">
-                              {idx + 1}
-                            </td>
-                            <td className="px-5 py-3 font-medium">
-                              <Link
-                                href={moviePath(movie.slug)}
-                                prefetch={false}
-                                className="text-foreground transition-colors hover:text-primary hover:underline"
-                              >
-                                {movie.title}
-                              </Link>
-                            </td>
-                            <td className="px-5 py-3 tabular-nums text-muted-foreground">{year ?? 'TBA'}</td>
-                            <td className="px-5 py-3 text-xs font-medium text-muted-foreground">
-                              {movie.mpaaRating || '—'}
-                            </td>
-                            <td className="px-5 py-3 tabular-nums text-muted-foreground">
-                              {movie.runtimeMinutes ? `${movie.runtimeMinutes} min` : '—'}
-                            </td>
-                            <td className="px-5 py-3 tabular-nums">
-                              {movie.voteAverage && movie.voteAverage > 0 ? `${movie.voteAverage.toFixed(1)}/10` : '—'}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                    {guide.marathonLabel ? (
-                      <tfoot className="border-t bg-muted/40 text-xs font-semibold text-foreground">
-                        <tr>
-                          <td colSpan={4} className="px-5 py-3">
-                            Total Marathon ({guide.chronologicalMovies.length} {guide.chronologicalMovies.length === 1 ? 'film' : 'films'})
-                          </td>
-                          <td colSpan={2} className="px-5 py-3 tabular-nums">
-                            {guide.marathonLabel} ({guide.totalRuntimeMinutes.toLocaleString('en-US')} min)
-                          </td>
-                        </tr>
-                      </tfoot>
-                    ) : null}
-                  </table>
-                </div>
-              </section>
+              <FranchiseMarathonChecklist
+                collectionSlug={collection.slug}
+                franchiseName={guide.franchiseName}
+                marathonLabel={guide.marathonLabel}
+                totalRuntimeMinutes={guide.totalRuntimeMinutes}
+                movies={guide.chronologicalMovies.map((movie) => ({
+                  id: movie.id,
+                  title: movie.title,
+                  slug: movie.slug,
+                  year: movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null,
+                  mpaaRating: movie.mpaaRating ?? null,
+                  runtimeMinutes: movie.runtimeMinutes ?? null,
+                  voteAverage: movie.voteAverage ?? null,
+                }))}
+              />
             ) : null}
 
             {/* FAQ Section */}
@@ -457,23 +407,60 @@ export default async function CollectionPage({ params, searchParams }: PageProps
                   Frequently asked questions
                 </h2>
                 <div className="divide-y overflow-hidden rounded-2xl border bg-card/50">
-                  {guide.faqs.map((faq) => (
+                  {guide.faqs.map((faq, index) => (
                     <details
                       key={faq.question}
-                      open
-                      className="group/faq px-5 py-4 transition-colors open:bg-card/90"
+                      open={index === 0}
+                      className="group/faq px-5 py-3.5 transition-colors open:bg-card/90"
                     >
-                      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">
                         <span>{faq.question}</span>
                         <ChevronDown
                           className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open/faq:rotate-180"
                           aria-hidden="true"
                         />
                       </summary>
-                      <p className="mt-2.5 max-w-[68ch] text-sm leading-6 text-muted-foreground sm:leading-7">
+                      <p className="mt-2 max-w-[68ch] pb-1 text-sm leading-6 text-muted-foreground sm:leading-7">
                         {faq.answer}
                       </p>
                     </details>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            {/* More Franchise Watch Orders Cross-Link Strip */}
+            {siblingFranchises.length > 0 ? (
+              <section
+                aria-labelledby="more-franchises-heading"
+                className="mt-12 rounded-2xl border bg-card/55 p-5 sm:p-6"
+              >
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+                    <Compass className="h-4 w-4" aria-hidden="true" />
+                    <h2 id="more-franchises-heading">More franchise watch orders</h2>
+                  </div>
+                  <Link
+                    href="/collections"
+                    prefetch={false}
+                    className="text-xs font-semibold text-primary hover:underline"
+                  >
+                    View all franchises →
+                  </Link>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {siblingFranchises.map((entry) => (
+                    <Link
+                      key={entry.slug}
+                      href={`/collection/${entry.slug}`}
+                      prefetch={false}
+                      className="inline-flex min-h-10 items-center gap-2 rounded-xl border bg-background/85 px-3.5 py-2 text-sm font-medium text-foreground transition hover:border-primary/45 hover:text-primary"
+                    >
+                      <span>{cleanFranchiseName(entry.title)}</span>
+                      <span className="text-xs tabular-nums text-muted-foreground">
+                        {entry.movieCount}
+                      </span>
+                    </Link>
                   ))}
                 </div>
               </section>

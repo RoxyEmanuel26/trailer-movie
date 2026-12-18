@@ -95,40 +95,52 @@ export function buildFranchiseWatchGuide(input: {
   const highestRatedMovie = ratedMovies.length > 0
     ? [...ratedMovies].sort((a, b) => (b.voteAverage || 0) - (a.voteAverage || 0))[0]
     : null;
+  const avgScore =
+    ratedMovies.length > 0
+      ? (
+          ratedMovies.reduce((sum, movie) => sum + (movie.voteAverage || 0), 0) /
+          ratedMovies.length
+        ).toFixed(1)
+      : null;
 
-  const titleWithGuide = `${franchiseName} Movies in Order & Guide`;
+  const currentYear = new Date().getUTCFullYear();
+  const titleCountDated = `All ${count} ${franchiseName} Movies in Order (${currentYear})`;
+  const titleCount = `All ${count} ${franchiseName} Movies in Order`;
   const titleBase = `${franchiseName} Movies in Order`;
   const metaTitle =
-    titleWithGuide.length <= 48
-      ? titleWithGuide
-      : titleBase.length <= 48
-        ? titleBase
-        : `${franchiseName.slice(0, 30).trimEnd()}… Watch Order`;
+    titleCountDated.length <= 48
+      ? titleCountDated
+      : titleCount.length <= 48
+        ? titleCount
+        : titleBase.length <= 48
+          ? titleBase
+          : `${franchiseName.slice(0, 34).trimEnd()}… Watch Order`;
   const heading = `${franchiseName} Movies in Order`;
 
-  const runtimeBit = marathonLabel ? ` Total marathon runtime: ${marathonLabel}.` : '';
+  const runtimeBit = marathonLabel ? ` Total marathon: ${marathonLabel}.` : '';
   const firstBit = firstMovie && firstYear ? ` Start with ${firstMovie.title} (${firstYear})` : '';
   const latestBit =
     latestMovie && latestYear && latestMovie.id !== firstMovie?.id
-      ? ` through ${latestMovie.title} (${new Date(latestMovie.releaseDate!).getUTCFullYear()}).`
+      ? ` and finish with ${latestMovie.title} (${new Date(latestMovie.releaseDate!).getUTCFullYear()}).`
       : firstBit
         ? '.'
         : '';
 
-  const fallbackDescription =
-    `Release order for all ${count} ${franchiseName} movies${yearRange ? ` (${yearRange})` : ''}.${runtimeBit} Official trailers, ratings, and streaming guides.`;
+  const startEndCompact =
+    firstMovie && latestMovie && firstMovie.id !== latestMovie.id && (firstMovie.title.length + latestMovie.title.length) <= 44
+      ? `: ${firstMovie.title} to ${latestMovie.title}`
+      : '';
 
-  const metaDescription = input.description?.trim()
-    ? `${input.description.trim()} Explore all ${count} ${franchiseName} movies in order with trailers and streaming guides.`
-    : fallbackDescription;
+  const metaDescription =
+    `Complete order for all ${count} ${franchiseName} movies${yearRange ? ` (${yearRange})` : ''}${startEndCompact}.${runtimeBit} Official trailers, ratings & streaming guides.`;
 
   const intro = input.description?.trim()
     ? input.description.trim()
-    : `Follow the complete chronological release order for all ${count} published ${franchiseName} films${yearRange ? ` spanning ${yearRange}` : ''}.${runtimeBit} Open any entry below to preview its official trailer, check cast credits, and compare regional licensed streaming platforms.`;
+    : `Follow the complete chronological release order for all ${count} ${franchiseName} films${yearRange ? ` spanning ${yearRange}` : ''}.${runtimeBit} Open any entry below to preview its official trailer, check cast credits, and compare licensed regional streaming platforms.`;
 
   const quickAnswer =
-    `There are ${count} published ${franchiseName} movies${yearRange ? ` released between ${yearRange}` : ''}.` +
-    `${firstBit}${latestBit}${runtimeBit}` +
+    `The ${franchiseName} series spans ${count} movies${yearRange ? ` (${yearRange})` : ''}${marathonLabel ? `, running ${marathonLabel} total` : ''}${avgScore ? ` with a ${avgScore}/10 series average` : ''}.` +
+    `${firstBit}${latestBit}` +
     `${highestRatedMovie && highestRatedMovie.voteAverage ? ` Highest-rated entry: ${highestRatedMovie.title} (${highestRatedMovie.voteAverage.toFixed(1)}/10).` : ''}`;
 
   const faqs: MovieFaqItem[] = [];
@@ -157,21 +169,26 @@ export function buildFranchiseWatchGuide(input: {
     const y = highestRatedMovie.releaseDate ? new Date(highestRatedMovie.releaseDate).getUTCFullYear() : null;
     faqs.push({
       question: `Which ${franchiseName} movie is the highest rated?`,
-      answer: `Based on audience ratings in the MovieFlix catalog, ${highestRatedMovie.title}${y ? ` (${y})` : ''} leads the series with a ${highestRatedMovie.voteAverage.toFixed(1)}/10 score.`,
+      answer: `Based on audience ratings, ${highestRatedMovie.title}${y ? ` (${y})` : ''} leads the series with a ${highestRatedMovie.voteAverage.toFixed(1)}/10 score${avgScore ? ` against a ${avgScore}/10 franchise average` : ''}.`,
     });
   }
 
   if (upcomingMovie && upcomingMovie.releaseDate) {
-    const dateStr = new Date(upcomingMovie.releaseDate).toISOString().slice(0, 10);
+    const dateStr = new Intl.DateTimeFormat('en-US', {
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(upcomingMovie.releaseDate));
     faqs.push({
       question: `Is there a new upcoming ${franchiseName} movie?`,
-      answer: `Yes. ${upcomingMovie.title} is currently scheduled for release on ${dateStr}. Open its MovieFlix page to preview the official trailer and track regional availability.`,
+      answer: `Yes. ${upcomingMovie.title} is currently scheduled for release on ${dateStr}. Open its movie page to preview the official trailer and track regional release updates.`,
     });
   } else if (latestMovie) {
     const y = latestMovie.releaseDate ? new Date(latestMovie.releaseDate).getUTCFullYear() : null;
     faqs.push({
       question: `What is the latest ${franchiseName} movie?`,
-      answer: `The most recent published release in this guide is ${latestMovie.title}${y ? ` (${y})` : ''}. Open its MovieFlix page to watch the official trailer and check regional streaming availability.`,
+      answer: `The most recent entry in this series is ${latestMovie.title}${y ? ` (${y})` : ''}. Open its page to preview the official trailer and check licensed regional streaming availability.`,
     });
   }
 

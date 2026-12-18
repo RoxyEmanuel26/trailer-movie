@@ -1,18 +1,24 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { Bookmark } from 'lucide-react';
-import { NavbarSearch } from './NavbarSearch';
+import { NavbarSearch, type NavHubSearchItem } from './NavbarSearch';
 import { NavbarThemeToggle } from './NavbarThemeToggle';
 import { NavbarMobile } from './NavbarMobile';
+import { WatchlistCountBadge } from './WatchlistCountBadge';
 import { GenreService } from '@/lib/services/GenreService';
 import { MovieService } from '@/lib/services/MovieService';
-import { BrowseNav } from './BrowseNav';
+import { BrowseNav, TabletQuickNav, type NavCatalogLink } from './BrowseNav';
 import { MovieFlixLogo } from '@/components/brand/MovieFlixLogo';
 import { unstable_cache } from 'next/cache';
 import { HOMEPAGE_CATALOG_TAG } from '@/lib/homepage-cache';
 import { isTransientDatabaseError } from '@/lib/database-errors';
 import { logger } from '@/lib/logger';
 import { loadPublicDataWithSnapshot } from '@/lib/public-catalog-snapshot';
+import { ORIGIN_CATALOG, POPULAR_CATALOG } from '@/lib/public-catalog';
+import { STREAMING_CATALOG } from '@/lib/streaming-catalog';
+import { STUDIO_CATALOG } from '@/lib/studio-catalog';
+import { THEME_CATALOG } from '@/lib/theme-catalog';
+import { DECADE_CATALOG } from '@/lib/decade-catalog';
 
 type BrowseNavigationData = {
   genres: Array<{ id: string; name: string; slug: string }>;
@@ -35,6 +41,61 @@ function warnNavigationFallback(message: string) {
   lastNavigationWarningAt = Date.now();
   logger.warn(message);
 }
+
+// Compute ultra-lightweight label/href projections on the server so ~1,650 lines
+// of editorial descriptions, FAQs, and keyword IDs never enter the global client JS bundle.
+const NAV_POPULAR_ITEMS: NavCatalogLink[] = POPULAR_CATALOG.map((item) => ({
+  slug: item.slug,
+  label: item.label,
+  href: `/popular/${item.slug}`,
+}));
+
+const NAV_DECADE_ITEMS: NavCatalogLink[] = DECADE_CATALOG.slice(0, 6).map((item) => ({
+  slug: item.slug,
+  label: item.shortLabel,
+  href: `/decade/${item.slug}`,
+}));
+
+const NAV_ORIGIN_ITEMS: NavCatalogLink[] = ORIGIN_CATALOG.slice(0, 10).map((item) => ({
+  slug: item.slug,
+  label: item.label.split(' / ')[0],
+  href: `/origin/${item.slug}`,
+}));
+
+const NAV_STREAMING_ITEMS: NavCatalogLink[] = STREAMING_CATALOG.slice(0, 12).map((item) => ({
+  slug: item.slug,
+  label: item.label,
+  href: `/streaming/${item.slug}`,
+}));
+
+const NAV_SEARCH_HUBS: NavHubSearchItem[] = [
+  { href: '/in-theaters', label: 'Now Playing in Theaters', kind: 'Guide' },
+  { href: '/stats', label: 'Global Streaming & Cinema Statistics', kind: 'Guide' },
+  { href: '/popular/highest-grossing', label: 'Highest-Grossing Box Office', kind: 'Guide' },
+  { href: '/movies/pg-13', label: 'Best PG-13 Movies', kind: 'Guide' },
+  { href: '/movies/r-rated', label: 'Best R-Rated Movies', kind: 'Guide' },
+  { href: '/movies/family-friendly', label: 'Best Family-Friendly Movies', kind: 'Guide' },
+  ...STREAMING_CATALOG.map((item) => ({
+    href: `/streaming/${item.slug}`,
+    label: item.label,
+    kind: 'Streaming' as const,
+  })),
+  ...STUDIO_CATALOG.map((item) => ({
+    href: `/studio/${item.slug}`,
+    label: item.name,
+    kind: 'Studio' as const,
+  })),
+  ...THEME_CATALOG.map((item) => ({
+    href: `/theme/${item.slug}`,
+    label: item.label,
+    kind: 'Theme' as const,
+  })),
+  ...DECADE_CATALOG.filter((item) => item.startYear >= 2000).map((item) => ({
+    href: `/decade/${item.slug}`,
+    label: item.label,
+    kind: 'Decade' as const,
+  })),
+];
 
 const getBrowseNavigation = unstable_cache(
   () => loadPublicDataWithSnapshot('browse-navigation-v1', async () => {
@@ -68,7 +129,7 @@ export async function Navbar() {
   return (
     <header className="glass-header sticky top-0 z-50 w-full">
       <div className="mx-auto flex h-16 max-w-[90rem] items-center justify-between gap-3 px-4 sm:px-6 lg:h-[4.25rem] lg:px-8">
-        <div className="flex min-w-0 items-center gap-5 lg:gap-8">
+        <div className="flex min-w-0 items-center gap-4 lg:gap-7">
           <Link href="/" className="group flex shrink-0 items-center gap-2.5" aria-label="MovieFlix home">
             <MovieFlixLogo
               markClassName="transition-transform duration-200 group-hover:-rotate-3 group-active:scale-95"
@@ -76,39 +137,42 @@ export async function Navbar() {
             />
           </Link>
 
-          {/* Tablet quick-nav so 768px–1023px screens never have an empty middle bar */}
-          <nav aria-label="Tablet quick navigation" className="hidden items-center gap-0.5 md:flex lg:hidden">
-            <Link href="/popular/trending" prefetch={false} className="nav-link">
-              Trending
-            </Link>
-            <Link href="/movies" prefetch={false} className="nav-link">
-              Movies
-            </Link>
-            <Link href="/upcoming" prefetch={false} className="nav-link">
-              Upcoming
-            </Link>
-            <Link href="/tonight" prefetch={false} className="nav-link">
-              Picker
-            </Link>
-          </nav>
+          {/* Tablet quick-nav with active state highlighting (768px–1023px) */}
+          <TabletQuickNav />
 
-          {/* Desktop 6-item streamlined navigation with curated mega-menus */}
-          <BrowseNav genres={genres} years={years} />
+          {/* Desktop streamlined navigation with curated mega-menus */}
+          <BrowseNav
+            genres={genres}
+            years={years}
+            popularItems={NAV_POPULAR_ITEMS}
+            decadeItems={NAV_DECADE_ITEMS}
+            originItems={NAV_ORIGIN_ITEMS.slice(0, 9)}
+            streamingItems={NAV_STREAMING_ITEMS}
+          />
         </div>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-          <NavbarSearch />
+          <NavbarSearch discoveryHubs={NAV_SEARCH_HUBS} />
           <Link
             href="/watchlist"
             prefetch={false}
+            rel="nofollow"
             aria-label="My Watchlist"
             title="My Watchlist"
-            className="hidden h-10 w-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:inline-flex"
+            className="relative hidden h-11 w-11 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:inline-flex md:h-10 md:w-10"
           >
             <Bookmark className="h-[1.1rem] w-[1.1rem]" aria-hidden="true" />
+            <WatchlistCountBadge />
           </Link>
           <NavbarThemeToggle />
-          <NavbarMobile genres={genres} years={years} />
+          <NavbarMobile
+            genres={genres}
+            years={years}
+            popularItems={NAV_POPULAR_ITEMS}
+            decadeItems={NAV_DECADE_ITEMS}
+            originItems={NAV_ORIGIN_ITEMS}
+            streamingItems={NAV_STREAMING_ITEMS.slice(0, 10)}
+          />
         </div>
       </div>
     </header>

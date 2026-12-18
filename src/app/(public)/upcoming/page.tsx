@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { Calendar, ChevronDown, Compass, Film, Flame, Sparkles } from 'lucide-react';
 import { MovieCard } from '@/components/public/MovieCard';
 import { Pagination } from '@/components/public/Pagination';
+import { HorizontalScrollRail } from '@/components/public/HorizontalScrollRail';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
@@ -16,8 +17,10 @@ import {
   buildUpcomingHubFaqs,
   formatReleaseCountdown,
   formatUpcomingDateShort,
+  formatUpcomingMonthName,
   parseUpcomingRegion,
   UPCOMING_REGIONS,
+  upcomingMonthPath,
   type UpcomingRegionFilter,
 } from '@/lib/upcoming-guides';
 
@@ -55,10 +58,10 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
         ? String(upcomingYears[0].year)
         : String(new Date().getUTCFullYear());
 
+  const rawTitle = `Upcoming Movies (${yearSpan}): Dates & Trailers`;
   return SeoService.generateMetadata('Page', 'upcoming', {
-    title: `Upcoming Movies & Trailers (${yearSpan})`,
-    description:
-      'Watch official trailers for upcoming movies across the US, Europe, and Asia. Track theatrical release dates, countdowns, and cast guides.',
+    title: rawTitle.length <= 48 ? rawTitle : `Upcoming Movies (${yearSpan}) & Trailers`,
+    description: `Track ${total.toLocaleString('en-US')} upcoming movies across the US, Europe & Asia with official YouTube trailers, confirmed theatrical release dates, countdowns, and cast.`,
     useRouteOpenGraphImage: true,
     path: pagePath('/upcoming', page),
     indexable: region === 'all' && total > 0,
@@ -73,7 +76,7 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
   const regionCfg = UPCOMING_REGIONS[region];
   const countryCodes = regionCfg.countryCodes.length ? regionCfg.countryCodes : undefined;
 
-  const [{ data: movies, total }, spotlightResult, upcomingYears] = await Promise.all([
+  const [{ data: movies, total }, spotlightResult, upcomingYears, upcomingMonths] = await Promise.all([
     MovieService.getPublicCatalogPage({
       page: currentPage,
       itemsPerPage: ITEMS_PER_PAGE,
@@ -91,6 +94,7 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
         })
       : Promise.resolve({ data: [], total: 0 }),
     MovieService.listUpcomingReleaseYears(),
+    MovieService.listUpcomingReleaseMonths().catch(() => []),
   ]);
 
   if (currentPage > 1 && isPageOutOfRange(currentPage, total, ITEMS_PER_PAGE)) notFound();
@@ -222,14 +226,14 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
             data-speakable="summary"
             className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg"
           >
-            Every upcoming movie below already has a verified official trailer, poster, synopsis, and scheduled release window across North America, Europe, and Asia.
+            Preview official YouTube trailers, release dates, countdowns, and confirmed cast for upcoming theatrical releases across North America, Europe, and Asia.
           </p>
           <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
             <span>
               <span className="font-semibold tabular-nums text-foreground">
                 {total.toLocaleString('en-US')}
               </span>{' '}
-              verified upcoming {total === 1 ? 'release' : 'releases'}
+              upcoming {total === 1 ? 'release' : 'releases'}
               {region !== 'all' ? ` in ${regionCfg.label}` : ' worldwide'}
             </span>
             {dateModifiedIso && formattedUpdated ? (
@@ -268,32 +272,76 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
         </div>
       </header>
 
-      {/* Regional Filter Tabs */}
-      <div
-        role="navigation"
-        aria-label="Filter upcoming releases by region"
-        className="mb-8 flex flex-wrap items-center gap-2 border-b pb-5"
-      >
-        {regionOrder.map((key) => {
-          const item = UPCOMING_REGIONS[key];
-          const active = region === key;
-          const href = key === 'all' ? '/upcoming' : `/upcoming?region=${key}`;
-          return (
-            <Link
-              key={key}
-              href={href}
-              rel={key === 'all' ? undefined : 'nofollow'}
-              prefetch={false}
-              className={`inline-flex min-h-10 items-center rounded-xl px-4 py-2 text-sm font-semibold transition ${
-                active
-                  ? 'bg-foreground text-background shadow-sm'
-                  : 'border bg-card/70 text-muted-foreground hover:border-primary/40 hover:text-foreground'
-              }`}
+      {/* Regional Filter Tabs & Month Jump Calendar Bar */}
+      <div className="mb-8 space-y-3 rounded-2xl border border-border/75 bg-card/45 p-3 sm:p-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+          <span className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground sm:min-w-[5.75rem]">
+            Region
+          </span>
+          <HorizontalScrollRail
+            tone="surface"
+            ariaLabel="Filter upcoming releases by region"
+            wheelToHorizontal
+            className="min-w-0 flex-1"
+            trackClassName="gap-1.5 py-0.5"
+          >
+            {regionOrder.map((key) => {
+              const item = UPCOMING_REGIONS[key];
+              const active = region === key;
+              const href = key === 'all' ? '/upcoming' : `/upcoming?region=${key}`;
+              return (
+                <Link
+                  key={key}
+                  href={href}
+                  rel={key === 'all' ? undefined : 'nofollow'}
+                  prefetch={false}
+                  aria-current={active ? 'page' : undefined}
+                  className={`inline-flex min-h-10 shrink-0 items-center rounded-xl px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                    active
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'border border-border/80 bg-background/85 text-foreground hover:border-primary/45 hover:text-primary'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </HorizontalScrollRail>
+        </div>
+
+        {upcomingMonths.length > 0 ? (
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+            <span className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground sm:min-w-[5.75rem]">
+              By month
+            </span>
+            <HorizontalScrollRail
+              tone="surface"
+              ariaLabel="Jump to upcoming releases by month"
+              wheelToHorizontal
+              className="min-w-0 flex-1"
+              trackClassName="gap-1.5 py-0.5"
             >
-              {item.label}
-            </Link>
-          );
-        })}
+              {upcomingMonths.slice(0, 14).map((entry) => {
+                const monthName = formatUpcomingMonthName(entry.month);
+                return (
+                  <Link
+                    key={`${entry.year}-${entry.month}`}
+                    href={upcomingMonthPath(entry.year, entry.month)}
+                    prefetch={false}
+                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border/80 bg-background/85 px-3.5 py-1.5 text-xs font-medium text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+                  >
+                    <span>
+                      {monthName.slice(0, 3)} {entry.year}
+                    </span>
+                    <span className="text-[11px] tabular-nums text-muted-foreground">
+                      {entry.count}
+                    </span>
+                  </Link>
+                );
+              })}
+            </HorizontalScrollRail>
+          </div>
+        ) : null}
       </div>
 
       {/* Most Anticipated Spotlight Strip (Page 1 only) */}
@@ -455,11 +503,11 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
             </Link>
           ))}
           <Link
-            href="/popular/latest-releases"
+            href="/in-theaters"
             prefetch={false}
             className="inline-flex min-h-10 items-center rounded-xl border bg-background/80 px-3.5 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
           >
-            Latest Theatrical &amp; Streaming Releases
+            Movies in Theaters Now
           </Link>
           <Link
             href="/tonight"
@@ -471,6 +519,7 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
           <Link
             href="/watchlist"
             prefetch={false}
+            rel="nofollow"
             className="inline-flex min-h-10 items-center rounded-xl border bg-background/80 px-3.5 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
           >
             My Watchlist
@@ -492,10 +541,10 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
             Frequently asked questions
           </h2>
           <div className="divide-y overflow-hidden rounded-2xl border bg-card/50">
-            {faqs.map((faq) => (
+            {faqs.map((faq, index) => (
               <details
                 key={faq.question}
-                open
+                open={index === 0}
                 className="group/faq px-5 py-4 transition-colors open:bg-card/90"
               >
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">

@@ -116,7 +116,7 @@ export function CatalogHub({
                 <ArrowUpRight className="h-5 w-5 shrink-0 text-muted-foreground transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-primary" />
               </div>
               <p className="mt-3 text-sm leading-6 text-muted-foreground">{item.description}</p>
-              {typeof item.count === 'number' ? <p className="mt-4 text-xs font-semibold tabular-nums">{item.count.toLocaleString()} {item.count === 1 ? 'movie' : 'movies'}</p> : null}
+              {typeof item.count === 'number' ? <p className="mt-4 text-xs font-semibold tabular-nums">{item.count.toLocaleString('en-US')} {item.count === 1 ? 'movie' : 'movies'}</p> : null}
             </Link>
           ))}
         </div>

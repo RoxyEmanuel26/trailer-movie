@@ -5,12 +5,13 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { ArrowRight, Compass, Film, Flame, Loader2, Search, Sparkles, Star, X } from 'lucide-react';
+import { ArrowRight, Clock, Compass, Film, Flame, Loader2, Search, Sparkles, Star, X } from 'lucide-react';
 import { moviePath } from '@/lib/public-routes';
-import { STREAMING_CATALOG } from '@/lib/streaming-catalog';
-import { STUDIO_CATALOG } from '@/lib/studio-catalog';
-import { THEME_CATALOG } from '@/lib/theme-catalog';
-import { DECADE_CATALOG } from '@/lib/decade-catalog';
+import {
+  readRecentlyViewed,
+  RECENTLY_VIEWED_EVENT_NAME,
+  type RecentlyViewedMovie,
+} from '@/lib/recently-viewed';
 
 export const OPEN_SEARCH_EVENT = 'movieflix:open-search';
 
@@ -24,50 +25,29 @@ interface QuickSearchMovie {
   trendingRank?: number;
 }
 
-interface HubMatch {
+export interface NavHubSearchItem {
   href: string;
   label: string;
-  kind: 'Streaming' | 'Studio' | 'Theme' | 'Decade';
+  kind: 'Streaming' | 'Studio' | 'Theme' | 'Decade' | 'Guide';
 }
 
-const STATIC_DISCOVERY_HUBS: HubMatch[] = [
-  ...STREAMING_CATALOG.map((item) => ({
-    href: `/streaming/${item.slug}`,
-    label: item.label,
-    kind: 'Streaming' as const,
-  })),
-  ...STUDIO_CATALOG.map((item) => ({
-    href: `/studio/${item.slug}`,
-    label: item.name,
-    kind: 'Studio' as const,
-  })),
-  ...THEME_CATALOG.map((item) => ({
-    href: `/theme/${item.slug}`,
-    label: item.label,
-    kind: 'Theme' as const,
-  })),
-  ...DECADE_CATALOG.filter((item) => item.startYear >= 2010).map((item) => ({
-    href: `/decade/${item.slug}`,
-    label: item.label,
-    kind: 'Decade' as const,
-  })),
-];
-
 const QUICK_EXPLORE_CHIPS = [
-  { href: '/popular/trending', label: 'All Trending' },
+  { href: '/in-theaters', label: 'In Theaters' },
+  { href: '/popular/trending', label: 'Trending' },
   { href: '/upcoming', label: 'Upcoming' },
   { href: '/tonight', label: 'Movie Picker', highlight: true },
   { href: '/streaming/netflix/in/us', label: 'Netflix US' },
+  { href: '/streaming/netflix/in/uk', label: 'Netflix UK' },
   { href: '/movies/under-90-minutes', label: 'Under 90m' },
-  { href: '/decade/2010s', label: '2010s Best' },
+  { href: '/stats', label: 'Cinema Stats' },
 ];
 
-function matchStaticHubs(query: string): HubMatch[] {
+function matchStaticHubs(hubs: NavHubSearchItem[], query: string): NavHubSearchItem[] {
   const needle = query.trim().toLowerCase();
   if (needle.length < 2) return [];
-  const prefixMatches: HubMatch[] = [];
-  const containsMatches: HubMatch[] = [];
-  for (const hub of STATIC_DISCOVERY_HUBS) {
+  const prefixMatches: NavHubSearchItem[] = [];
+  const containsMatches: NavHubSearchItem[] = [];
+  for (const hub of hubs) {
     const lower = hub.label.toLowerCase();
     const slugLower = hub.href.toLowerCase();
     if (lower.startsWith(needle)) {
@@ -80,11 +60,12 @@ function matchStaticHubs(query: string): HubMatch[] {
   return [...prefixMatches, ...containsMatches].slice(0, 4);
 }
 
-export function NavbarSearch() {
+export function NavbarSearch({ discoveryHubs = [] }: { discoveryHubs?: NavHubSearchItem[] }) {
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [results, setResults] = React.useState<QuickSearchMovie[]>([]);
   const [trendingPicks, setTrendingPicks] = React.useState<QuickSearchMovie[]>([]);
+  const [recentlyViewed, setRecentlyViewed] = React.useState<RecentlyViewedMovie[]>([]);
   const [trendingLoaded, setTrendingLoaded] = React.useState(false);
   const [totalResults, setTotalResults] = React.useState(0);
   const [isLoading, setIsLoading] = React.useState(false);
@@ -93,7 +74,18 @@ export function NavbarSearch() {
   const router = useRouter();
 
   const trimmedQuery = searchQuery.trim();
-  const hubMatches = React.useMemo(() => matchStaticHubs(trimmedQuery), [trimmedQuery]);
+  const hubMatches = React.useMemo(
+    () => matchStaticHubs(discoveryHubs, trimmedQuery),
+    [discoveryHubs, trimmedQuery],
+  );
+
+  React.useEffect(() => {
+    if (!isSearchOpen) return;
+    const syncRecent = () => setRecentlyViewed(readRecentlyViewed().slice(0, 4));
+    syncRecent();
+    window.addEventListener(RECENTLY_VIEWED_EVENT_NAME, syncRecent);
+    return () => window.removeEventListener(RECENTLY_VIEWED_EVENT_NAME, syncRecent);
+  }, [isSearchOpen]);
 
   const openSearch = React.useCallback(() => {
     setIsSearchOpen(true);
@@ -231,21 +223,21 @@ export function NavbarSearch() {
 
   return (
     <DialogPrimitive.Root open={isSearchOpen} onOpenChange={setIsSearchOpen}>
-      {/* Phone icon button + Tablet/PC Search Pill trigger */}
+      {/* Phone/Tablet icon button + Desktop Search Pill trigger */}
       <DialogPrimitive.Trigger asChild>
         <button
           type="button"
-          className="inline-flex h-10 items-center justify-center gap-2.5 rounded-xl border border-transparent px-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:border-border/80 md:bg-card/75 md:px-3.5 md:hover:border-primary/45 md:hover:bg-card"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-transparent text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:h-10 lg:w-auto lg:border-border/80 lg:bg-card/75 lg:px-3.5 lg:hover:border-primary/45 lg:hover:bg-card"
           aria-label="Search movies, studios, and streaming guides (Ctrl+K)"
         >
-          <Search className="h-[1.1rem] w-[1.1rem] shrink-0 md:h-4 md:w-4" aria-hidden="true" />
-          <span className="hidden text-[0.82rem] font-normal text-muted-foreground md:inline xl:hidden">
+          <Search className="h-[1.1rem] w-[1.1rem] shrink-0 lg:h-4 lg:w-4" aria-hidden="true" />
+          <span className="hidden whitespace-nowrap text-[0.82rem] font-normal text-muted-foreground lg:inline xl:hidden">
             Search…
           </span>
-          <span className="hidden text-[0.82rem] font-normal text-muted-foreground xl:inline">
+          <span className="hidden whitespace-nowrap text-[0.82rem] font-normal text-muted-foreground xl:inline">
             Search movies, Netflix, A24…
           </span>
-          <kbd className="hidden rounded-md border border-border/80 bg-muted/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground md:inline-block">
+          <kbd className="hidden rounded-md border border-border/80 bg-muted/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground lg:inline-block">
             ⌘K
           </kbd>
         </button>
@@ -319,6 +311,43 @@ export function NavbarSearch() {
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {showZeroQuery ? (
               <div>
+                {recentlyViewed.length > 0 ? (
+                  <div className="border-b border-border/60 bg-muted/20 px-4 py-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                        <Clock className="h-3 w-3" aria-hidden="true" />
+                        <span>Recently viewed</span>
+                      </p>
+                      <Link
+                        href="/watchlist"
+                        prefetch={false}
+                        rel="nofollow"
+                        onClick={closeSearch}
+                        className="text-[11px] font-medium text-primary hover:underline"
+                      >
+                        History &amp; Saved
+                      </Link>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {recentlyViewed.map((item) => (
+                        <Link
+                          key={item.id}
+                          href={moviePath(item.slug)}
+                          prefetch={false}
+                          onClick={closeSearch}
+                          className="flex items-center gap-2 rounded-xl border border-border/70 bg-background/85 p-1.5 text-xs transition-colors hover:border-primary/45 hover:text-primary"
+                        >
+                          <div className="relative h-9 w-6 shrink-0 overflow-hidden rounded bg-muted">
+                            {item.posterUrl ? (
+                              <Image src={item.posterUrl} alt={item.title} fill sizes="24px" className="object-cover" />
+                            ) : null}
+                          </div>
+                          <span className="line-clamp-2 font-medium leading-tight">{item.title}</span>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
                 <div className="flex items-center justify-between border-b border-border/60 px-4 py-2.5">
                   <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
                     <Flame className="h-3.5 w-3.5" aria-hidden="true" />
@@ -491,7 +520,7 @@ export function NavbarSearch() {
                     className="flex items-center justify-center gap-1.5 border-t border-border/60 bg-muted/40 px-4 py-3 text-xs font-semibold text-primary transition-colors hover:bg-muted"
                   >
                     <span>
-                      View all {totalResults.toLocaleString()} results for &ldquo;{trimmedQuery}&rdquo;
+                      View all {totalResults.toLocaleString('en-US')} results for &ldquo;{trimmedQuery}&rdquo;
                     </span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 
-export type PopularMode = 'trending' | 'most-popular' | 'top-rated' | 'latest-releases';
+export type PopularMode = 'trending' | 'most-popular' | 'top-rated' | 'latest-releases' | 'highest-grossing';
 
 export interface PopularCatalogItem {
   slug: PopularMode;
@@ -21,12 +21,12 @@ export const POPULAR_CATALOG: PopularCatalogItem[] = [
   {
     slug: 'trending',
     label: 'Trending today',
-    description: 'Live daily and weekly trending movies synced from TMDB with official YouTube trailers, cast guides, and licensed streaming options.',
+    description: 'Live daily and weekly trending movies with official YouTube trailers, cast guides, audience scores, and licensed streaming options.',
   },
   {
     slug: 'most-popular',
     label: 'Most popular',
-    description: 'Explore the movies attracting the strongest audience interest across MovieFlix, with widely discovered favorites brought to the front.',
+    description: 'Browse the movies attracting the strongest audience interest across MovieFlix, with widely discovered favorites brought to the front.',
     // Matches partial index `movies_public_popularity_desc_idx` (0.5ms index scan vs 9.6s with NULLS LAST)
     orderBy: [{ popularity: 'desc' }, { releaseDate: 'desc' }, { id: 'asc' }],
   },
@@ -38,9 +38,15 @@ export const POPULAR_CATALOG: PopularCatalogItem[] = [
   {
     slug: 'latest-releases',
     label: 'Latest releases',
-    description: 'Browse movies that have already reached their release date, ordered from the newest release backward without mixing in upcoming titles.',
+    description: 'Browse movies that have already reached their theatrical or streaming release date, ordered newest-first without mixing in unreleased upcoming titles.',
     // Matches partial index `movies_public_release_desc_idx` with `releaseDate IS NOT NULL AND releaseDate <= NOW()` (0.13ms index-only scan)
     orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }, { id: 'asc' }],
+  },
+  {
+    slug: 'highest-grossing',
+    label: 'Highest-grossing box office',
+    description: 'The biggest worldwide box office blockbusters ranked by reported global theatrical revenue, with official trailers, cast lists, and streaming guides.',
+    orderBy: [{ revenue: 'desc' }, { popularity: 'desc' }, { id: 'asc' }],
   },
 ];
 

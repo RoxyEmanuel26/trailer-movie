@@ -2,9 +2,9 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import {
+  BarChart3,
   Bookmark,
   Building2,
   Calendar,
@@ -17,36 +17,26 @@ import {
   Flame,
   Globe,
   Layers,
-  Loader2,
   Menu,
   Search,
   Sparkles,
-  Star,
   Trophy,
   Tv,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
-import { ORIGIN_CATALOG, POPULAR_CATALOG } from '@/lib/public-catalog';
-import { STREAMING_CATALOG } from '@/lib/streaming-catalog';
-import { DECADE_CATALOG } from '@/lib/decade-catalog';
 import { MovieFlixMark } from '@/components/brand/MovieFlixLogo';
-import { moviePath } from '@/lib/public-routes';
+import { OPEN_SEARCH_EVENT } from './NavbarSearch';
+import type { NavCatalogLink } from './BrowseNav';
 
 interface NavbarMobileProps {
   genres: Array<{ id: string; name: string; slug: string }>;
   years: number[];
-}
-
-interface QuickSearchMovie {
-  id: string;
-  title: string;
-  slug: string;
-  posterUrl: string | null;
-  releaseDate: string | null;
-  voteAverage: number | null;
+  popularItems: NavCatalogLink[];
+  decadeItems: NavCatalogLink[];
+  originItems: NavCatalogLink[];
+  streamingItems: NavCatalogLink[];
 }
 
 const FEATURED_COUNTRY_GUIDES = [
@@ -58,80 +48,32 @@ const FEATURED_COUNTRY_GUIDES = [
   { href: '/streaming/netflix/in/south-korea', label: 'Netflix KR' },
 ];
 
-export function NavbarMobile({ genres, years }: NavbarMobileProps) {
-  const [searchQuery, setSearchQuery] = React.useState('');
+export function NavbarMobile({
+  genres,
+  years,
+  popularItems,
+  decadeItems,
+  originItems,
+  streamingItems,
+}: NavbarMobileProps) {
   const [isOpen, setIsOpen] = React.useState(false);
-  const [results, setResults] = React.useState<QuickSearchMovie[]>([]);
-  const [totalResults, setTotalResults] = React.useState(0);
-  const [isLoading, setIsLoading] = React.useState(false);
-  const router = useRouter();
   const pathname = usePathname();
+  const closeMenu = () => setIsOpen(false);
 
-  React.useEffect(() => {
-    const trimmed = searchQuery.trim();
-    if (!isOpen || trimmed.length < 2) {
-      return;
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      setIsLoading(true);
-      try {
-        const res = await fetch(`/api/search?query=${encodeURIComponent(trimmed)}&page=1`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          setResults([]);
-          setTotalResults(0);
-          return;
-        }
-        const json = await res.json();
-        const items: QuickSearchMovie[] = Array.isArray(json?.data?.data) ? json.data.data : [];
-        const total = typeof json?.data?.total === 'number' ? json.data.total : items.length;
-        setResults(items.slice(0, 5));
-        setTotalResults(total);
-      } catch {
-        if (!controller.signal.aborted) {
-          setResults([]);
-          setTotalResults(0);
-        }
-      } finally {
-        if (!controller.signal.aborted) setIsLoading(false);
-      }
-    }, 180);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [searchQuery, isOpen]);
-
-  const handleOpenChange = (open: boolean) => {
-    setIsOpen(open);
-    if (!open) {
-      setResults([]);
-      setTotalResults(0);
-      setIsLoading(false);
-    }
+  const openUnifiedSearch = () => {
+    setIsOpen(false);
+    setTimeout(() => {
+      window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
+    }, 60);
   };
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      router.push(`/search?q=${encodeURIComponent(searchQuery.trim())}`);
-      handleOpenChange(false);
-    }
-  };
-
-  const closeMenu = () => handleOpenChange(false);
 
   return (
-    <Sheet open={isOpen} onOpenChange={handleOpenChange}>
+    <Sheet open={isOpen} onOpenChange={setIsOpen}>
       <SheetTrigger asChild>
         <Button
           variant="ghost"
           size="icon"
-          className="h-10 w-10 rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
+          className="h-11 w-11 rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground md:h-10 md:w-10 lg:hidden"
         >
           <Menu className="h-5 w-5" />
           <span className="sr-only">Open navigation menu</span>
@@ -142,93 +84,21 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
           Browse MovieFlix featured charts, streaming guides, genres, studios, and search movies.
         </SheetDescription>
 
-        {/* Drawer Header + Inline Search */}
+        {/* Drawer Header + Unified Search Trigger (opens Command Dialog with hubs + recent views, zero iOS zoom) */}
         <div className="shrink-0 border-b border-border/75 bg-background/95 px-4 pb-3.5 pt-[max(0.85rem,env(safe-area-inset-top))] backdrop-blur-xl sm:px-5">
           <Link href="/" className="flex min-h-10 items-center gap-2.5 pr-12" onClick={closeMenu}>
             <MovieFlixMark className="h-8 w-8 text-primary" />
             <SheetTitle className="text-[1.05rem] font-semibold tracking-[-0.03em]">MovieFlix</SheetTitle>
           </Link>
 
-          <form onSubmit={handleSearch} className="mt-3.5 flex gap-2">
-            <div className="relative flex-1">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                type="search"
-                placeholder="Search movies, Netflix, A24…"
-                value={searchQuery}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setSearchQuery(next);
-                  if (next.trim().length < 2) {
-                    setResults([]);
-                    setTotalResults(0);
-                    setIsLoading(false);
-                  }
-                }}
-                className="h-10 rounded-xl bg-card/85 pl-9 text-sm"
-              />
-            </div>
-            <Button type="submit" size="icon" className="h-10 w-10 shrink-0 rounded-xl">
-              {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-              <span className="sr-only">Search</span>
-            </Button>
-          </form>
-
-          {searchQuery.trim().length >= 2 && results.length > 0 ? (
-            <div className="mt-2 overflow-hidden rounded-xl border border-border/80 bg-card shadow-lg">
-              <div className="divide-y divide-border/60">
-                {results.map((movie) => {
-                  const year = movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null;
-                  return (
-                    <Link
-                      key={movie.id}
-                      href={moviePath(movie.slug)}
-                      onClick={closeMenu}
-                      className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-accent"
-                    >
-                      <div className="relative h-10 w-7 shrink-0 overflow-hidden rounded bg-muted">
-                        {movie.posterUrl ? (
-                          <Image
-                            src={movie.posterUrl}
-                            alt={movie.title}
-                            fill
-                            sizes="28px"
-                            className="object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full items-center justify-center text-muted-foreground">
-                            <Film className="h-3 w-3" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-semibold text-foreground">{movie.title}</p>
-                        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
-                          {year ? <span className="tabular-nums">{year}</span> : null}
-                          {movie.voteAverage ? (
-                            <span className="inline-flex items-center gap-0.5 text-amber-400">
-                              <Star className="h-2.5 w-2.5 fill-current" />
-                              {movie.voteAverage.toFixed(1)}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-              <Link
-                href={`/search?q=${encodeURIComponent(searchQuery.trim())}`}
-                onClick={closeMenu}
-                className="block border-t border-border/60 bg-muted/40 px-3 py-2 text-center text-xs font-semibold text-primary"
-              >
-                View all {totalResults.toLocaleString()} results
-              </Link>
-            </div>
-          ) : null}
+          <button
+            type="button"
+            onClick={openUnifiedSearch}
+            className="mt-3.5 flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-xl border border-border/80 bg-card/85 px-3.5 text-left text-sm text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
+          >
+            <Search className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <span className="truncate">Search movies, Netflix, Ghibli, A24…</span>
+          </button>
         </div>
 
         {/* Scrollable Structured Navigation */}
@@ -251,7 +121,7 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                   'group flex flex-col gap-1.5 rounded-2xl border p-3 transition-all active:scale-[0.98]',
                   pathname === '/popular/trending'
                     ? 'border-primary/50 bg-primary/12'
-                    : 'border-primary/25 bg-primary/[0.06] hover:border-primary/45'
+                    : 'border-primary/25 bg-primary/[0.06] hover:border-primary/45',
                 )}
               >
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-primary/15 text-primary">
@@ -272,7 +142,7 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                   'group flex flex-col gap-1.5 rounded-2xl border p-3 transition-all active:scale-[0.98]',
                   pathname === '/tonight'
                     ? 'border-primary/50 bg-primary/12'
-                    : 'border-primary/25 bg-primary/[0.06] hover:border-primary/45'
+                    : 'border-primary/25 bg-primary/[0.06] hover:border-primary/45',
                 )}
               >
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-primary/15 text-primary">
@@ -280,7 +150,28 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                 </span>
                 <div>
                   <p className="text-sm font-semibold leading-tight text-foreground">Movie Picker</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">Match your mood</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">Solo or couple</p>
+                </div>
+              </Link>
+
+              <Link
+                href="/in-theaters"
+                prefetch={false}
+                aria-current={pathname === '/in-theaters' ? 'page' : undefined}
+                onClick={closeMenu}
+                className={cn(
+                  'group flex flex-col gap-1.5 rounded-2xl border p-3 transition-all active:scale-[0.98]',
+                  pathname === '/in-theaters'
+                    ? 'border-primary/45 bg-muted'
+                    : 'border-border/80 bg-card/70 hover:border-primary/35 hover:bg-card',
+                )}
+              >
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-muted text-foreground">
+                  <Clapperboard className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold leading-tight text-foreground">In Theaters</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">Now playing</p>
                 </div>
               </Link>
 
@@ -293,7 +184,7 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                   'group flex flex-col gap-1.5 rounded-2xl border p-3 transition-all active:scale-[0.98]',
                   pathname === '/upcoming' || pathname.startsWith('/upcoming/')
                     ? 'border-primary/45 bg-muted'
-                    : 'border-border/80 bg-card/70 hover:border-primary/35 hover:bg-card'
+                    : 'border-border/80 bg-card/70 hover:border-primary/35 hover:bg-card',
                 )}
               >
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-muted text-foreground">
@@ -301,28 +192,7 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                 </span>
                 <div>
                   <p className="text-sm font-semibold leading-tight text-foreground">Upcoming</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">New trailers</p>
-                </div>
-              </Link>
-
-              <Link
-                href="/watchlist"
-                prefetch={false}
-                aria-current={pathname === '/watchlist' ? 'page' : undefined}
-                onClick={closeMenu}
-                className={cn(
-                  'group flex flex-col gap-1.5 rounded-2xl border p-3 transition-all active:scale-[0.98]',
-                  pathname === '/watchlist'
-                    ? 'border-primary/45 bg-muted'
-                    : 'border-border/80 bg-card/70 hover:border-primary/35 hover:bg-card'
-                )}
-              >
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-muted text-foreground">
-                  <Bookmark className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold leading-tight text-foreground">Watchlist</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">Saved movies</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">Release calendar</p>
                 </div>
               </Link>
             </div>
@@ -349,10 +219,10 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                   active: pathname === '/movies/under-90-minutes',
                 },
                 {
-                  href: '/movies/under-2-hours',
-                  label: 'Under 2 hours',
-                  icon: Clock,
-                  active: pathname === '/movies/under-2-hours',
+                  href: '/movies/pg-13',
+                  label: 'PG-13 & Family',
+                  icon: Film,
+                  active: pathname === '/movies/pg-13' || pathname === '/movies/family-friendly',
                 },
                 {
                   href: '/studios',
@@ -366,6 +236,19 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                   icon: Compass,
                   active: pathname === '/themes' || pathname.startsWith('/theme/'),
                 },
+                {
+                  href: '/stats',
+                  label: 'Cinema Stats',
+                  icon: BarChart3,
+                  active: pathname === '/stats',
+                },
+                {
+                  href: '/watchlist',
+                  label: 'My Watchlist',
+                  icon: Bookmark,
+                  active: pathname === '/watchlist',
+                  nofollow: true,
+                },
               ].map((item) => {
                 const Icon = item.icon;
                 return (
@@ -373,13 +256,14 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                     key={item.href}
                     href={item.href}
                     prefetch={false}
+                    rel={item.nofollow ? 'nofollow' : undefined}
                     aria-current={item.active ? 'page' : undefined}
                     onClick={closeMenu}
                     className={cn(
                       'flex min-h-10 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition-colors active:scale-[0.98]',
                       item.active
                         ? 'border-primary/45 bg-primary/10 text-primary'
-                        : 'border-border/75 bg-card/55 text-foreground hover:bg-muted'
+                        : 'border-border/75 bg-card/55 text-foreground hover:bg-muted',
                     )}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0 text-primary/85" aria-hidden="true" />
@@ -390,7 +274,7 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
             </div>
           </div>
 
-          {/* 3. Expandable Browse Directory */}
+          {/* 3. Expandable Browse Directory (auto-opens active section) */}
           <div>
             <p className="mb-2 px-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
               Browse directory
@@ -409,10 +293,10 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                       prefetch={false}
                       onClick={closeMenu}
                       className={cn(
-                        'flex min-h-9 items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                        'flex min-h-10 items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
                         pathname === `/genre/${genre.slug}`
                           ? 'border-primary/45 bg-primary/10 text-primary'
-                          : 'border-border/70 bg-background/80 text-foreground hover:bg-muted'
+                          : 'border-border/70 bg-background/80 text-foreground hover:bg-muted',
                       )}
                     >
                       <span className="truncate">{genre.name}</span>
@@ -423,7 +307,7 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                   href="/genres"
                   prefetch={false}
                   onClick={closeMenu}
-                  className="mt-2 inline-flex text-xs font-semibold text-primary hover:underline"
+                  className="mt-2.5 inline-flex min-h-9 items-center text-xs font-semibold text-primary hover:underline"
                 >
                   View all genres →
                 </Link>
@@ -444,7 +328,7 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                       href={guide.href}
                       prefetch={false}
                       onClick={closeMenu}
-                      className="flex min-h-9 items-center rounded-lg border border-primary/25 bg-primary/[0.06] px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/12"
+                      className="flex min-h-10 items-center rounded-lg border border-primary/25 bg-primary/[0.06] px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/12"
                     >
                       {guide.label}
                     </Link>
@@ -454,17 +338,17 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                   Licensed services
                 </p>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {STREAMING_CATALOG.slice(0, 10).map((item) => (
+                  {streamingItems.map((item) => (
                     <Link
                       key={item.slug}
-                      href={`/streaming/${item.slug}`}
+                      href={item.href}
                       prefetch={false}
                       onClick={closeMenu}
                       className={cn(
-                        'flex min-h-9 items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
-                        pathname === `/streaming/${item.slug}`
+                        'flex min-h-10 items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                        pathname === item.href
                           ? 'border-primary/45 bg-primary/10 text-primary'
-                          : 'border-border/70 bg-background/80 text-foreground hover:bg-muted'
+                          : 'border-border/70 bg-background/80 text-foreground hover:bg-muted',
                       )}
                     >
                       <span className="truncate">{item.label}</span>
@@ -475,7 +359,7 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                   href="/streaming"
                   prefetch={false}
                   onClick={closeMenu}
-                  className="mt-2 inline-flex text-xs font-semibold text-primary hover:underline"
+                  className="mt-2.5 inline-flex min-h-9 items-center text-xs font-semibold text-primary hover:underline"
                 >
                   All streaming services →
                 </Link>
@@ -487,17 +371,17 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                 active={pathname.startsWith('/popular')}
               >
                 <div className="grid grid-cols-2 gap-1.5">
-                  {POPULAR_CATALOG.map((item) => (
+                  {popularItems.map((item) => (
                     <Link
                       key={item.slug}
-                      href={`/popular/${item.slug}`}
+                      href={item.href}
                       prefetch={false}
                       onClick={closeMenu}
                       className={cn(
-                        'flex min-h-9 items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
-                        pathname === `/popular/${item.slug}`
+                        'flex min-h-10 items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                        pathname === item.href
                           ? 'border-primary/45 bg-primary/10 text-primary'
-                          : 'border-border/70 bg-background/80 text-foreground hover:bg-muted'
+                          : 'border-border/70 bg-background/80 text-foreground hover:bg-muted',
                       )}
                     >
                       <span className="truncate">{item.label}</span>
@@ -512,17 +396,17 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                 active={pathname.startsWith('/origin/') || pathname === '/countries'}
               >
                 <div className="grid grid-cols-2 gap-1.5">
-                  {ORIGIN_CATALOG.slice(0, 10).map((item) => (
+                  {originItems.map((item) => (
                     <Link
                       key={item.slug}
-                      href={`/origin/${item.slug}`}
+                      href={item.href}
                       prefetch={false}
                       onClick={closeMenu}
                       className={cn(
-                        'flex min-h-9 items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
-                        pathname === `/origin/${item.slug}`
+                        'flex min-h-10 items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                        pathname === item.href
                           ? 'border-primary/45 bg-primary/10 text-primary'
-                          : 'border-border/70 bg-background/80 text-foreground hover:bg-muted'
+                          : 'border-border/70 bg-background/80 text-foreground hover:bg-muted',
                       )}
                     >
                       <span className="truncate">{item.label}</span>
@@ -533,7 +417,7 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                   href="/countries"
                   prefetch={false}
                   onClick={closeMenu}
-                  className="mt-2 inline-flex text-xs font-semibold text-primary hover:underline"
+                  className="mt-2.5 inline-flex min-h-9 items-center text-xs font-semibold text-primary hover:underline"
                 >
                   All countries &amp; languages →
                 </Link>
@@ -545,20 +429,20 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                 active={pathname.startsWith('/year/') || pathname.startsWith('/decade/') || pathname === '/years'}
               >
                 <div className="mb-2 grid grid-cols-3 gap-1.5">
-                  {DECADE_CATALOG.slice(0, 6).map((decade) => (
+                  {decadeItems.map((decade) => (
                     <Link
                       key={decade.slug}
-                      href={`/decade/${decade.slug}`}
+                      href={decade.href}
                       prefetch={false}
                       onClick={closeMenu}
                       className={cn(
-                        'flex min-h-9 items-center justify-center rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors',
-                        pathname === `/decade/${decade.slug}`
+                        'flex min-h-10 items-center justify-center rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors',
+                        pathname === decade.href
                           ? 'border-primary/45 bg-primary/15 text-primary'
-                          : 'border-primary/25 bg-primary/[0.06] text-primary hover:bg-primary/12'
+                          : 'border-primary/25 bg-primary/[0.06] text-primary hover:bg-primary/12',
                       )}
                     >
-                      {decade.shortLabel}
+                      {decade.label}
                     </Link>
                   ))}
                 </div>
@@ -570,10 +454,10 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                       prefetch={false}
                       onClick={closeMenu}
                       className={cn(
-                        'flex min-h-9 items-center justify-center rounded-lg border px-2 py-1.5 text-xs font-medium tabular-nums transition-colors',
+                        'flex min-h-10 items-center justify-center rounded-lg border px-2 py-1.5 text-xs font-medium tabular-nums transition-colors',
                         pathname === `/year/${year}`
                           ? 'border-primary/45 bg-primary/10 text-primary'
-                          : 'border-border/70 bg-background/80 text-foreground hover:bg-muted'
+                          : 'border-border/70 bg-background/80 text-foreground hover:bg-muted',
                       )}
                     >
                       {year}
@@ -584,7 +468,7 @@ export function NavbarMobile({ genres, years }: NavbarMobileProps) {
                   href="/years"
                   prefetch={false}
                   onClick={closeMenu}
-                  className="mt-2 inline-flex text-xs font-semibold text-primary hover:underline"
+                  className="mt-2.5 inline-flex min-h-9 items-center text-xs font-semibold text-primary hover:underline"
                 >
                   All release years →
                 </Link>
@@ -609,11 +493,11 @@ function MobileNavSection({
   active?: boolean;
 }) {
   return (
-    <details className="group/mobile">
+    <details open={active} className="group/mobile">
       <summary
         className={cn(
           'flex min-h-12 cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-sm font-semibold transition-colors hover:bg-muted/65 active:bg-muted [&::-webkit-details-marker]:hidden',
-          active && 'text-primary'
+          active && 'text-primary',
         )}
       >
         <span className="flex items-center gap-2.5">

@@ -80,29 +80,81 @@ export function formatUpcomingDateShort(releaseDate: Date | string | null | unde
   }).format(parsed);
 }
 
+export const UPCOMING_MONTH_SLUGS = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+] as const;
+
+export type UpcomingMonthSlug = (typeof UPCOMING_MONTH_SLUGS)[number];
+
+export function getUpcomingMonthSlug(monthNumber: number): UpcomingMonthSlug | null {
+  if (!Number.isSafeInteger(monthNumber) || monthNumber < 1 || monthNumber > 12) return null;
+  return UPCOMING_MONTH_SLUGS[monthNumber - 1] ?? null;
+}
+
+export function parseUpcomingMonthSlug(raw: string): number | null {
+  const idx = UPCOMING_MONTH_SLUGS.indexOf(raw.trim().toLowerCase() as UpcomingMonthSlug);
+  return idx >= 0 ? idx + 1 : null;
+}
+
+export function formatUpcomingMonthName(monthNumber: number): string {
+  const slug = getUpcomingMonthSlug(monthNumber);
+  if (!slug) return '';
+  return slug.charAt(0).toUpperCase() + slug.slice(1);
+}
+
+export function upcomingMonthPath(year: number, monthNumber: number): string {
+  const slug = getUpcomingMonthSlug(monthNumber);
+  return slug ? `/upcoming/${year}/${slug}` : `/upcoming/${year}`;
+}
+
 export function buildUpcomingHubFaqs(input: {
   total: number;
   year?: number | null;
+  monthLabel?: string | null;
   highlights: string[];
 }): MovieFaqItem[] {
-  const scopeLabel = input.year ? `upcoming ${input.year} movies` : 'upcoming movies';
+  const scopeLabel = input.monthLabel && input.year
+    ? `upcoming ${input.monthLabel} ${input.year} movies`
+    : input.year
+      ? `upcoming ${input.year} movies`
+      : 'upcoming movies';
   const topList = input.highlights.slice(0, 4).join(', ');
   return [
     {
-      question: input.year
-        ? `How many upcoming ${input.year} movies already have official trailers on MovieFlix?`
-        : 'How does MovieFlix choose which upcoming movies to publish early?',
-      answer: input.year
-        ? `MovieFlix currently tracks ${input.total.toLocaleString('en-US')} scheduled ${input.year} releases with verified official YouTube trailers, artwork, synopses, and cast lists.`
-        : `MovieFlix only publishes upcoming titles within the next 18 months once an official YouTube trailer, verified poster, story synopsis, and release date are confirmed—filtering out unverified rumors and placeholders.`,
+      question:
+        input.monthLabel && input.year
+          ? `How many confirmed movies release in ${input.monthLabel} ${input.year}?`
+          : input.year
+            ? `How many confirmed ${input.year} movies already have official trailers?`
+            : 'When are upcoming movies added to this release calendar?',
+      answer:
+        input.monthLabel && input.year
+          ? `MovieFlix currently tracks ${input.total.toLocaleString('en-US')} confirmed theatrical and streaming releases scheduled for ${input.monthLabel} ${input.year}, each paired with an official YouTube trailer and cast list.`
+          : input.year
+            ? `MovieFlix currently tracks ${input.total.toLocaleString('en-US')} confirmed ${input.year} releases with official YouTube trailers, artwork, synopses, and cast lists.`
+            : `MovieFlix tracks ${input.total.toLocaleString('en-US')} confirmed releases within the next 18 months. Titles appear here once studios publish an official YouTube trailer and theatrical schedule, filtering out rumors and placeholder dates.`,
     },
     ...(topList
       ? [
           {
-            question: input.year
-              ? `What are the most anticipated ${input.year} movie trailers right now?`
-              : 'What are the most anticipated upcoming movie trailers right now?',
-            answer: `Top anticipated ${scopeLabel} currently trending across the US, Europe, and Asia include ${topList}. Open any title to watch its official trailer and track its theatrical countdown.`,
+            question:
+              input.monthLabel && input.year
+                ? `What are the biggest ${input.monthLabel} ${input.year} movie releases?`
+                : input.year
+                  ? `What are the most anticipated ${input.year} movie trailers right now?`
+                  : 'What are the most anticipated upcoming movie trailers right now?',
+            answer: `Top anticipated ${scopeLabel} across the US, UK, Europe, and Asia include ${topList}. Open any title to preview its official trailer and track its release countdown.`,
           },
         ]
       : []),

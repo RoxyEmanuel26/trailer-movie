@@ -459,7 +459,7 @@ export class SyncService {
             for (const video of trailers) {
               const existingTrailer = existingBySourceId.get(video.key);
               const isPrimaryVideo = Boolean(primaryTrailerId && video.key === primaryTrailerId);
-              const thumbnailUrl = `https://i.ytimg.com/vi/${video.key}/hqdefault.jpg`;
+              const thumbnailUrl = `https://i.ytimg.com/vi/${video.key}/maxresdefault.jpg`;
 
               let videoType: TrailerType = TrailerType.TRAILER;
               if (video.type === 'Teaser') videoType = TrailerType.TEASER;

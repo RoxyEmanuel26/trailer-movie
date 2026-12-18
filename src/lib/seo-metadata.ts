@@ -17,7 +17,14 @@ export function catalogMetadataCanonical(candidate: string | null | undefined, p
 export function paginatedMetadataTitle(title: string, path: string) {
   const page = extractCatalogPageNumber(path);
   if (page <= 1) return title;
-  return new RegExp(`\\bPage\\s+${page}\\b`, 'i').test(title) ? title : `${title} — Page ${page}`;
+  if (new RegExp(`\\bPage\\s+${page}\\b`, 'i').test(title)) return title;
+  const suffix = ` - Page ${page}`;
+  if (title.length + suffix.length <= 48) return `${title}${suffix}`;
+  const maxBase = Math.max(20, 48 - suffix.length - 1);
+  const cut = title.slice(0, maxBase);
+  const lastSpace = cut.lastIndexOf(' ');
+  const clean = (lastSpace >= 16 ? cut.slice(0, lastSpace) : cut).replace(/[\s,;:\-—|]+$/, '');
+  return `${clean}…${suffix}`;
 }
 
 export function paginatedMetadataDescription(description: string, path: string) {
@@ -27,50 +34,75 @@ export function paginatedMetadataDescription(description: string, path: string) 
   return normalizeMetaDescription(`Page ${page}: ${description}`, description);
 }
 
+function truncateTitleWordBoundary(title: string, maxChars: number): string {
+  if (title.length <= maxChars) return title;
+  const cut = title.slice(0, Math.max(8, maxChars));
+  const lastSpace = cut.lastIndexOf(' ');
+  const trimmed = (lastSpace >= Math.floor(maxChars * 0.55) ? cut.slice(0, lastSpace) : cut)
+    .replace(/[\s,;:\-—|]+$/, '')
+    .trimEnd();
+  return `${trimmed}…`;
+}
+
 /**
  * Builds a crisp SERP-friendly movie page title (`<= 48` chars before ` | MovieFlix`,
- * staying within Google's 60-character display budget) emphasizing official trailer &
- * licensed catalog intent while avoiding piracy phrasing.
+ * staying strictly within Google's 60-character display budget) emphasizing official
+ * trailer & licensed streaming intent while staying 100% Anti-DMCA clean.
  */
 export function buildWatchMetaTitle(
   rawTitle: string,
   year?: number | null,
-  options: { isUpcoming?: boolean } = {},
+  options: { isUpcoming?: boolean; hasStreaming?: boolean } = {},
 ): string {
   const title = rawTitle.replace(/\s+/g, ' ').trim();
   const yearPart = year ? ` (${year})` : '';
   const baseLen = title.length + yearPart.length;
+
   if (options.isUpcoming) {
-    if (baseLen <= 23) {
-      return `${title}${yearPart} Trailer & Release Date`;
+    if (baseLen <= 24) {
+      return `${title}${yearPart}: Trailer & Release Date`;
     }
-    if (baseLen <= 31) {
-      return `${title}${yearPart} Official Trailer`;
+    if (baseLen <= 32) {
+      return `${title}${yearPart}: Trailer & Date`;
     }
-    return `${title}${yearPart} Trailer`;
+    if (baseLen <= 40) {
+      return `${title}${yearPart} Trailer`;
+    }
+    const maxTitleChars = Math.max(12, 48 - yearPart.length - '… Trailer'.length);
+    return `${truncateTitleWordBoundary(title, maxTitleChars)}${yearPart} Trailer`;
   }
+
+  const hasStreaming = options.hasStreaming !== false;
   if (baseLen <= 21) {
-    return `${title}${yearPart} Trailer, Cast & Streaming`;
+    return hasStreaming
+      ? `${title}${yearPart}: Trailer, Cast & Streaming`
+      : `${title}${yearPart}: Trailer, Cast & Reviews`;
   }
-  if (baseLen <= 32) {
-    return `${title}${yearPart} Trailer & Cast`;
+  if (baseLen <= 27) {
+    return hasStreaming
+      ? `${title}${yearPart}: Trailer & Streaming`
+      : `${title}${yearPart}: Trailer & Cast`;
   }
-  if (baseLen <= 39) {
+  if (baseLen <= 30) {
+    return `${title}${yearPart}: Official Trailer`;
+  }
+  if (baseLen <= 40) {
     return `${title}${yearPart} Trailer`;
   }
-  return `${title}${yearPart}`;
+  const maxTitleChars = Math.max(12, 48 - yearPart.length - '… Trailer'.length);
+  return `${truncateTitleWordBoundary(title, maxTitleChars)}${yearPart} Trailer`;
 }
 
 /**
  * Shared E-E-A-T Organization JSON-LD node used consistently on homepage and info pages.
  */
 export function buildOrganizationJsonLd() {
-  const handle = siteConfig.twitterHandle?.replace(/^@/, '').trim();
-  const sameAs = handle ? [`https://x.com/${handle}`] : [];
+  const sameAs = siteConfig.orgSameAs;
   return {
     '@type': 'Organization',
     '@id': organizationSchemaId(),
     name: siteConfig.name,
+    alternateName: 'MovieFlix Official Trailer Database',
     url: siteConfig.url,
     description: siteConfig.description,
     logo: {

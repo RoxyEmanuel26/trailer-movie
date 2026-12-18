@@ -1,16 +1,23 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CatalogPage } from '@/components/public/CatalogPage';
+import { CatalogFilterBar } from '@/components/public/CatalogFilterBar';
 import { GenreService } from '@/lib/services/GenreService';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
+import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
 import { catalogInsightFacts } from '@/lib/catalog-insights';
 import { getRelatedGuidesForYear } from '@/lib/programmatic-guides';
+import {
+  buildCatalogSortPills,
+  getCatalogSortOrderBy,
+  parseCatalogSort,
+} from '@/lib/catalog-sort';
 
 interface PageProps {
   params: Promise<{ year: string }>;
-  searchParams: Promise<{ page?: string | string[] }>;
+  searchParams: Promise<{ page?: string | string[]; sort?: string | string[] }>;
 }
 
 export const revalidate = 3600;
@@ -22,18 +29,19 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (!/^\d{4}$/.test(rawYear) || !Number.isInteger(year) || !years.includes(year)) notFound();
   const page = parseStrictPage(query.page);
   if (!page) notFound();
+  const sort = parseCatalogSort(query.sort, 'newest');
   const { total } = await MovieService.getPublicCatalogPage({
     page,
     itemsPerPage: 24,
     releaseYear: year,
-    orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }, { id: 'asc' }],
+    orderBy: getCatalogSortOrderBy(sort),
   });
   if (isPageOutOfRange(page, total, 24)) notFound();
   return SeoService.generateMetadata('YearCatalog', rawYear, {
     title: `${year} Movies & Official Trailers`,
     description: `Browse ${total.toLocaleString('en-US')} movies released in ${year} with official trailers, cast credits, genres, ratings, and licensed streaming guides.`,
     path: pagePath(`/year/${year}`, page),
-    indexable: total >= 3,
+    indexable: sort === 'newest' && total >= 3,
   });
 }
 
@@ -48,17 +56,19 @@ export default async function YearPage({ params, searchParams }: PageProps) {
 
   const currentPage = parseStrictPage(query.page);
   if (!currentPage) notFound();
+  const sort = parseCatalogSort(query.sort, 'newest');
   const itemsPerPage = 24;
-  const [{ data: movies, total }, stats, genres, facetGuides] = await Promise.all([
+  const [{ data: movies, total }, stats, genres, facetGuides, dbLastModified] = await Promise.all([
     MovieService.getPublicCatalogPage({
       page: currentPage,
       itemsPerPage,
       releaseYear: year,
-      orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }, { id: 'asc' }],
+      orderBy: getCatalogSortOrderBy(sort),
     }),
     MovieService.getCatalogStats({ releaseYear: year }),
     GenreService.listGenres(),
     MovieService.getCachedIndexableFacetGuides().catch(() => null),
+    SeoRepository.getHomepageLastModified().catch(() => null),
   ]);
   if (isPageOutOfRange(currentPage, total, itemsPerPage)) notFound();
 
@@ -72,7 +82,7 @@ export default async function YearPage({ params, searchParams }: PageProps) {
   const yearFaqs = [
     {
       question: `How many ${year} movies are cataloged on MovieFlix?`,
-      answer: `MovieFlix currently catalogs ${total.toLocaleString('en-US')} published films released in ${year}, each with an official YouTube trailer preview, synopsis, runtime, cast list, and regional streaming information.`,
+      answer: `MovieFlix currently catalogs ${total.toLocaleString('en-US')} films released in ${year}, each with an official YouTube trailer preview, synopsis, runtime, cast list, and regional streaming information.`,
     },
     ...(highlights
       ? [
@@ -88,6 +98,31 @@ export default async function YearPage({ params, searchParams }: PageProps) {
     },
   ];
 
+  const headerControls = (
+    <CatalogFilterBar
+      rows={[
+        {
+          label: 'Sort by',
+          ariaLabel: `Sort ${year} movies`,
+          items: buildCatalogSortPills(`/year/${year}`, sort, 'newest'),
+        },
+        ...(relatedLinks.length > 0
+          ? [
+              {
+                label: 'By genre',
+                ariaLabel: `Browse ${year} movies by genre`,
+                items: relatedLinks.slice(0, 10).map((link) => ({
+                  href: link.href,
+                  label: link.label.replace(`${year} `, '').replace(' movies', ''),
+                  count: link.count,
+                })),
+              },
+            ]
+          : []),
+      ]}
+    />
+  );
+
   return (
     <CatalogPage
       eyebrow="Release year"
@@ -97,6 +132,8 @@ export default async function YearPage({ params, searchParams }: PageProps) {
       movies={movies}
       totalMovies={total}
       currentPage={currentPage}
+      dateModified={dbLastModified ? dbLastModified.toISOString() : null}
+      headerControls={headerControls}
       breadcrumbs={[{ name: 'Years', path: '/years' }]}
       facts={[
         { label: 'Release year', value: String(year) },

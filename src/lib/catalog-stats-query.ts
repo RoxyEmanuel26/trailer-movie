@@ -118,6 +118,12 @@ export function catalogStatsQuery(filters: CatalogFilters) {
   if (filters.releaseYearTo !== undefined) {
     conditions.push(Prisma.sql`m."releaseDate" < ${new Date(Date.UTC(filters.releaseYearTo + 1, 0, 1))}`);
   }
+  if (filters.releaseDateGte) {
+    conditions.push(Prisma.sql`m."releaseDate" >= ${filters.releaseDateGte}`);
+  }
+  if (filters.releaseDateLt) {
+    conditions.push(Prisma.sql`m."releaseDate" < ${filters.releaseDateLt}`);
+  }
   if (filters.upcomingOnly) {
     conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" > (NOW() AT TIME ZONE 'UTC')`);
   } else if (filters.latestReleasesOnly) {
@@ -133,6 +139,12 @@ export function catalogStatsQuery(filters: CatalogFilters) {
   }
   if (filters.maxRuntimeMinutes !== undefined) {
     conditions.push(Prisma.sql`m."runtimeMinutes" IS NOT NULL AND m."runtimeMinutes" <= ${filters.maxRuntimeMinutes}`);
+  }
+  if (filters.mpaaRatings?.length) {
+    conditions.push(Prisma.sql`m."mpaaRating" IN (${Prisma.join(filters.mpaaRatings)})`);
+  }
+  if (filters.minRevenue !== undefined) {
+    conditions.push(Prisma.sql`m."revenue" IS NOT NULL AND m."revenue" >= ${BigInt(Math.floor(filters.minRevenue))}`);
   }
 
   const terms = filters.search ? extractSearchTerms(filters.search) : [];

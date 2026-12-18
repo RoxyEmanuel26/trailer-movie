@@ -22,6 +22,10 @@ export async function GET(request: Request) {
           url: absoluteUrl('/sitemaps/core'),
           ...(latestModified ? { lastModified: latestModified } : {}),
         },
+        {
+          url: absoluteUrl('/sitemaps/guides'),
+          ...(latestModified ? { lastModified: latestModified } : {}),
+        },
       ];
 
       for (let page = 0; page < moviePageCount; page += 1) {

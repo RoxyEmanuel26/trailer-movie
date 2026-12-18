@@ -6,7 +6,10 @@ import {
   MOVIES_LIKE_DISPLAY_LIMIT,
   MOVIES_LIKE_MIN_RECOMMENDATIONS,
 } from '../movies-like';
-import { getSitemapMoviesLikeMinVotes } from '../seo-indexability';
+import {
+  getSitemapMaxMoviesLike,
+  getSitemapMoviesLikeMinVotes,
+} from '../seo-indexability';
 import { TIER1_COUNTRY_CODES } from '../tier1-geo';
 
 export interface CatalogFilters {
@@ -26,12 +29,16 @@ export interface CatalogFilters {
   releaseYear?: number;
   releaseYearFrom?: number;
   releaseYearTo?: number;
+  releaseDateGte?: Date;
+  releaseDateLt?: Date;
   releaseDateLte?: Date;
   latestReleasesOnly?: boolean;
   upcomingOnly?: boolean;
   minimumVotes?: number;
   minRuntimeMinutes?: number;
   maxRuntimeMinutes?: number;
+  mpaaRatings?: string[];
+  minRevenue?: number;
 }
 
 export const PUBLIC_MOVIE_CARD_SELECT = {
@@ -125,6 +132,8 @@ function buildCatalogWhere(params: CatalogFilters): Prisma.MovieWhereInput {
   if (params.releaseYear) andFilters.push({ releaseDate: { gte: new Date(Date.UTC(params.releaseYear, 0, 1)), lt: new Date(Date.UTC(params.releaseYear + 1, 0, 1)) } });
   if (params.releaseYearFrom !== undefined) andFilters.push({ releaseDate: { gte: new Date(Date.UTC(params.releaseYearFrom, 0, 1)) } });
   if (params.releaseYearTo !== undefined) andFilters.push({ releaseDate: { lt: new Date(Date.UTC(params.releaseYearTo + 1, 0, 1)) } });
+  if (params.releaseDateGte) andFilters.push({ releaseDate: { gte: params.releaseDateGte } });
+  if (params.releaseDateLt) andFilters.push({ releaseDate: { lt: params.releaseDateLt } });
   if (params.upcomingOnly) andFilters.push({ releaseDate: { not: null, gt: new Date() } });
   else if (params.latestReleasesOnly) andFilters.push({ releaseDate: { not: null, lte: new Date() } });
   else if (params.releaseDateLte) andFilters.push({ releaseDate: { not: null, lte: params.releaseDateLte } });
@@ -136,6 +145,12 @@ function buildCatalogWhere(params: CatalogFilters): Prisma.MovieWhereInput {
         ...(params.maxRuntimeMinutes !== undefined ? { lte: params.maxRuntimeMinutes } : {}),
       },
     });
+  }
+  if (params.mpaaRatings?.length) {
+    andFilters.push({ mpaaRating: { in: params.mpaaRatings } });
+  }
+  if (params.minRevenue !== undefined) {
+    andFilters.push({ revenue: { gte: BigInt(Math.floor(params.minRevenue)) } });
   }
   if (andFilters.length) where.AND = andFilters;
   return where;
@@ -273,6 +288,7 @@ type SortColumnName =
   | 'popularity'
   | 'voteAverage'
   | 'voteCount'
+  | 'revenue'
   | 'createdAt'
   | 'title';
 
@@ -327,6 +343,12 @@ function buildFastPublicCardOrderBy(
       m: Prisma.sql`m."voteCount"`,
       mi: Prisma.sql`mi."voteCount"`,
       p: Prisma.sql`page_ids."voteCount"`,
+      nullable: true,
+    },
+    revenue: {
+      m: Prisma.sql`m."revenue"`,
+      mi: Prisma.sql`mi."revenue"`,
+      p: Prisma.sql`page_ids."revenue"`,
       nullable: true,
     },
     createdAt: {
@@ -393,6 +415,7 @@ const SORT_COLUMN_SQL: Record<SortColumnName, { m: Prisma.Sql; mi: Prisma.Sql }>
   popularity: { m: Prisma.sql`m."popularity"`, mi: Prisma.sql`mi."popularity"` },
   voteAverage: { m: Prisma.sql`m."voteAverage"`, mi: Prisma.sql`mi."voteAverage"` },
   voteCount: { m: Prisma.sql`m."voteCount"`, mi: Prisma.sql`mi."voteCount"` },
+  revenue: { m: Prisma.sql`m."revenue"`, mi: Prisma.sql`mi."revenue"` },
   createdAt: { m: Prisma.sql`m."createdAt"`, mi: Prisma.sql`mi."createdAt"` },
   title: { m: Prisma.sql`m."title"`, mi: Prisma.sql`mi."title"` },
 };
@@ -1148,6 +1171,12 @@ export class MovieRepository {
     if (params.releaseYearTo !== undefined) {
       conditions.push(Prisma.sql`m."releaseDate" < ${new Date(Date.UTC(params.releaseYearTo + 1, 0, 1))}`);
     }
+    if (params.releaseDateGte) {
+      conditions.push(Prisma.sql`m."releaseDate" >= ${params.releaseDateGte}`);
+    }
+    if (params.releaseDateLt) {
+      conditions.push(Prisma.sql`m."releaseDate" < ${params.releaseDateLt}`);
+    }
     if (params.upcomingOnly) {
       conditions.push(Prisma.sql`m."releaseDate" IS NOT NULL AND m."releaseDate" > (NOW() AT TIME ZONE 'UTC')`);
     } else if (params.latestReleasesOnly) {
@@ -1163,6 +1192,12 @@ export class MovieRepository {
     }
     if (params.maxRuntimeMinutes !== undefined) {
       conditions.push(Prisma.sql`m."runtimeMinutes" IS NOT NULL AND m."runtimeMinutes" <= ${params.maxRuntimeMinutes}`);
+    }
+    if (params.mpaaRatings?.length) {
+      conditions.push(Prisma.sql`m."mpaaRating" IN (${Prisma.join(params.mpaaRatings)})`);
+    }
+    if (params.minRevenue !== undefined) {
+      conditions.push(Prisma.sql`m."revenue" IS NOT NULL AND m."revenue" >= ${BigInt(Math.floor(params.minRevenue))}`);
     }
 
     const searchTerms = params.search ? extractSearchTerms(params.search) : [];
@@ -1399,12 +1434,16 @@ export class MovieRepository {
       releaseYear?: number;
       releaseYearFrom?: number;
       releaseYearTo?: number;
+      releaseDateGte?: Date;
+      releaseDateLt?: Date;
       releaseDateLte?: Date;
       latestReleasesOnly?: boolean;
       upcomingOnly?: boolean;
       minimumVotes?: number;
       minRuntimeMinutes?: number;
       maxRuntimeMinutes?: number;
+      mpaaRatings?: string[];
+      minRevenue?: number;
     },
     db: DbClient = prisma
   ): Promise<{ data: PublicMovieCardRecord[]; total: number }> {
@@ -1805,6 +1844,7 @@ export class MovieRepository {
         targetMovie: {
           select: {
             id: true,
+            tmdbId: true,
             title: true,
             slug: true,
             posterUrl: true,
@@ -1815,6 +1855,8 @@ export class MovieRepository {
             mpaaRating: true,
             voteAverage: true,
             voteCount: true,
+            importQualityStatus: true,
+            youtubeTrailerId: true,
             watchProviders: true,
             genres: {
               select: {
@@ -1879,7 +1921,9 @@ export class MovieRepository {
         `),
       60,
     );
-    return Number(rows[0]?.count || 0);
+    const rawCount = Number(rows[0]?.count || 0);
+    const maxMoviesLike = getSitemapMaxMoviesLike();
+    return maxMoviesLike > 0 ? Math.min(rawCount, maxMoviesLike) : rawCount;
   }
 
   static async listUpcomingReleaseYears(db: DbClient = prisma) {
@@ -1904,6 +1948,36 @@ export class MovieRepository {
     );
     return rows.map((row) => ({
       year: Number(row.year),
+      count: Number(row.count),
+      updatedAt: row.updatedAt,
+    }));
+  }
+
+  static async listUpcomingReleaseMonths(db: DbClient = prisma) {
+    const rows = await this.runReadOnlyAggregateQuery(
+      db,
+      (runner) =>
+        runner.$queryRaw<Array<{ year: number; month: number; count: number; updatedAt: Date }>>(Prisma.sql`
+          SELECT
+            EXTRACT(YEAR FROM "releaseDate")::int AS "year",
+            EXTRACT(MONTH FROM "releaseDate")::int AS "month",
+            COUNT(*)::int AS "count",
+            MAX("updatedAt") AS "updatedAt"
+          FROM "movies"
+          WHERE "status" = 'PUBLISHED'
+            AND "deletedAt" IS NULL
+            AND "releaseDate" IS NOT NULL
+            AND "releaseDate" > (NOW() AT TIME ZONE 'UTC')
+            AND "releaseDate" <= ((NOW() AT TIME ZONE 'UTC') + INTERVAL '18 months')
+          GROUP BY EXTRACT(YEAR FROM "releaseDate"), EXTRACT(MONTH FROM "releaseDate")
+          HAVING COUNT(*) >= 3
+          ORDER BY "year" ASC, "month" ASC
+        `),
+      30,
+    );
+    return rows.map((row) => ({
+      year: Number(row.year),
+      month: Number(row.month),
       count: Number(row.count),
       updatedAt: row.updatedAt,
     }));
@@ -2097,7 +2171,10 @@ export class MovieRepository {
     db: DbClient = prisma,
   ) {
     const skip = Math.max(0, params.skip || 0);
-    const take = Math.min(10_000, Math.max(1, params.take || 10_000));
+    const maxMoviesLike = getSitemapMaxMoviesLike();
+    if (maxMoviesLike > 0 && skip >= maxMoviesLike) return [];
+    const remainingBudget = maxMoviesLike > 0 ? maxMoviesLike - skip : 10_000;
+    const take = Math.min(10_000, remainingBudget, Math.max(1, params.take || 10_000));
     const minVotes = getSitemapMoviesLikeMinVotes();
     return this.runReadOnlyAggregateQuery(
       db,

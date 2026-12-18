@@ -5,13 +5,14 @@ import { GenreService } from '@/lib/services/GenreService';
 import { SeoService } from '@/lib/services/SeoService';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'genres', {
-    title: 'Movie Genres — Browse All Categories',
-    description: 'Browse every movie genre in MovieFlix and open curated collections with official trailers, cast credits, ratings, and streaming guides.',
+    title: 'Movie Genres: Browse All Categories',
+    description: 'Browse every movie genre on MovieFlix with official YouTube trailers, cast credits, audience ratings, and licensed regional streaming guides.',
     path: '/genres',
   });
 }
@@ -34,6 +35,7 @@ export default async function GenresPage() {
       breadcrumb: { '@id': `${fullUrl}#breadcrumb` },
       isPartOf: { '@id': websiteSchemaId() },
       publisher: { '@id': organizationSchemaId() },
+      speakable: buildSpeakableJsonLd(),
       mainEntity: { '@id': listId },
     },
     {
@@ -78,7 +80,7 @@ export default async function GenresPage() {
         <h1 className="text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
           {title}
         </h1>
-        <p className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
+        <p data-speakable="summary" className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
           Move from high-energy action to quiet drama, animation, documentary, and everything in
           between.
         </p>
@@ -98,7 +100,7 @@ export default async function GenresPage() {
                 {genre.name}
               </h2>
               <p className="mt-2 text-xs font-semibold tabular-nums text-muted-foreground">
-                {genre._count.movies.toLocaleString()} {genre._count.movies === 1 ? 'movie' : 'movies'}
+                {genre._count.movies.toLocaleString('en-US')} {genre._count.movies === 1 ? 'movie' : 'movies'}
               </p>
             </div>
             <ArrowUpRight className="h-5 w-5 text-muted-foreground transition duration-200 group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-primary" />

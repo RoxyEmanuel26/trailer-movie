@@ -1,60 +1,119 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CatalogPage } from '@/components/public/CatalogPage';
+import { CatalogFilterBar } from '@/components/public/CatalogFilterBar';
+import { GenreService } from '@/lib/services/GenreService';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
+import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
+import {
+  buildCatalogSortPills,
+  getCatalogSortOrderBy,
+  parseCatalogSort,
+  type CatalogSortKey,
+} from '@/lib/catalog-sort';
 
-interface Props { searchParams: Promise<{ page?: string | string[] }> }
+interface Props {
+  searchParams: Promise<{ page?: string | string[]; sort?: string | string[] }>;
+}
 export const revalidate = 3600;
 const itemsPerPage = 24;
 
-function getMoviesPage(page: number) {
+function getMoviesPage(page: number, sort: CatalogSortKey) {
   return MovieService.getPublicCatalogPage({
     page,
     itemsPerPage,
-    orderBy: [
-      { releaseDate: { sort: 'desc', nulls: 'last' } },
-      { popularity: 'desc' },
-      { createdAt: 'desc' },
-      { id: 'asc' },
-    ],
+    orderBy: getCatalogSortOrderBy(sort),
   });
 }
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
-  const page = parseStrictPage((await searchParams).page);
+  const query = await searchParams;
+  const page = parseStrictPage(query.page);
   if (!page) notFound();
-  const { total } = await getMoviesPage(page);
-  if (isPageOutOfRange(page, total, 24)) notFound();
+  const sort = parseCatalogSort(query.sort, 'newest');
+  const { total } = await getMoviesPage(page, sort);
+  if (isPageOutOfRange(page, total, itemsPerPage)) notFound();
   return SeoService.generateMetadata('Page', 'movies', {
     title: 'All Movies & Official Trailers',
-    description: 'Browse every published movie on MovieFlix, ordered from newest releases to fan favorites with official trailers, cast, ratings, and genres.',
+    description:
+      'Browse every movie on MovieFlix, ordered from newest releases to fan favorites with official trailers, cast, ratings, and licensed streaming guides.',
     path: pagePath('/movies', page),
+    indexable: sort === 'newest',
   });
 }
 
 export default async function MoviesPage({ searchParams }: Props) {
-  const page = parseStrictPage((await searchParams).page);
+  const query = await searchParams;
+  const page = parseStrictPage(query.page);
   if (!page) notFound();
-  const { data, total } = await getMoviesPage(page);
+  const sort = parseCatalogSort(query.sort, 'newest');
+  const [{ data, total }, genres, dbLastModified] = await Promise.all([
+    getMoviesPage(page, sort),
+    GenreService.listGenres(),
+    SeoRepository.getHomepageLastModified().catch(() => null),
+  ]);
   if (isPageOutOfRange(page, total, itemsPerPage)) notFound();
+
+  const headerControls = (
+    <CatalogFilterBar
+      rows={[
+        {
+          label: 'Sort by',
+          ariaLabel: 'Sort all movies',
+          items: buildCatalogSortPills('/movies', sort, 'newest'),
+        },
+        {
+          label: 'Genres',
+          ariaLabel: 'Browse movies by genre',
+          items: genres.slice(0, 14).map((genre) => ({
+            href: `/genre/${genre.slug}`,
+            label: genre.name,
+          })),
+        },
+        {
+          label: 'Quick picks',
+          ariaLabel: 'Quick movie guides',
+          items: [
+            { href: '/in-theaters', label: 'In Theaters' },
+            { href: '/movies/under-90-minutes', label: 'Under 90 min' },
+            { href: '/movies/under-2-hours', label: 'Under 2 hours' },
+            { href: '/movies/over-150-minutes', label: 'Epics (2.5h+)' },
+            { href: '/movies/pg-13', label: 'PG-13' },
+            { href: '/movies/r-rated', label: 'Rated R' },
+            { href: '/movies/family-friendly', label: 'Family (G & PG)' },
+            { href: '/tonight', label: 'Movie Picker' },
+          ],
+        },
+      ]}
+    />
+  );
+
   return (
     <CatalogPage
       eyebrow="Movie archive"
       title="All movies"
-      description="Browse the newest movie releases first, followed by the rest of the published MovieFlix catalog. Open a title for its trailer, story, cast, crew, ratings, and available viewing providers."
+      description="Browse the newest movie releases first, or switch to the most popular and top-rated titles in the catalog. Open any film for its official trailer, story, cast, audience score, and licensed streaming providers."
       path="/movies"
       movies={data}
       totalMovies={total}
       currentPage={page}
+      dateModified={dbLastModified ? dbLastModified.toISOString() : null}
+      headerControls={headerControls}
+      showSummaryTable
+      summaryTableTitle={`Top ${Math.min(10, data.length)} Movies on Page ${page}`}
       relatedHeading="Quick movie guides"
       relatedLinks={[
+        { href: '/in-theaters', label: 'Movies in theaters now' },
         { href: '/movies/under-90-minutes', label: 'Movies under 90 minutes' },
         { href: '/movies/under-2-hours', label: 'Movies under 2 hours' },
+        { href: '/movies/over-150-minutes', label: 'Epic movies (2.5h+)' },
+        { href: '/movies/pg-13', label: 'PG-13 movies' },
+        { href: '/movies/r-rated', label: 'R-rated movies' },
+        { href: '/movies/family-friendly', label: 'Family-friendly movies' },
         { href: '/collections', label: 'Franchise watch orders' },
-        { href: '/popular/most-popular', label: 'Most popular movies' },
-        { href: '/popular/top-rated', label: 'Top rated movies' },
+        { href: '/popular/highest-grossing', label: 'Highest-grossing box office hits' },
         { href: '/streaming', label: 'Browse by streaming platform' },
       ]}
     />

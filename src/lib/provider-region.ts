@@ -24,7 +24,7 @@ export function providerRegionCodes(links: Array<{ countryCode?: string | null }
     if (rankA !== undefined && rankB !== undefined) return rankA - rankB;
     if (rankA !== undefined) return -1;
     if (rankB !== undefined) return 1;
-    return a.localeCompare(b);
+    return a.localeCompare(b, 'en-US');
   });
 }
 

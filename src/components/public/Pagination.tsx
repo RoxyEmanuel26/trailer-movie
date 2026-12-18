@@ -15,7 +15,7 @@ interface PaginationProps {
   className?: string;
 }
 
-export function Pagination({
+function PaginationInner({
   totalItems,
   itemsPerPage,
   currentPage,
@@ -117,6 +117,23 @@ export function Pagination({
         {previousButton}
 
         <div className="flex items-center gap-1 sm:hidden">
+          {currentPage > 2 && totalPages > 3 ? (
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-11 w-10 rounded-xl tabular-nums"
+                asChild
+              >
+                <Link href={createPageUrl(1)} prefetch={false} aria-label="First page">
+                  1
+                </Link>
+              </Button>
+              <span className="px-0.5 text-xs text-muted-foreground" aria-hidden="true">
+                …
+              </span>
+            </>
+          ) : null}
           {getMobilePageNumbers().map((page) => {
             const isCurrent = page === currentPage;
             return (
@@ -179,5 +196,14 @@ export function Pagination({
         {nextButton}
       </div>
     </nav>
+  );
+}
+
+export function Pagination(props: PaginationProps) {
+  if (Math.ceil(props.totalItems / props.itemsPerPage) <= 1) return null;
+  return (
+    <React.Suspense fallback={null}>
+      <PaginationInner {...props} />
+    </React.Suspense>
   );
 }

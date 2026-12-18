@@ -5,6 +5,7 @@ interface ResponsiveDetailsProps {
   children: React.ReactNode;
   label?: string;
   className?: string;
+  hideSummaryFrom?: 'md' | 'lg';
 }
 
 /**
@@ -16,14 +17,20 @@ export function ResponsiveDetails({
   children,
   label = 'More details',
   className = '',
+  hideSummaryFrom = 'lg',
 }: ResponsiveDetailsProps) {
+  const hideSummaryClass = hideSummaryFrom === 'md' ? 'md:hidden' : 'lg:hidden';
+  const bodyPadClass = hideSummaryFrom === 'md' ? 'pt-3 md:pt-0' : 'pt-3 lg:pt-0';
+
   return (
     <details open className={`group/responsive-details ${className}`}>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-xl border bg-card px-4 py-3 text-sm font-semibold transition-colors hover:bg-muted/60 active:bg-muted lg:hidden [&::-webkit-details-marker]:hidden">
+      <summary
+        className={`flex min-h-11 cursor-pointer list-none items-center justify-between rounded-xl border bg-card px-4 py-3 text-sm font-semibold transition-colors hover:bg-muted/60 active:bg-muted ${hideSummaryClass} [&::-webkit-details-marker]:hidden`}
+      >
         {label}
         <ChevronDown className="h-4 w-4 transition-transform duration-200 group-open/responsive-details:rotate-180" />
       </summary>
-      <div className="pt-3 lg:pt-0">{children}</div>
+      <div className={bodyPadClass}>{children}</div>
     </details>
   );
 }

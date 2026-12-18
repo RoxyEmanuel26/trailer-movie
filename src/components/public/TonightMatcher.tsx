@@ -4,6 +4,7 @@ import * as React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
+  BookmarkPlus,
   Check,
   Clock,
   ExternalLink,
@@ -13,8 +14,10 @@ import {
   Loader2,
   Play,
   RefreshCw,
+  RotateCcw,
   Share2,
   Shuffle,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Users,
@@ -31,6 +34,27 @@ import {
 } from '@/lib/tonight-types';
 import { moviePath } from '@/lib/public-routes';
 import { WatchlistButton } from './WatchlistButton';
+import { HorizontalScrollRail } from './HorizontalScrollRail';
+import {
+  MAX_WATCHLIST_ITEMS,
+  readLocalWatchlist,
+  writeLocalWatchlist,
+  type WatchlistEntry,
+} from '@/lib/watchlist';
+
+const MOOD_BROWSE_LINK: Record<string, { href: string; label: string }> = {
+  any: { href: '/popular/trending', label: 'Browse more trending movies' },
+  trending: { href: '/popular/trending', label: 'Browse all trending movies' },
+  action: { href: '/genre/action', label: 'Browse more action movies' },
+  comedy: { href: '/genre/comedy', label: 'Browse more comedy movies' },
+  horror: { href: '/genre/horror', label: 'Browse more horror movies' },
+  scifi: { href: '/genre/science-fiction', label: 'Browse more sci-fi movies' },
+  romance: { href: '/genre/romance', label: 'Browse more romance movies' },
+  thriller: { href: '/genre/thriller', label: 'Browse more thriller movies' },
+  family: { href: '/movies/family-friendly', label: 'Browse more family movies' },
+  drama: { href: '/genre/drama', label: 'Browse more drama movies' },
+  animation: { href: '/genre/animation', label: 'Browse more animated movies' },
+};
 
 interface TonightMatcherProps {
   initialDeck: TonightMovieCard[];
@@ -67,7 +91,15 @@ export function TonightMatcher({
   const [deck, setDeck] = React.useState<TonightMovieCard[]>(initialDeck);
   const [currentIndex, setCurrentIndex] = React.useState(0);
   const [soloLikes, setSoloLikes] = React.useState<TonightMovieCard[]>([]);
+  const [soloHistory, setSoloHistory] = React.useState<
+    Array<{ movie: TonightMovieCard; decision: 'like' | 'pass' }>
+  >([]);
   const [loadingDeck, setLoadingDeck] = React.useState(false);
+  const [mobileControlsOpen, setMobileControlsOpen] = React.useState(false);
+
+  // Touch/pointer swipe state
+  const [dragX, setDragX] = React.useState(0);
+  const dragStartRef = React.useRef<{ x: number; y: number; active: boolean } | null>(null);
 
   // Trailer preview inside active card
   const [playingTrailerId, setPlayingTrailerId] = React.useState<string | null>(null);
@@ -255,6 +287,7 @@ export function TonightMatcher({
       setDeck(data.deck || []);
       setCurrentIndex(0);
       setSoloLikes([]);
+      setSoloHistory([]);
     } catch {
       toast.error('Network error while refreshing deck');
     } finally {
@@ -326,6 +359,7 @@ export function TonightMatcher({
       setCurrentIndex((prev) => prev + 1);
 
       if (!room) {
+        setSoloHistory((prev) => [...prev, { movie, decision }]);
         if (decision === 'like') {
           setSoloLikes((prev) => (prev.some((m) => m.id === movie.id) ? prev : [...prev, movie]));
         }
@@ -358,6 +392,83 @@ export function TonightMatcher({
     },
     [activeMovie, room, role],
   );
+
+  const handleUndo = () => {
+    if (room || soloHistory.length === 0 || currentIndex <= 0) return;
+    const last = soloHistory[soloHistory.length - 1];
+    setSoloHistory((prev) => prev.slice(0, -1));
+    setCurrentIndex((prev) => Math.max(0, prev - 1));
+    if (last.decision === 'like') {
+      setSoloLikes((prev) => prev.filter((m) => m.id !== last.movie.id));
+    }
+    setPlayingTrailerId(null);
+    toast.info(`Returned to "${last.movie.title}"`);
+  };
+
+  const handleSaveAllToWatchlist = (items: TonightMovieCard[]) => {
+    if (items.length === 0) return;
+    const current = readLocalWatchlist();
+    const existingIds = new Set(current.map((entry) => entry.id));
+    const additions: WatchlistEntry[] = items
+      .filter((movie) => !existingIds.has(movie.id))
+      .map((movie) => ({
+        id: movie.id,
+        tmdbId: movie.tmdbId,
+        slug: movie.slug,
+        title: movie.title,
+        posterUrl: movie.posterUrl,
+        releaseYear: movie.releaseYear,
+        runtimeMinutes: movie.runtimeMinutes,
+        voteAverage: movie.voteAverage,
+        savedAt: Date.now(),
+      }));
+    const merged = [...additions, ...current].slice(0, MAX_WATCHLIST_ITEMS);
+    writeLocalWatchlist(merged);
+    toast.success(
+      additions.length > 0
+        ? `Saved ${additions.length} ${additions.length === 1 ? 'movie' : 'movies'} to your Watchlist`
+        : 'All shortlisted picks are already in your Watchlist',
+    );
+  };
+
+  const handleCardPointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    if (playingTrailerId) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, iframe, input, select')) return;
+    dragStartRef.current = { x: event.clientX, y: event.clientY, active: true };
+  };
+
+  const handleCardPointerMove = (event: React.PointerEvent<HTMLElement>) => {
+    const start = dragStartRef.current;
+    if (!start?.active) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    // Only engage horizontal swipe if user is dragging clearly horizontally
+    if (Math.abs(dy) > 40 && Math.abs(dx) < Math.abs(dy)) {
+      dragStartRef.current = null;
+      setDragX(0);
+      return;
+    }
+    if (Math.abs(dx) > 10) {
+      setDragX(Math.max(-150, Math.min(150, dx)));
+    }
+  };
+
+  const handleCardPointerEnd = () => {
+    const start = dragStartRef.current;
+    dragStartRef.current = null;
+    if (!start?.active) {
+      setDragX(0);
+      return;
+    }
+    const finalDx = dragX;
+    setDragX(0);
+    if (finalDx >= 80) {
+      void handleDecision('like');
+    } else if (finalDx <= -80) {
+      void handleDecision('pass');
+    }
+  };
 
   const handleSurpriseMe = () => {
     if (!activeDeck.length) return;
@@ -436,10 +547,83 @@ export function TonightMatcher({
       : room.hostLikes.length + room.hostPasses.length
     : 0;
 
+  const activeFilterCount =
+    (mood !== 'any' ? 1 : 0) +
+    (region !== 'global' ? 1 : 0) +
+    (streaming !== 'any' ? 1 : 0) +
+    (maxRuntime ? 1 : 0) +
+    (minRating ? 1 : 0);
+
+  const moodExitLink = MOOD_BROWSE_LINK[mood] || MOOD_BROWSE_LINK.any;
+
   return (
-    <div className="space-y-8">
-      {/* Mode Switcher & Multiplayer Bar */}
-      <div className="rounded-2xl border bg-card/70 p-4 sm:p-6">
+    <div className="space-y-5 sm:space-y-7">
+      {/* Quick 1-Row Mood Rail + Compact Mobile Toggle so Card #1 sits above the fold on 390px */}
+      {!room ? (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2 lg:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileControlsOpen((prev) => !prev)}
+              aria-expanded={mobileControlsOpen}
+              className="inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border bg-card px-3.5 text-xs font-semibold text-foreground transition hover:border-primary/45"
+            >
+              <SlidersHorizontal className="h-4 w-4 text-primary" aria-hidden="true" />
+              <span>
+                Filters &amp; Room{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCreateRoom}
+              disabled={creatingRoom}
+              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-90 disabled:opacity-60"
+            >
+              {creatingRoom ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Users className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>2-Player Room</span>
+            </button>
+          </div>
+
+          <HorizontalScrollRail
+            ariaLabel="Quick mood picker"
+            wheelToHorizontal
+            trackClassName="gap-1.5 py-0.5"
+          >
+            {TONIGHT_MOODS.map((item) => {
+              const active = mood === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setMood(item.id);
+                    void fetchFilteredDeck({ mood: item.id });
+                  }}
+                  className={`inline-flex min-h-10 shrink-0 cursor-pointer items-center rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition sm:text-sm ${
+                    active
+                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                      : 'border-border/80 bg-card/70 text-foreground hover:border-primary/45 hover:text-primary'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </HorizontalScrollRail>
+        </div>
+      ) : null}
+
+      {/* Mode Switcher & Multiplayer Bar (collapsible on mobile/tablet when solo, always visible on lg+ or in a room) */}
+      <div
+        className={`rounded-2xl border bg-card/70 p-4 sm:p-6 ${
+          !room && !mobileControlsOpen ? 'hidden lg:block' : 'block'
+        }`}
+      >
         {!room ? (
           <div className="space-y-5">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -463,7 +647,7 @@ export function TonightMatcher({
                   ) : (
                     <Users className="h-4 w-4" aria-hidden="true" />
                   )}
-                  <span>Match with a Partner / Friend</span>
+                  <span>Start 2-Player Match Room</span>
                 </button>
                 <button
                   type="button"
@@ -487,7 +671,7 @@ export function TonightMatcher({
                     setMood(e.target.value);
                     void fetchFilteredDeck({ mood: e.target.value });
                   }}
-                  className="h-10 rounded-xl border bg-background px-3 text-sm font-medium text-foreground focus:border-primary focus:outline-none"
+                  className="h-11 rounded-xl border bg-background px-3 text-base font-medium text-foreground focus:border-primary focus:outline-none sm:text-sm"
                 >
                   {TONIGHT_MOODS.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -505,7 +689,7 @@ export function TonightMatcher({
                     setRegion(e.target.value);
                     void fetchFilteredDeck({ region: e.target.value });
                   }}
-                  className="h-10 rounded-xl border bg-background px-3 text-sm font-medium text-foreground focus:border-primary focus:outline-none"
+                  className="h-11 rounded-xl border bg-background px-3 text-base font-medium text-foreground focus:border-primary focus:outline-none sm:text-sm"
                 >
                   {TONIGHT_REGIONS.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -523,7 +707,7 @@ export function TonightMatcher({
                     setStreaming(e.target.value);
                     void fetchFilteredDeck({ streaming: e.target.value });
                   }}
-                  className="h-10 rounded-xl border bg-background px-3 text-sm font-medium text-foreground focus:border-primary focus:outline-none"
+                  className="h-11 rounded-xl border bg-background px-3 text-base font-medium text-foreground focus:border-primary focus:outline-none sm:text-sm"
                 >
                   {TONIGHT_STREAMING_FILTERS.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -541,7 +725,7 @@ export function TonightMatcher({
                     setMaxRuntime(e.target.value);
                     void fetchFilteredDeck({ maxRuntime: e.target.value });
                   }}
-                  className="h-10 rounded-xl border bg-background px-3 text-sm font-medium text-foreground focus:border-primary focus:outline-none"
+                  className="h-11 rounded-xl border bg-background px-3 text-base font-medium text-foreground focus:border-primary focus:outline-none sm:text-sm"
                 >
                   {RUNTIME_OPTIONS.map((item) => (
                     <option key={item.value || 'any'} value={item.value}>
@@ -559,7 +743,7 @@ export function TonightMatcher({
                     setMinRating(e.target.value);
                     void fetchFilteredDeck({ minRating: e.target.value });
                   }}
-                  className="h-10 rounded-xl border bg-background px-3 text-sm font-medium text-foreground focus:border-primary focus:outline-none"
+                  className="h-11 rounded-xl border bg-background px-3 text-base font-medium text-foreground focus:border-primary focus:outline-none sm:text-sm"
                 >
                   {RATING_OPTIONS.map((item) => (
                     <option key={item.value || 'any'} value={item.value}>
@@ -587,12 +771,12 @@ export function TonightMatcher({
                   placeholder="e.g. K7M9QP"
                   maxLength={6}
                   aria-label="Enter 6-character room code"
-                  className="h-9 w-32 rounded-lg border bg-background px-3 text-xs font-semibold uppercase tracking-widest text-foreground focus:border-primary focus:outline-none"
+                  className="h-11 w-32 rounded-xl border bg-background px-3 text-base font-semibold uppercase tracking-widest text-foreground focus:border-primary focus:outline-none sm:text-xs"
                 />
                 <button
                   type="submit"
                   disabled={joiningRoom || joinCodeInput.trim().length < 6}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border bg-card px-3 text-xs font-semibold text-foreground transition hover:border-primary hover:text-primary disabled:opacity-50"
+                  className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border bg-card px-3.5 text-xs font-semibold text-foreground transition hover:border-primary hover:text-primary disabled:opacity-50"
                 >
                   {joiningRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                   <span>Join Room</span>
@@ -603,7 +787,7 @@ export function TonightMatcher({
                 type="button"
                 onClick={() => void fetchFilteredDeck()}
                 disabled={loadingDeck}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border bg-background px-3 text-xs font-medium text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
+                className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border bg-background px-3.5 text-xs font-medium text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingDeck ? 'animate-spin' : ''}`} aria-hidden="true" />
                 <span>Shuffle New Deck</span>
@@ -784,7 +968,31 @@ export function TonightMatcher({
               <p className="mt-4 text-base font-semibold">Building tonight&apos;s movie deck…</p>
             </div>
           ) : activeMovie ? (
-            <article className="overflow-hidden rounded-2xl border bg-card shadow-lg">
+            <article
+              onPointerDown={handleCardPointerDown}
+              onPointerMove={handleCardPointerMove}
+              onPointerUp={handleCardPointerEnd}
+              onPointerCancel={handleCardPointerEnd}
+              style={
+                dragX !== 0
+                  ? {
+                      transform: `translate3d(${dragX}px, 0, 0) rotate(${dragX * 0.04}deg)`,
+                      transition: 'none',
+                    }
+                  : undefined
+              }
+              className="relative overflow-hidden rounded-2xl border bg-card shadow-lg transition-transform duration-200 touch-pan-y select-none"
+            >
+              {dragX >= 45 ? (
+                <div className="pointer-events-none absolute right-5 top-5 z-30 rounded-xl border-2 border-emerald-400 bg-emerald-500/90 px-3 py-1 text-xs font-bold uppercase tracking-widest text-white shadow-lg">
+                  {room ? 'Like' : 'Shortlist'}
+                </div>
+              ) : null}
+              {dragX <= -45 ? (
+                <div className="pointer-events-none absolute left-5 top-5 z-30 rounded-xl border-2 border-rose-400 bg-rose-500/90 px-3 py-1 text-xs font-bold uppercase tracking-widest text-white shadow-lg">
+                  Pass
+                </div>
+              ) : null}
               {/* Top Media Preview / Inline Trailer */}
               <div className="relative aspect-video w-full bg-[#080908]">
                 {playingTrailerId === activeMovie.id && activeMovie.youtubeTrailerId ? (
@@ -867,8 +1075,9 @@ export function TonightMatcher({
                   <Link
                     href={moviePath(activeMovie.slug)}
                     target="_blank"
+                    rel="noopener noreferrer"
                     prefetch={false}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                    className="inline-flex min-h-10 items-center gap-1 text-xs font-semibold text-primary hover:underline"
                   >
                     <span>Full details</span>
                     <ExternalLink className="h-3.5 w-3.5" />
@@ -896,27 +1105,41 @@ export function TonightMatcher({
                 ) : null}
 
                 {/* Swipe Decision Buttons */}
-                <div className="mt-6 grid grid-cols-2 gap-3 border-t pt-5">
+                <div className="mt-5 flex items-center gap-2.5 border-t pt-4 sm:mt-6 sm:gap-3 sm:pt-5">
                   <button
                     type="button"
                     onClick={() => void handleDecision('pass')}
-                    className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-border bg-background px-4 py-3 text-sm font-semibold text-foreground transition hover:border-destructive/50 hover:text-destructive active:scale-[.98]"
+                    className="inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-border bg-background px-4 py-3 text-sm font-semibold text-foreground transition hover:border-destructive/50 hover:text-destructive active:scale-[.98]"
                   >
                     <X className="h-5 w-5" aria-hidden="true" />
                     <span>Skip / Pass</span>
                   </button>
+                  {!room && soloHistory.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={handleUndo}
+                      aria-label="Undo last swipe"
+                      title="Undo last swipe"
+                      className="grid h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-xl border bg-background text-muted-foreground transition hover:border-primary/50 hover:text-foreground active:scale-[.96]"
+                    >
+                      <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => void handleDecision('like')}
-                    className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-90 active:scale-[.98]"
+                    className="inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-90 active:scale-[.98]"
                   >
                     <Heart className="h-5 w-5 fill-current" aria-hidden="true" />
-                    <span>{room ? 'Like to Match' : 'Watch Tonight'}</span>
+                    <span>{room ? 'Like to Match' : 'Shortlist Pick'}</span>
                   </button>
                 </div>
-                <p className="mt-2.5 text-center text-[11px] text-muted-foreground">
+                <p className="mt-2.5 hidden text-center text-[11px] text-muted-foreground lg:block">
                   Tip: Use keyboard arrows <kbd className="rounded border px-1.5 py-0.5">←</kbd> Pass or{' '}
-                  <kbd className="rounded border px-1.5 py-0.5">→</kbd> Watch Tonight
+                  <kbd className="rounded border px-1.5 py-0.5">→</kbd> Shortlist Pick
+                </p>
+                <p className="mt-2 text-center text-[11px] text-muted-foreground lg:hidden">
+                  Swipe card left to pass or right to shortlist
                 </p>
               </div>
             </article>
@@ -932,8 +1155,8 @@ export function TonightMatcher({
                 {room
                   ? matches.length > 0
                     ? 'Pick one of your matches above or start a fresh room with new filters.'
-                    : 'Waiting for your partner to finish swiping—matches appear automatically above as soon as you both like the same title.'
-                  : 'Review your liked picks on the right, save favorites to your Watchlist, or shuffle a fresh deck.'}
+                    : 'Waiting for your partner to finish swiping. Matches appear automatically above as soon as you both like the same title.'
+                  : 'Review your shortlisted picks, save favorites to your Watchlist, or shuffle a fresh deck.'}
               </p>
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                 {room ? (
@@ -947,14 +1170,23 @@ export function TonightMatcher({
                     <span>Start New Match Room</span>
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => void fetchFilteredDeck()}
-                    className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90"
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                    <span>Shuffle 15 New Movies</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void fetchFilteredDeck()}
+                      className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      <span>Shuffle 15 New Movies</span>
+                    </button>
+                    <Link
+                      href={moodExitLink.href}
+                      prefetch={false}
+                      className="inline-flex min-h-11 items-center rounded-xl border bg-background px-4 py-2.5 text-sm font-semibold text-foreground transition hover:border-primary/50 hover:text-primary"
+                    >
+                      {moodExitLink.label} →
+                    </Link>
+                  </>
                 )}
               </div>
             </div>
@@ -962,7 +1194,7 @@ export function TonightMatcher({
         </div>
 
         {/* Right Sidebar: Shortlist / Likes */}
-        <aside className="rounded-2xl border bg-card/55 p-5">
+        <aside className="rounded-2xl border bg-card/55 p-5 lg:sticky lg:top-24 lg:self-start">
           <div className="mb-4 flex items-center justify-between gap-2">
             <h2 className="text-base font-semibold tracking-tight">
               {room ? 'Your Swiped Likes' : 'Tonight\u2019s Shortlist'}
@@ -990,65 +1222,83 @@ export function TonightMatcher({
             }
 
             return (
-              <ul className="space-y-3">
-                {pickedMovies.map((item) => (
-                  <li
-                    key={`pick-${item.id}`}
-                    className="flex items-center gap-3 rounded-xl border bg-background/80 p-2.5"
-                  >
-                    <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded-md bg-muted">
-                      {item.posterUrl ? (
-                        <Image
-                          src={item.posterUrl}
-                          alt={`${item.title}${item.releaseYear ? ` (${item.releaseYear})` : ''} official movie poster`}
-                          fill
-                          sizes="44px"
-                          className="object-cover"
-                        />
-                      ) : null}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <Link
-                        href={moviePath(item.slug)}
-                        prefetch={false}
-                        className="block truncate text-sm font-semibold text-foreground hover:text-primary"
-                      >
-                        {item.title}
-                      </Link>
-                      <p className="text-xs text-muted-foreground">
-                        {item.releaseYear || 'TBA'}
-                        {item.runtimeMinutes ? ` · ${item.runtimeMinutes}m` : ''}
-                        {item.voteAverage ? ` · ★ ${item.voteAverage.toFixed(1)}` : ''}
-                      </p>
-                      <div className="mt-1.5">
-                        <WatchlistButton
-                          variant="compact"
-                          movie={{
-                            id: item.id,
-                            tmdbId: item.tmdbId,
-                            slug: item.slug,
-                            title: item.title,
-                            posterUrl: item.posterUrl,
-                            releaseYear: item.releaseYear,
-                            runtimeMinutes: item.runtimeMinutes,
-                            voteAverage: item.voteAverage,
-                          }}
-                        />
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => handleSaveAllToWatchlist(pickedMovies)}
+                  className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/8 px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary/15"
+                >
+                  <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Save All ({pickedMovies.length}) to Watchlist</span>
+                </button>
+                <ul className="space-y-3">
+                  {pickedMovies.map((item) => (
+                    <li
+                      key={`pick-${item.id}`}
+                      className="flex items-center gap-3 rounded-xl border bg-background/80 p-2.5"
+                    >
+                      <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded-md bg-muted">
+                        {item.posterUrl ? (
+                          <Image
+                            src={item.posterUrl}
+                            alt={`${item.title}${item.releaseYear ? ` (${item.releaseYear})` : ''} official movie poster`}
+                            fill
+                            sizes="44px"
+                            className="object-cover"
+                          />
+                        ) : null}
                       </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          href={moviePath(item.slug)}
+                          prefetch={false}
+                          className="block truncate text-sm font-semibold text-foreground hover:text-primary"
+                        >
+                          {item.title}
+                        </Link>
+                        <p className="text-xs text-muted-foreground">
+                          {item.releaseYear || 'TBA'}
+                          {item.runtimeMinutes ? ` · ${item.runtimeMinutes}m` : ''}
+                          {item.voteAverage ? ` · ★ ${item.voteAverage.toFixed(1)}` : ''}
+                        </p>
+                        <div className="mt-1.5">
+                          <WatchlistButton
+                            variant="compact"
+                            movie={{
+                              id: item.id,
+                              tmdbId: item.tmdbId,
+                              slug: item.slug,
+                              title: item.title,
+                              posterUrl: item.posterUrl,
+                              releaseYear: item.releaseYear,
+                              runtimeMinutes: item.runtimeMinutes,
+                              voteAverage: item.voteAverage,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             );
           })()}
 
-          <div className="mt-5 border-t pt-4">
+          <div className="mt-5 flex flex-col gap-2 border-t pt-4">
             <Link
               href="/watchlist"
               prefetch={false}
-              className="inline-flex w-full items-center justify-center rounded-xl border bg-background px-4 py-2.5 text-xs font-semibold text-foreground transition hover:border-primary/50 hover:text-primary"
+              rel="nofollow"
+              className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border bg-background px-4 py-2.5 text-xs font-semibold text-foreground transition hover:border-primary/50 hover:text-primary"
             >
               Open Full Watchlist &amp; Share Link →
+            </Link>
+            <Link
+              href={moodExitLink.href}
+              prefetch={false}
+              className="inline-flex min-h-10 w-full items-center justify-center text-xs font-medium text-muted-foreground transition hover:text-primary"
+            >
+              {moodExitLink.label} →
             </Link>
           </div>
         </aside>

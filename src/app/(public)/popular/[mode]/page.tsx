@@ -80,16 +80,31 @@ function buildPopularFaqs(mode: PopularMode, topTitles: string[], total: number)
       },
     ];
   }
+  if (mode === 'highest-grossing') {
+    return [
+      {
+        question: 'Which movies are the highest-grossing at the worldwide box office?',
+        answer: sample
+          ? `Leading global box office earners tracked on MovieFlix include ${sample}, ranked by reported worldwide theatrical revenue across ${total.toLocaleString('en-US')} titles with verified box office totals.`
+          : 'This chart ranks theatrical releases by reported worldwide box office revenue with official YouTube trailers, budgets, and streaming guides.',
+      },
+      {
+        question: 'Are box office totals adjusted for inflation?',
+        answer:
+          'Figures represent nominal worldwide gross theatrical revenue reported at release without inflation adjustment, matching standard international box office charts.',
+      },
+    ];
+  }
   return [
     {
       question: 'What is the difference between Most Popular and Trending Today?',
       answer:
-        'Trending Today tracks fast-moving daily and weekly TMDB trending momentum, while Most Popular spans the entire catalog ranked by sustained audience interest with gentle freshness decay.',
+        'Trending Today tracks fast-moving daily and weekly audience momentum, while Most Popular spans the entire catalog ranked by sustained interest with gentle freshness decay.',
     },
     {
       question: 'Which films are most popular right now?',
       answer: sample
-        ? `Popular audience favorites right now include ${sample} across ${total.toLocaleString('en-US')} published catalog films.`
+        ? `Popular audience favorites right now include ${sample} across ${total.toLocaleString('en-US')} catalog films.`
         : 'Browse widely discovered blockbusters, new releases, and fan favorites with official YouTube trailers and streaming guides.',
     },
   ];
@@ -97,13 +112,14 @@ function buildPopularFaqs(mode: PopularMode, topTitles: string[], total: number)
 
 function buildPopularRelatedLinks(mode: PopularMode): RelatedGuideLink[] {
   const all: RelatedGuideLink[] = [
+    { href: '/in-theaters', label: 'Now Playing in Theaters' },
     { href: '/popular/trending', label: 'Trending Movies Today' },
     { href: '/popular/most-popular', label: 'Most Popular Movies' },
     { href: '/popular/top-rated', label: 'Top Rated Movies' },
+    { href: '/popular/highest-grossing', label: 'Highest-Grossing Box Office' },
     { href: '/popular/latest-releases', label: 'Latest Movie Releases' },
     { href: '/upcoming', label: 'Upcoming Release Calendar' },
     { href: '/tonight', label: 'What to Watch Tonight Picker' },
-    { href: '/decade/2020s', label: 'Best 2020s Movies' },
   ];
   return all.filter((link) => link.href !== `/popular/${mode}`).slice(0, 6);
 }
@@ -145,12 +161,14 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
           itemsPerPage: 24,
           orderBy: item.orderBy,
           ...(item.slug === 'latest-releases' ? { latestReleasesOnly: true } : {}),
+          ...(item.slug === 'highest-grossing' ? { minRevenue: 1 } : {}),
         });
   if (isPageOutOfRange(page, total, 24)) notFound();
   const titleBySlug: Record<string, string> = {
-    'most-popular': 'Most Popular Movies',
-    'top-rated': 'Top Rated Movies',
-    'latest-releases': 'Latest Movie Releases',
+    'most-popular': 'Most Popular Movies & Trailers',
+    'top-rated': 'Top Rated Movies of All Time',
+    'latest-releases': 'Latest Movie Releases & Trailers',
+    'highest-grossing': 'Highest-Grossing Box Office Movies',
   };
   return SeoService.generateMetadata('PopularCatalog', mode, {
     title: titleBySlug[item.slug] || `${item.label} Movies`,
@@ -178,10 +196,10 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
           ? 'Now playing in theaters'
           : 'Trending movies today';
 
-    const tabs: Array<{ id: TrendingWindow; href: string; label: string; icon: 'flame' | 'calendar' | 'sparkles'; enabled: boolean }> = [
-      { id: 'day', href: '/popular/trending', label: 'Trending Today', icon: 'flame', enabled: true },
+    const tabs: Array<{ id: TrendingWindow; href: string; label: string; icon: 'flame' | 'calendar' | 'sparkles'; enabled: boolean; canonicalLink?: boolean }> = [
+      { id: 'day', href: '/popular/trending', label: 'Trending Today', icon: 'flame', enabled: true, canonicalLink: true },
       { id: 'week', href: '/popular/trending?window=week', label: 'Trending This Week', icon: 'sparkles', enabled: true },
-      { id: 'theaters', href: '/popular/trending?window=theaters', label: 'In Theaters Now', icon: 'calendar', enabled: live.hasTheaters },
+      { id: 'theaters', href: '/in-theaters', label: 'In Theaters Now', icon: 'calendar', enabled: live.hasTheaters, canonicalLink: true },
     ];
 
     const headerControls = (
@@ -194,9 +212,9 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
               <Link
                 key={tab.id}
                 href={tab.href}
-                rel={tab.id === 'day' ? undefined : 'nofollow'}
+                rel={tab.canonicalLink ? undefined : 'nofollow'}
                 prefetch={false}
-                className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${
+                className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium transition-colors sm:min-h-10 ${
                   active
                     ? 'border-primary bg-primary text-primary-foreground shadow-sm'
                     : 'bg-card/60 text-foreground hover:border-primary/45 hover:text-primary'
@@ -218,7 +236,7 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
 
     return (
       <CatalogPage
-        eyebrow="Live TMDB Trending"
+        eyebrow="Live Trending Chart"
         title={heading}
         description={item.description}
         path="/popular/trending"
@@ -241,7 +259,6 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
           return `${rankLabel} Trending`;
         }}
         facts={[
-          { label: 'Source', value: 'Live TMDB Trending API' },
           { label: 'Refresh cadence', value: 'Every 6 hours' },
           { label: 'Last updated', value: formattedSync },
           { label: 'Chart size', value: `${live.total} verified titles` },
@@ -268,10 +285,12 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
           itemsPerPage,
           orderBy: item.orderBy,
           ...(item.slug === 'latest-releases' ? { latestReleasesOnly: true } : {}),
+          ...(item.slug === 'highest-grossing' ? { minRevenue: 1 } : {}),
         }),
     MovieService.getCatalogStats({
       ...(item.slug === 'latest-releases' ? { latestReleasesOnly: true } : {}),
       ...(item.slug === 'top-rated' ? { minimumVotes: 50 } : {}),
+      ...(item.slug === 'highest-grossing' ? { minRevenue: 1 } : {}),
     }),
     SeoRepository.getHomepageLastModified().catch(() => null),
   ]);

@@ -563,6 +563,7 @@ function scheduleSitemapWarmup(port) {
           // Unchanged movie shards and people-* shards keep their 6-hour disk snapshot.
           isHotShard =
             parsed.pathname === '/sitemaps/core' ||
+            parsed.pathname === '/sitemaps/guides' ||
             entry.loc === newestMovieShard ||
             modifiedRecently;
           if (isHotShard) hotShardsAttempted += 1;
@@ -613,6 +614,8 @@ function scheduleSitemapWarmup(port) {
   const warmCoreHubs = async () => {
     const corePaths = [
       '/',
+      '/in-theaters',
+      '/stats',
       '/upcoming',
       '/collections',
       '/studios',
@@ -624,6 +627,7 @@ function scheduleSitemapWarmup(port) {
       '/streaming',
       '/popular',
       '/llms.txt',
+      '/llms-full.txt',
       '/feed.xml',
     ];
     for (const p of corePaths) {
@@ -799,7 +803,7 @@ function scheduleSitemapWarmup(port) {
 }
 
 // 5. Periodic Async Disk Housekeeper (prevents cache bloat on small VPS/Pterodactyl disks)
-const ACTIVE_SITEMAP_PREFIX = 'v7-';
+const ACTIVE_SITEMAP_PREFIX = 'v8-';
 
 async function collectFilesRecursive(rootDir, maxDepth = 4, depth = 0, out = []) {
   if (depth > maxDepth) return out;
@@ -922,7 +926,7 @@ async function runDiskHousekeeping() {
   await pruneEmptyDirs(fetchCacheDir);
   await pruneEmptyDirs(imageCacheDir);
 
-  // 4. Prune obsolete sitemap snapshot versions (!= v7-*) and orphaned .tmp files
+  // 4. Prune obsolete sitemap snapshot versions (!= v8-*) and orphaned .tmp files
   const tmpCutoffMs = now - 30 * 60 * 1000;
   const sitemapDirs = Array.from(
     new Set(

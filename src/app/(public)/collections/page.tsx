@@ -126,7 +126,7 @@ export default async function CollectionsHubPage({ searchParams }: Props) {
           Explore chronological release orders, marathon runtimes, official trailers, and streaming guides for major movie franchises.
         </p>
         <p className="mt-4 text-sm text-muted-foreground">
-          <span className="font-semibold tabular-nums text-foreground">{total.toLocaleString()}</span>{' '}
+          <span className="font-semibold tabular-nums text-foreground">{total.toLocaleString('en-US')}</span>{' '}
           {total === 1 ? 'franchise guide' : 'franchise guides'}
         </p>
       </header>

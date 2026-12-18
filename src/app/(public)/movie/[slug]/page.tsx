@@ -43,6 +43,7 @@ import { extractYouTubeId } from '@/lib/utils/youtube';
 import { MovieFaqSection, MovieQuickAnswerBox } from '@/components/movie/MovieQuickFactsFaq';
 import {
   buildFaqJsonLd,
+  buildMovieMetaDescription,
   buildMovieQuickFactsAndFaq,
   buildRegionalStreamingSummary,
   extractUniqueProviders,
@@ -71,13 +72,32 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { movie, canonicalPath } = result;
   const year = movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null;
   const isUpcoming = isUpcomingReleaseDate(movie.releaseDate);
+  const { names: providerNames } = extractUniqueProviders(
+    movie.watchProviderLinks as any,
+    movie.watchProviders,
+  );
+  const leadActor = movie.people.find((p) => p.roleType === 'ACTOR')?.person?.name || null;
+  const metaDescription = buildMovieMetaDescription({
+    title: movie.title,
+    year,
+    releaseDate: movie.releaseDate,
+    isUpcoming,
+    runtimeMinutes: movie.runtimeMinutes,
+    voteAverage: movie.voteAverage,
+    voteCount: movie.voteCount,
+    leadCast: leadActor,
+    topProviders: providerNames,
+    synopsis: movie.synopsis,
+  });
+
   return SeoService.generateMetadata('Movie', movie.id, {
-    title: buildWatchMetaTitle(movie.title, year, { isUpcoming }),
+    title: buildWatchMetaTitle(movie.title, year, {
+      isUpcoming,
+      hasStreaming: providerNames.length > 0,
+    }),
     description: normalizeMetaDescription(
-      movie.synopsis,
-      isUpcoming
-        ? `Official trailer, release date, cast, and synopsis for ${movie.title}${year ? ` (${year})` : ''} on MovieFlix. Trailers only — find licensed theatrical and streaming details.`
-        : `Official trailer, cast, ratings, and licensed streaming guide for ${movie.title}${year ? ` (${year})` : ''} on MovieFlix.`,
+      metaDescription,
+      `Official trailer, cast, ratings, and licensed streaming guide for ${movie.title}${year ? ` (${year})` : ''} on MovieFlix.`,
     ),
     useRouteOpenGraphImage: true,
     path: canonicalPath,
@@ -411,13 +431,15 @@ export default async function MovieDetailPage({ params }: PageProps) {
 
   const schemaTrailers = activeYoutubeTrailers
     .slice(0, 4)
-    .map((trailer) =>
+    .map((trailer, index) =>
       trailerSchema({
+        ...(index === 0 ? { id: `${movieUrl}#trailer`, aboutId: `${movieUrl}#movie` } : {}),
         videoId: extractYouTubeId(trailer.sourceId),
         movieTitle: movie.title,
         year,
         title: trailer.title || `${movie.title} Official Trailer`,
         description,
+        backdropUrl: movie.backdropUrl,
         thumbnailUrl: trailer.thumbnailUrl,
         publishedDate: trailer.publishedDate,
         fallbackCreatedAt: trailer.createdAt ?? movie.createdAt,
@@ -430,11 +452,14 @@ export default async function MovieDetailPage({ params }: PageProps) {
   const fallbackTrailerNode =
     schemaTrailers.length === 0
       ? trailerSchema({
+          id: `${movieUrl}#trailer`,
+          aboutId: `${movieUrl}#movie`,
           videoId: youtubeId,
           movieTitle: movie.title,
           year,
           title: primaryTrailer?.title || `${movie.title} Official Trailer`,
           description,
+          backdropUrl: movie.backdropUrl,
           thumbnailUrl: primaryTrailer?.thumbnailUrl,
           publishedDate: primaryTrailer?.publishedDate,
           fallbackCreatedAt: primaryTrailer?.createdAt ?? movie.createdAt,
@@ -443,10 +468,14 @@ export default async function MovieDetailPage({ params }: PageProps) {
           inLanguage: movie.originalLanguage,
         })
       : undefined;
+  const primaryVideoGraphNode = schemaTrailers[0] || fallbackTrailerNode;
   const resolvedTrailerSchema =
     schemaTrailers.length > 1
       ? schemaTrailers
       : schemaTrailers[0] || fallbackTrailerNode;
+  const hasWatchProviders = Boolean(
+    movie.watchProviders || (movie.watchProviderLinks && movie.watchProviderLinks.length > 0),
+  );
 
   const syncedAtDate = movie.tmdbSyncedAt || movie.updatedAt;
   const syncedAtIso = syncedAtDate.toISOString();
@@ -542,6 +571,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
         keywords: movie.keywords.map(({ keyword }) => keyword.name).join(', ') || undefined,
         trailer: resolvedTrailerSchema,
       },
+      ...(primaryVideoGraphNode ? [primaryVideoGraphNode] : []),
       ...(faqSchema ? [faqSchema] : []),
     ],
   };
@@ -549,7 +579,19 @@ export default async function MovieDetailPage({ params }: PageProps) {
   return (
     <>
       <JsonLd data={jsonLd} />
-      <EntityViewTracker eventName="movie_view" entityId={movie.id} />
+      <EntityViewTracker
+        eventName="movie_view"
+        entityId={movie.id}
+        recentlyViewedMovie={{
+          id: movie.id,
+          slug: movie.slug,
+          title: movie.title,
+          posterUrl: movie.posterUrl,
+          releaseYear: year,
+          runtimeMinutes: movie.runtimeMinutes ?? null,
+          voteAverage: movie.voteAverage ?? null,
+        }}
+      />
 
       {/* Official Trailer Preview Section */}
       <section className="w-full bg-[#080908]">
@@ -580,13 +622,16 @@ export default async function MovieDetailPage({ params }: PageProps) {
           <div
             role="note"
             aria-label="Official trailer and non-hosting notice"
-            className="mt-3 flex flex-wrap items-center justify-between gap-2 border-y border-white/10 bg-white/[0.04] px-4 py-2.5 text-xs leading-relaxed text-white/75 sm:rounded-xl sm:border"
+            className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-y border-white/10 bg-white/[0.04] px-4 py-2 text-[11px] leading-relaxed text-white/75 sm:mt-3 sm:rounded-xl sm:border sm:py-2.5 sm:text-xs"
           >
             <p className="flex items-start gap-2">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary sm:h-4 sm:w-4" aria-hidden="true" />
               <span>
                 <strong className="font-semibold text-white">Official Trailer Preview Only:</strong>{' '}
-                MovieFlix is an informational movie database and does not host, upload, or stream full-length movies. Official trailers play directly via YouTube; use the licensed services listed below for full-film access.
+                MovieFlix is an informational movie database and does not host, upload, or stream full-length movies.{' '}
+                <span className="hidden sm:inline">
+                  Official trailers play directly via YouTube; use the licensed services listed below for full-film access.
+                </span>
               </span>
             </p>
             <Link
@@ -693,7 +738,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
                       <span className="tabular-nums">{movie.voteAverage.toFixed(1)}</span>
                       {movie.voteCount ? (
                         <span className="hidden text-xs font-normal text-muted-foreground sm:inline">
-                          ({movie.voteCount.toLocaleString()} votes)
+                          ({movie.voteCount.toLocaleString('en-US')} votes)
                         </span>
                       ) : null}
                     </div>
@@ -737,7 +782,16 @@ export default async function MovieDetailPage({ params }: PageProps) {
               </div>
             ) : null}
 
-            <div className="mt-4 flex flex-wrap items-start gap-2">
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {hasWatchProviders ? (
+                <a
+                  href="#watch-providers"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-90 active:scale-[.98]"
+                >
+                  <span>Streaming Options</span>
+                  <span aria-hidden="true">↓</span>
+                </a>
+              ) : null}
               <WatchlistButton
                 movie={{
                   id: movie.id,
@@ -750,6 +804,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
                   voteAverage: movie.voteAverage ?? null,
                 }}
               />
+              <ShareMovieButton title={movie.title} year={year} url={movieUrl} variant="inline" />
               <EmbedCodeButton
                 siteUrl={siteConfig.url}
                 slug={movie.slug}
@@ -757,8 +812,6 @@ export default async function MovieDetailPage({ params }: PageProps) {
                 year={year}
               />
             </div>
-
-            <ShareMovieButton title={movie.title} year={year} url={movieUrl} />
 
             <p className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
               <span>
@@ -803,7 +856,6 @@ export default async function MovieDetailPage({ params }: PageProps) {
                 {isUpcoming ? <Link href={year ? `/upcoming/${year}` : '/upcoming'} prefetch={false} className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 font-medium text-foreground transition hover:border-primary hover:text-primary">{year ? `Upcoming ${year} movies` : 'Upcoming releases'}</Link> : null}
                 {year ? <Link href={`/year/${year}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">More from {year}</Link> : null}
                 {matchingOrigins.map((origin) => <Link key={origin.slug} href={`/origin/${origin.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">{origin.label}</Link>)}
-                {hubLinks.slice(0, 4).map((hub) => <Link key={hub.slug} href={`/streaming/${hub.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">On {hub.name}</Link>)}
                 {matchedStudios.map((studio) => (
                   <Link key={studio.slug} href={`/studio/${studio.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">
                     {studio.name} movies
@@ -831,10 +883,13 @@ export default async function MovieDetailPage({ params }: PageProps) {
             />
           </div>
 
-          {/* Sidebar / Poster (Desktop Sticky Poster; Mobile/Tablet already shows compact poster above) */}
-          <aside aria-labelledby="movie-sidebar-heading" className="order-3 flex flex-col lg:col-start-1 lg:row-span-3 lg:row-start-1">
+          {/* Sidebar / Poster (Flows naturally on desktop so tall WatchProviders + ExtraInfo cards never trap below the fold) */}
+          <aside
+            aria-labelledby="movie-sidebar-heading"
+            className="order-3 flex flex-col lg:col-start-1 lg:row-span-3 lg:row-start-1"
+          >
             <h2 id="movie-sidebar-heading" className="sr-only">Movie details and streaming options</h2>
-            <div className="relative order-3 hidden aspect-[2/3] w-full overflow-hidden rounded-[1.35rem] shadow-2xl ring-1 ring-black/10 lg:block dark:ring-white/10">
+            <div className="relative hidden aspect-[2/3] w-full overflow-hidden rounded-[1.35rem] shadow-2xl ring-1 ring-black/10 lg:order-1 lg:block dark:ring-white/10">
               {movie.posterUrl ? (
                 <Image
                   src={movie.posterUrl}
@@ -851,7 +906,18 @@ export default async function MovieDetailPage({ params }: PageProps) {
               )}
             </div>
 
-            <div className="order-11 mt-4 sm:mt-5 lg:mt-6">
+            {hasWatchProviders && (
+              <div id="watch-providers" className="order-1 scroll-mt-24 lg:order-2 lg:mt-5">
+                <WatchProviders
+                  providers={movie.watchProviderLinks?.length ? undefined : movie.watchProviders}
+                  links={movie.watchProviderLinks as any}
+                  movieSlug={movie.slug}
+                  movieTitle={movie.title}
+                />
+              </div>
+            )}
+
+            <div className="order-2 mt-4 sm:mt-5 lg:order-3 lg:mt-6">
               <ResponsiveDetails label="More movie details">
                 {((movie.originalTitle && movie.originalTitle !== movie.title) ||
                   movie.mpaaRating ||
@@ -904,18 +970,6 @@ export default async function MovieDetailPage({ params }: PageProps) {
                 />
               </ResponsiveDetails>
             </div>
-
-            {(movie.watchProviders ||
-              (movie.watchProviderLinks && movie.watchProviderLinks.length > 0)) && (
-              <div id="watch-providers" className="order-4 mt-5 scroll-mt-24">
-                <WatchProviders
-                  providers={movie.watchProviderLinks?.length ? undefined : movie.watchProviders}
-                  links={movie.watchProviderLinks as any}
-                  movieSlug={movie.slug}
-                  movieTitle={movie.title}
-                />
-              </div>
-            )}
           </aside>
 
           {/* Main Content */}
@@ -1047,7 +1101,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
                       prefetch={false}
                       className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2 text-sm font-semibold text-primary transition hover:border-primary hover:bg-primary/10"
                     >
-                      <span>{cleanFranchiseName(c.collection.title)} — Watch Order</span>
+                      <span>{cleanFranchiseName(c.collection.title)}: Watch Order</span>
                       <span aria-hidden="true">→</span>
                     </Link>
                   ))}
@@ -1077,16 +1131,16 @@ export default async function MovieDetailPage({ params }: PageProps) {
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
               <div>
-                <p className="eyebrow mb-2">Keep exploring</p>
-                <h2 className="text-3xl font-semibold tracking-[-0.04em]">You may also like</h2>
+                <p className="eyebrow mb-2">Similar picks</p>
+                <h2 className="text-3xl font-semibold tracking-[-0.04em]">Movies similar to {movie.title}</h2>
               </div>
               {hasMoviesLikeGuide ? (
                 <Link
                   href={moviesLikePath(movie.slug)}
                   prefetch={false}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-primary/35 bg-primary/5 px-4 py-2 text-sm font-semibold text-primary transition hover:border-primary hover:bg-primary/10"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary/35 bg-primary/5 px-4 py-2 text-sm font-semibold text-primary transition hover:border-primary hover:bg-primary/10"
                 >
-                  <span>Full comparison: Movies like {movie.title}</span>
+                  <span>Compare all movies like {movie.title}</span>
                   <span aria-hidden="true">→</span>
                 </Link>
               ) : null}

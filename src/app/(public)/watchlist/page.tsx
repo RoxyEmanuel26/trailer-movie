@@ -22,7 +22,7 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
   return SeoService.generateMetadata('Page', 'watchlist', {
     title: isShared
       ? `Shared Watchlist (${sharedIds.length} ${sharedIds.length === 1 ? 'Film' : 'Films'})`
-      : 'My Movie Watchlist — Save & Share Trailers',
+      : 'My Movie Watchlist: Save & Share Trailers',
     description: isShared
       ? 'View a shared MovieFlix movie watchlist with official trailers, ratings, runtimes, and licensed streaming availability.'
       : 'Build your personal movie watchlist right in your browser with no account required and share curated picks via a single link.',
@@ -36,7 +36,14 @@ export default async function WatchlistPage({ searchParams }: PageProps) {
   const sharedIds = parseSharedWatchlistIds(query.ids);
   const isSharedView = sharedIds.length > 0;
 
-  const rawShared = isSharedView ? await MovieService.getSharedWatchlistMovies(sharedIds) : [];
+  const [rawShared, trendingResult] = await Promise.all([
+    isSharedView ? MovieService.getSharedWatchlistMovies(sharedIds) : Promise.resolve([]),
+    MovieService.getPublicCatalogPage({
+      page: 1,
+      itemsPerPage: 6,
+      orderBy: [{ popularity: 'desc' }, { releaseDate: 'desc' }, { id: 'asc' }],
+    }).catch(() => ({ data: [], total: 0 })),
+  ]);
   const sharedMovies: SharedWatchlistMovie[] = rawShared.map((movie) => ({
     id: movie.id,
     tmdbId: movie.tmdbId ?? null,
@@ -46,6 +53,17 @@ export default async function WatchlistPage({ searchParams }: PageProps) {
     releaseYear: movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null,
     runtimeMinutes: movie.runtimeMinutes ?? null,
     voteAverage: movie.voteAverage ?? null,
+  }));
+  const trendingMovies: SharedWatchlistMovie[] = trendingResult.data.map((movie) => ({
+    id: movie.id,
+    tmdbId: null,
+    slug: movie.slug,
+    title: movie.title,
+    posterUrl: movie.posterUrl,
+    releaseYear: movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null,
+    runtimeMinutes: movie.runtimeMinutes ?? null,
+    voteAverage: movie.voteAverage ?? null,
+    youtubeTrailerId: movie.youtubeTrailerId ?? null,
   }));
 
   const canonicalUrl = absoluteUrl('/watchlist');
@@ -106,6 +124,7 @@ export default async function WatchlistPage({ searchParams }: PageProps) {
 
       <WatchlistClient
         sharedMovies={sharedMovies}
+        trendingFallback={trendingMovies}
         isSharedView={isSharedView}
         siteUrl={siteConfig.url}
       />

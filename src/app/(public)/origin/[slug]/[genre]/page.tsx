@@ -4,6 +4,7 @@ import { CatalogPage } from '@/components/public/CatalogPage';
 import { GenreService } from '@/lib/services/GenreService';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
+import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { getOriginCatalogItem } from '@/lib/public-catalog';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
 import { catalogInsightFacts } from '@/lib/catalog-insights';
@@ -81,7 +82,7 @@ export default async function OriginGenrePage({ params, searchParams }: PageProp
   if (!currentPage) notFound();
 
   const itemsPerPage = 24;
-  const [{ data: movies, total }, stats, allGenres, facetGuides] = await Promise.all([
+  const [{ data: movies, total }, stats, allGenres, facetGuides, dbLastModified] = await Promise.all([
     MovieService.getPublicCatalogPage({
       page: currentPage,
       itemsPerPage,
@@ -97,6 +98,7 @@ export default async function OriginGenrePage({ params, searchParams }: PageProp
     }),
     GenreService.listGenres(),
     MovieService.getCachedIndexableFacetGuides().catch(() => null),
+    SeoRepository.getHomepageLastModified().catch(() => null),
   ]);
   if (total < MIN_VISIBLE_GUIDE_MOVIES || isPageOutOfRange(currentPage, total, itemsPerPage)) {
     notFound();
@@ -125,6 +127,7 @@ export default async function OriginGenrePage({ params, searchParams }: PageProp
       totalMovies={total}
       currentPage={currentPage}
       itemsPerPage={itemsPerPage}
+      dateModified={dbLastModified ? dbLastModified.toISOString() : null}
       breadcrumbs={[
         { name: 'Countries', path: '/countries' },
         { name: origin.label, path: `/origin/${origin.slug}` },
@@ -133,6 +136,8 @@ export default async function OriginGenrePage({ params, searchParams }: PageProp
         { label: 'Origin rule', value: `${origin.label} country or spoken language` },
         ...catalogInsightFacts(stats),
       ]}
+      showSummaryTable
+      summaryTableTitle={`Top ${Math.min(10, movies.length)} ${getOriginAdjective(origin)} ${genre.name} Movies`}
       relatedHeading={`More ${getOriginAdjective(origin)} movie genres`}
       relatedLinks={relatedLinks}
       faqs={guide.faqs}

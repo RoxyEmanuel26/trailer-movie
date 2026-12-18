@@ -10,14 +10,15 @@ import {
 } from '@/lib/studio-catalog';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   return SeoService.generateMetadata('Page', 'studios', {
-    title: 'Movies by Film Studio — A24, Pixar & More',
+    title: 'Movies by Film Studio: A24, Ghibli & Pixar',
     description:
-      'Browse movies from iconic US, European, and Asian studios including A24, Blumhouse, Pixar, BBC Film, StudioCanal, TOHO, and CJ ENM.',
+      'Browse movies from iconic US, European, and Asian studios including A24, Studio Ghibli, Blumhouse, Pixar, BBC Film, StudioCanal, TOHO, and CJ ENM.',
     path: '/studios',
   });
 }
@@ -45,6 +46,7 @@ export default async function StudiosHubPage() {
           'Curated index of iconic American, European, and Asian film production studios on MovieFlix.',
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
+        speakable: buildSpeakableJsonLd(),
         mainEntity: { '@id': `${canonicalUrl}#studios` },
       },
       {
@@ -95,8 +97,8 @@ export default async function StudiosHubPage() {
         <h1 className="text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
           Movies by Film Studio
         </h1>
-        <p className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
-          Explore catalogs from the world&apos;s most influential studios—from A24, Blumhouse, Pixar, and Warner Bros. to BBC Film, StudioCanal, Pathé, TOHO, CJ ENM, and Toei Animation.
+        <p data-speakable="summary" className="mt-4 max-w-[65ch] text-base leading-7 text-muted-foreground sm:text-lg">
+          Browse filmographies from the world&apos;s most influential production houses, from A24, Blumhouse, Pixar, and Warner Bros. to Studio Ghibli, BBC Film, StudioCanal, TOHO, and CJ ENM.
         </p>
       </header>
 

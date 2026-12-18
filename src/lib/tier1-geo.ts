@@ -69,7 +69,24 @@ export const TIER1_MULTI_COUNTRY_PLATFORM_SLUGS = [
   'paramount-plus',
   'hulu',
   'crunchyroll',
+  'tubi',
+  'pluto-tv',
+  'mubi',
+  'sky',
 ] as const;
+
+/**
+ * English-language Tier-1 markets eligible for Google-compliant reciprocal `hreflang`
+ * targeting across `/streaming/[slug]/in/[country]` territory pages.
+ */
+export const ENGLISH_TIER1_HREFLANG_BY_COUNTRY: Record<string, string> = {
+  US: 'en-US',
+  GB: 'en-GB',
+  CA: 'en-CA',
+  AU: 'en-AU',
+  NZ: 'en-NZ',
+  IE: 'en-IE',
+};
 
 export const MIN_INDEXABLE_TERRITORY_STREAMING_MOVIES = 40;
 

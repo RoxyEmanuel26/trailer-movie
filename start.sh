@@ -120,15 +120,28 @@ if [ -s "$ROOT/.next/.movieflix-file-manifest" ] && command -v node >/dev/null 2
   ' 2>/dev/null || true
 fi
 
-# Prune obsolete sitemap snapshot versions (!= v7-*) and orphaned .tmp files
+# Prune obsolete sitemap snapshot versions (!= v8-*) and orphaned .tmp files;
+# also invalidate v8-*.xml automatically whenever SITEMAP_* quality caps/thresholds change.
 CUSTOM_SM_DIR=""
+SITEMAP_CFG_HASH=""
 if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
   CUSTOM_SM_DIR="$(awk -F= '/^[[:space:]]*SITEMAP_CACHE_DIR=/{val=$2; gsub(/^[[:space:]"]*|[[:space:]"\r]*$/, "", val); print val; exit}' "$ENV_FILE" 2>/dev/null || true)"
+  if command -v sha256sum >/dev/null 2>&1; then
+    SITEMAP_CFG_HASH="$(grep -E '^[[:space:]]*SITEMAP_(MAX_|MOVIE_|PERSON_|MOVIES_LIKE_|SHORT_FILM_)' "$ENV_FILE" 2>/dev/null | tr -d '\r' | sort | sha256sum | awk '{print $1}')"
+  fi
 fi
 for SM_DIR in "$CUSTOM_SM_DIR" "$ROOT/.cache/sitemaps" "$ROOT/shared/sitemaps"; do
   if [ -n "$SM_DIR" ] && [ -d "$SM_DIR" ]; then
-    find "$SM_DIR" -maxdepth 1 -type f -name '*.xml' ! -name 'v7-*' -delete 2>/dev/null || true
+    find "$SM_DIR" -maxdepth 1 -type f -name '*.xml' ! -name 'v8-*' -delete 2>/dev/null || true
     find "$SM_DIR" -maxdepth 2 -type f -name '*.tmp' -delete 2>/dev/null || true
+    if [ -n "$SITEMAP_CFG_HASH" ]; then
+      PREV_SM_HASH="$(cat "$SM_DIR/.sitemap-config-hash" 2>/dev/null || true)"
+      if [ "$SITEMAP_CFG_HASH" != "$PREV_SM_HASH" ]; then
+        find "$SM_DIR" -maxdepth 1 -type f -name 'v8-*.xml' -delete 2>/dev/null || true
+        printf '%s\n' "$SITEMAP_CFG_HASH" > "$SM_DIR/.sitemap-config-hash" 2>/dev/null || true
+        echo "[MovieFlix] Sitemap thresholds changed; cleared stale v8 snapshots in $SM_DIR."
+      fi
+    fi
   fi
 done
 

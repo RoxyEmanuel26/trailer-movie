@@ -390,6 +390,9 @@ async function defaultRevalidateCatalog(paths: string[], refreshSitemaps: boolea
   safeRevalidate('/decade', 'layout');
   safeRevalidate('/feed.xml');
   safeRevalidate('/llms.txt');
+  safeRevalidate('/llms-full.txt');
+  safeRevalidate('/in-theaters');
+  safeRevalidate('/stats');
 
   for (const p of paths.slice(0, 250)) {
     if (isAllowedRevalidationPath(p)) {

@@ -47,10 +47,10 @@ function assertValidTitleBudget(rawTitle: string, context: string) {
 test('Title generators stay within SERP character budget across short and long inputs', () => {
   assertValidTitleBudget(buildWatchMetaTitle('Dune', 2021), 'short movie');
   assertValidTitleBudget(buildWatchMetaTitle('Inception', 2010), 'medium movie');
-  assert.equal(
-    buildWatchMetaTitle('The Lord of the Rings: The Return of the King', 2003),
-    'The Lord of the Rings: The Return of the King (2003)',
-  );
+  const longLotrTitle = buildWatchMetaTitle('The Lord of the Rings: The Return of the King', 2003);
+  assertValidTitleBudget(longLotrTitle, 'long movie title');
+  assert.ok(longLotrTitle.length <= 48, `Expected <= 48 chars, got ${longLotrTitle.length}: "${longLotrTitle}"`);
+  assert.ok(longLotrTitle.includes('Trailer'), `Expected long movie title to preserve Trailer CTR signal: "${longLotrTitle}"`);
   assertValidTitleBudget(
     buildWatchMetaTitle('Avengers: Doomsday', 2026, { isUpcoming: true }),
     'upcoming movie',

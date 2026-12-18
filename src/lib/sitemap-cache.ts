@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { serializeSitemap, serializeSitemapIndex, type SitemapEntry, type SitemapIndexItem } from './sitemap-xml';
 
 const DEFAULT_CACHE_DIR = path.join(process.cwd(), '.cache', 'sitemaps');
-export const SITEMAP_SNAPSHOT_VERSION = 'v7';
+export const SITEMAP_SNAPSHOT_VERSION = 'v8';
 export const STABLE_SITEMAP_SHARD_MAX_AGE_MS = 6 * 3_600_000;
 const inFlightSitemapGenerators = new Map<string, Promise<{ xml: string; stale: boolean }>>();
 
@@ -99,6 +99,7 @@ export interface WarmSitemapSnapshotsInput {
   getMoviePageCount: () => Promise<number>;
   getPersonPageCount: () => Promise<number>;
   getCoreEntries: () => Promise<SitemapEntry[]>;
+  getGuidesEntries?: () => Promise<SitemapEntry[]>;
   getMovieEntries: (page: number) => Promise<SitemapEntry[]>;
   getPersonEntries: (page: number) => Promise<SitemapEntry[]>;
   getMoviesLikePageCount?: () => Promise<number>;
@@ -111,9 +112,13 @@ export async function warmSitemapSnapshots(input: WarmSitemapSnapshotsInput) {
   const personPageCount = await input.getPersonPageCount();
   const moviesLikePageCount = input.getMoviesLikePageCount ? await input.getMoviesLikePageCount() : 0;
   const coreEntries = await input.getCoreEntries();
+  const guidesEntries = input.getGuidesEntries ? await input.getGuidesEntries() : [];
   const coreLastMod = coreEntries[0]?.lastModified;
   const items: SitemapIndexItem[] = [
     { url: `${baseUrl}/sitemaps/core`, ...(coreLastMod ? { lastModified: coreLastMod } : {}) },
+    ...(guidesEntries.length > 0
+      ? [{ url: `${baseUrl}/sitemaps/guides`, ...(coreLastMod ? { lastModified: coreLastMod } : {}) }]
+      : []),
   ];
   for (let page = 0; page < moviePageCount; page += 1) {
     const isHottestMovieShard = page === 0;
@@ -134,6 +139,9 @@ export async function warmSitemapSnapshots(input: WarmSitemapSnapshotsInput) {
 
   await writeSitemapSnapshot(sitemapSnapshotKey('sitemap-index'), serializeSitemapIndex(items));
   await writeSitemapSnapshot(sitemapSnapshotKey('core'), serializeSitemap(coreEntries));
+  if (guidesEntries.length > 0) {
+    await writeSitemapSnapshot(sitemapSnapshotKey('guides'), serializeSitemap(guidesEntries));
+  }
 
   for (let page = 0; page < moviePageCount; page += 1) {
     await writeSitemapSnapshot(

@@ -1,11 +1,18 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CatalogPage } from '@/components/public/CatalogPage';
+import { CatalogFilterBar } from '@/components/public/CatalogFilterBar';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
 import { catalogInsightFacts } from '@/lib/catalog-insights';
-import { buildUpcomingHubFaqs } from '@/lib/upcoming-guides';
+import {
+  buildUpcomingHubFaqs,
+  formatReleaseCountdown,
+  formatUpcomingDateShort,
+  formatUpcomingMonthName,
+  upcomingMonthPath,
+} from '@/lib/upcoming-guides';
 
 interface PageProps {
   params: Promise<{ year: string }>;
@@ -43,18 +50,19 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
 
   return SeoService.generateMetadata('UpcomingCatalog', rawYear, {
-    title: `Upcoming ${year} Movies & Official Trailers`,
-    description: `Watch official trailers for ${total.toLocaleString('en-US')} upcoming ${year} movies across the US, Europe, and Asia with release dates and cast.`,
+    title: `Upcoming ${year} Movies: Release Dates & Trailers`,
+    description: `Track ${total.toLocaleString('en-US')} upcoming ${year} theatrical releases with official YouTube trailers, confirmed dates, countdowns, and cast across the US, Europe & Asia.`,
     path: pagePath(`/upcoming/${year}`, page),
     indexable: total >= 3,
   });
 }
 
 export default async function UpcomingYearPage({ params, searchParams }: PageProps) {
-  const [{ year: rawYear }, query, upcomingYears] = await Promise.all([
+  const [{ year: rawYear }, query, upcomingYears, upcomingMonths] = await Promise.all([
     params,
     searchParams,
     MovieService.listUpcomingReleaseYears(),
+    MovieService.listUpcomingReleaseMonths().catch(() => []),
   ]);
   const year = Number(rawYear);
   if (
@@ -85,8 +93,49 @@ export default async function UpcomingYearPage({ params, searchParams }: PagePro
     ? stats.highlights.map((h) => h.title)
     : movies.slice(0, 4).map((m) => m.title);
 
+  const monthsInYear = upcomingMonths.filter((entry) => entry.year === year);
+
+  const headerControls = (
+    <CatalogFilterBar
+      rows={[
+        {
+          label: 'Year',
+          ariaLabel: 'Switch upcoming release year',
+          items: [
+            { href: '/upcoming', label: 'All Upcoming' },
+            ...upcomingYears.map((entry) => ({
+              href: `/upcoming/${entry.year}`,
+              label: `${entry.year}`,
+              active: entry.year === year,
+              count: entry.count,
+            })),
+          ],
+        },
+        ...(monthsInYear.length > 0
+          ? [
+              {
+                label: 'Month',
+                ariaLabel: `Browse ${year} upcoming releases by month`,
+                items: monthsInYear.map((entry) => ({
+                  href: upcomingMonthPath(entry.year, entry.month),
+                  label: formatUpcomingMonthName(entry.month),
+                  count: entry.count,
+                })),
+              },
+            ]
+          : []),
+      ]}
+    />
+  );
+
   const relatedLinks = [
     { href: '/upcoming', label: 'All Upcoming Movies' },
+    { href: '/in-theaters', label: 'Movies in Theaters Now' },
+    ...monthsInYear.slice(0, 6).map((entry) => ({
+      href: upcomingMonthPath(entry.year, entry.month),
+      label: `${formatUpcomingMonthName(entry.month)} ${entry.year} Releases`,
+      count: entry.count,
+    })),
     ...upcomingYears
       .filter((entry) => entry.year !== year)
       .map((entry) => ({
@@ -96,7 +145,6 @@ export default async function UpcomingYearPage({ params, searchParams }: PagePro
       })),
     { href: `/year/${year}`, label: `Complete ${year} Catalog` },
     { href: '/tonight', label: 'Movie Night Picker' },
-    { href: '/watchlist', label: 'My Watchlist' },
   ];
 
   const yearEntry = upcomingYears.find((entry) => entry.year === year);
@@ -105,18 +153,25 @@ export default async function UpcomingYearPage({ params, searchParams }: PagePro
     <CatalogPage
       eyebrow="Upcoming release calendar"
       title={`Upcoming ${year} Movies & Official Trailers`}
-      description={`Track ${total.toLocaleString('en-US')} upcoming ${year} theatrical releases with verified official YouTube trailers, release dates, synopses, and cast lists across the US, Europe, and Asia.`}
+      description={`Track ${total.toLocaleString('en-US')} upcoming ${year} theatrical releases ordered chronologically, with official YouTube trailers, release dates, countdowns, and confirmed cast.`}
       path={`/upcoming/${year}`}
       movies={movies}
       totalMovies={total}
       currentPage={currentPage}
       itemsPerPage={ITEMS_PER_PAGE}
+      itemListOrder="ascending"
+      getCardBadge={(movie) =>
+        formatReleaseCountdown(movie.releaseDate) || formatUpcomingDateShort(movie.releaseDate)
+      }
+      headerControls={headerControls}
       dateModified={yearEntry?.updatedAt ? yearEntry.updatedAt.toISOString() : undefined}
       breadcrumbs={[{ name: 'Upcoming Movies', path: '/upcoming' }]}
       facts={[
         { label: 'Release year', value: String(year) },
         ...catalogInsightFacts(stats),
       ]}
+      showSummaryTable
+      summaryTableTitle={`Next ${Math.min(10, movies.length)} Upcoming ${year} Movies`}
       relatedHeading="Explore upcoming & release guides"
       relatedLinks={relatedLinks}
       faqs={buildUpcomingHubFaqs({ total, year, highlights })}

@@ -50,6 +50,23 @@ export function getSitemapMoviesLikeMinVotes(): number {
   return Math.floor(parseNonNegativeEnvNumber('SITEMAP_MOVIES_LIKE_MIN_VOTES', 200));
 }
 
+/**
+ * Optional progressive unlocking caps for XML sitemaps (0 = uncapped).
+ * Set in production ENV during early GSC recovery (e.g. SITEMAP_MAX_MOVIES=2500)
+ * to keep Googlebot focused on highest-demand titles until indexation exceeds 50%.
+ */
+export function getSitemapMaxMovies(): number {
+  return Math.floor(parseNonNegativeEnvNumber('SITEMAP_MAX_MOVIES', 0));
+}
+
+export function getSitemapMaxPeople(): number {
+  return Math.floor(parseNonNegativeEnvNumber('SITEMAP_MAX_PEOPLE', 0));
+}
+
+export function getSitemapMaxMoviesLike(): number {
+  return Math.floor(parseNonNegativeEnvNumber('SITEMAP_MAX_MOVIES_LIKE', 0));
+}
+
 export interface PublicMovieIndexabilityInput {
   importQualityStatus?: string | null;
   voteCount?: number | null;

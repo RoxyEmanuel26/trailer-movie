@@ -7,6 +7,7 @@ export const MOVIES_LIKE_SITEMAP_PAGE_SIZE = 10_000;
 
 export interface SimilarMovieCandidateInput {
   id: string;
+  tmdbId?: number | null;
   title: string;
   slug: string;
   posterUrl: string | null;
@@ -17,6 +18,8 @@ export interface SimilarMovieCandidateInput {
   mpaaRating: string | null;
   voteAverage: number | null;
   voteCount?: number | null;
+  importQualityStatus?: string | null;
+  youtubeTrailerId?: string | null;
   genres: Array<{ genre: { name: string; slug: string } }>;
   keywords?: Array<{ keyword: { name: string } }>;
   directors?: string[];
@@ -150,27 +153,48 @@ export function buildMoviesLikeGuideContent(
       : topNames.join(' and ');
 
   const longTitle = `${count} Best Movies Like ${titleWithYear}`;
+  const numberedShortTitle = `${count} Movies Like ${source.title}`;
   const shortTitle = `Best Movies Like ${source.title}`;
   const metaTitle =
     longTitle.length <= 48
       ? longTitle
-      : shortTitle.length <= 48
-        ? shortTitle
-        : `Movies Like ${source.title.slice(0, 33).trimEnd()}…`;
+      : numberedShortTitle.length <= 48
+        ? numberedShortTitle
+        : shortTitle.length <= 48
+          ? shortTitle
+          : `Movies Like ${source.title.slice(0, 34).trimEnd()}…`;
+
+  const ratedPicks = analyzed.filter((item) => (item.movie.voteAverage ?? 0) > 0);
+  const highestRated = [...ratedPicks].sort(
+    (a, b) => (b.movie.voteAverage || 0) - (a.movie.voteAverage || 0),
+  )[0];
+  const avgPickScore =
+    ratedPicks.length > 0
+      ? (
+          ratedPicks.reduce((sum, item) => sum + (item.movie.voteAverage || 0), 0) /
+          ratedPicks.length
+        ).toFixed(1)
+      : null;
+
+  const compactTop2 = (() => {
+    const pair = topNames.slice(0, 2);
+    if (pair.length === 2 && pair[0].length + pair[1].length <= 36) {
+      return `${pair[0]} & ${pair[1]}`;
+    }
+    return pair[0] || '';
+  })();
+  const highestScoreBit =
+    highestRated?.movie.voteAverage ? ` (up to ${highestRated.movie.voteAverage.toFixed(1)}/10)` : '';
 
   const heading = `Movies Like ${source.title}`;
-  const metaDescription = topHighlightText
-    ? `Compare ${count} movies like ${titleWithYear}, including ${topHighlightText}. Check shared themes, runtimes, ratings, official trailers, and streaming.`
-    : `Discover ${count} movies like ${titleWithYear} with official trailers, audience ratings, runtime deltas, and licensed streaming guides on MovieFlix.`;
+  const metaDescription = compactTop2
+    ? `Loved ${source.title}? Compare ${count} similar movies led by ${compactTop2}${highestScoreBit}. Side-by-side themes, runtimes, trailers & streaming.`
+    : `Loved ${source.title}? Compare ${count} audience-matched movies with shared themes, runtime deltas, ratings, official trailers & streaming guides.`;
 
   const primaryGenres = source.genres.slice(0, 3).map((g) => g.genre.name.toLowerCase()).join(', ');
   const intro =
-    `If you enjoyed ${titleWithYear}${primaryGenres ? ` for its ${primaryGenres} storytelling` : ''}, these ${count} audience-matched recommendations deliver a similar tone, pacing, or thematic hook.` +
+    `If you enjoyed ${titleWithYear}${primaryGenres ? ` for its ${primaryGenres} storytelling` : ''}, these ${count} audience-matched recommendations${avgPickScore ? ` (averaging ${avgPickScore}/10)` : ''} deliver a similar tone, pacing, or thematic hook.` +
     `${topHighlightText ? ` Standout picks include ${topHighlightText}.` : ''} Compare shared themes, runtimes, ratings, and regional streaming options below.`;
-
-  const highestRated = [...analyzed]
-    .filter((item) => (item.movie.voteAverage ?? 0) > 0)
-    .sort((a, b) => (b.movie.voteAverage || 0) - (a.movie.voteAverage || 0))[0];
 
   const shortestPick = [...analyzed]
     .filter((item) => (item.movie.runtimeMinutes ?? 0) >= 60)
@@ -184,7 +208,7 @@ export function buildMoviesLikeGuideContent(
   if (topHighlightText) {
     faqs.push({
       question: `What are the best movies like ${source.title}?`,
-      answer: `Top audience-matched movies similar to ${titleWithYear} include ${topHighlightText}. Each recommendation on this MovieFlix guide includes shared genre and theme overlaps, runtime comparisons, and an official trailer.`,
+      answer: `Top audience-matched movies similar to ${titleWithYear} include ${topHighlightText}. Each recommendation includes shared genre and theme overlaps, runtime comparisons, and an official YouTube trailer.`,
     });
   }
   if (highestRated && highestRated.movie.voteAverage) {
@@ -194,15 +218,20 @@ export function buildMoviesLikeGuideContent(
     });
   }
   if (shortestPick && shortestPick.movie.runtimeMinutes) {
+    const isActuallyShorter = Boolean(
+      source.runtimeMinutes && shortestPick.movie.runtimeMinutes < source.runtimeMinutes,
+    );
     faqs.push({
-      question: `What is a shorter movie like ${source.title} to watch tonight?`,
+      question: isActuallyShorter
+        ? `What is a shorter movie like ${source.title} to watch tonight?`
+        : `What is the shortest movie like ${source.title}?`,
       answer: `${shortestPick.movie.title}${shortestPick.year ? ` (${shortestPick.year})` : ''} is the tightest pick on this list at ${shortestPick.movie.runtimeMinutes} minutes${source.runtimeMinutes ? ` compared to ${source.title}'s ${source.runtimeMinutes}-minute runtime` : ''}.`,
     });
   }
   if (streamingProviders.length > 0) {
     faqs.push({
       question: `Which platforms stream movies like ${source.title}?`,
-      answer: `Across our recommended list, titles are listed across licensed services such as ${streamingProviders.join(', ')} depending on your region. Open any movie page to inspect live country-specific streaming, rental, and purchase options.`,
+      answer: `Across our recommended list, titles are carried by licensed services such as ${streamingProviders.join(', ')} depending on your country. Open any movie page to verify regional subscription, rental, and purchase options.`,
     });
   }
 

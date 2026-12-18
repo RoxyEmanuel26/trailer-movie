@@ -531,11 +531,11 @@ test('Phase 2 SEO: upcoming countdown, watch SERP title, and upcoming FAQ work a
 
   assert.equal(
     buildWatchMetaTitle('Avengers: Doomsday', 2026, { isUpcoming: true }),
-    'Avengers: Doomsday (2026) Official Trailer',
+    'Avengers: Doomsday (2026): Trailer & Date',
   );
   assert.equal(
     buildWatchMetaTitle('Inception', 2010, { isUpcoming: false }),
-    'Inception (2010) Trailer, Cast & Streaming',
+    'Inception (2010): Trailer, Cast & Streaming',
   );
 
   const aeo = buildMovieQuickFactsAndFaq({
@@ -822,7 +822,7 @@ test('Anti-DMCA False-Positive Hardening: /movie/ route, zero WatchAction, clean
   const tonightSrc = readFileSync(path.resolve('src/app/(public)/tonight/page.tsx'), 'utf8');
   assert.doesNotMatch(tonightSrc, /Free Movie/i, '/tonight must not use "Free Movie" piracy trigger');
 
-  assert.equal(SITEMAP_SNAPSHOT_VERSION, 'v7');
+  assert.equal(SITEMAP_SNAPSHOT_VERSION, 'v8');
 });
 
 test('OG Image Hardening: sanitizeOgText eliminates opentype.js lookupType 5 substFormat 3 scripts and all 7 OG routes use renderSafeOgImage', () => {
@@ -1339,7 +1339,7 @@ test('Waves 1-5 TMDB API Efficiency, Trending Hub, Rich SEO, Decade Guides, Quic
   assert.match(popularOgSrc, /sanitizeOgText/);
 
   // Wave 3 & Anti-DMCA compliance across all new/modified public surfaces
-  const quickModalSrc = readFileSync(path.resolve('src/components/public/QuickTrailerButton.tsx'), 'utf8');
+  const quickModalSrc = readFileSync(path.resolve('src/components/public/QuickTrailerModalProvider.tsx'), 'utf8');
   assert.match(quickModalSrc, /Official Trailer Preview · YouTube/);
   assert.match(quickModalSrc, /not full movie/i);
   assert.doesNotMatch(quickModalSrc, /WatchAction|watch free|stream free/i);
@@ -1367,9 +1367,10 @@ test('Waves 1-5 TMDB API Efficiency, Trending Hub, Rich SEO, Decade Guides, Quic
   // Wave 5: Multi-entity Cmd+K search & Trending Now Tonight preset
   assert.ok(TONIGHT_MOODS.some((m) => m.id === 'trending'), 'TONIGHT_MOODS must include trending preset');
   const navSearchSrc = readFileSync(path.resolve('src/components/public/NavbarSearch.tsx'), 'utf8');
+  const navbarSrc = readFileSync(path.resolve('src/components/public/Navbar.tsx'), 'utf8');
   assert.match(navSearchSrc, /\/api\/trending/);
-  assert.match(navSearchSrc, /STREAMING_CATALOG/);
-  assert.match(navSearchSrc, /DECADE_CATALOG/);
+  assert.match(navbarSrc, /STREAMING_CATALOG/);
+  assert.match(navbarSrc, /DECADE_CATALOG/);
   assert.match(navSearchSrc, /ArrowDown/);
 });
 
@@ -1454,7 +1455,7 @@ test('Waves 1-5 TMDB Efficiency, Live Trending Hub, SEO Perfection, Quick Traile
   assert.match(homeRepoSrc, /viewAllLink:\s*'\/popular\/trending'/);
   assert.match(homeRepoSrc, /viewAllLink = '\/upcoming'/);
 
-  const quickTrailerSrc = readFileSync(path.resolve('src/components/public/QuickTrailerButton.tsx'), 'utf8');
+  const quickTrailerSrc = readFileSync(path.resolve('src/components/public/QuickTrailerModalProvider.tsx'), 'utf8');
   assert.match(quickTrailerSrc, /Official Trailer Preview/);
   assert.match(quickTrailerSrc, /Promotional trailer only/);
   assert.doesNotMatch(quickTrailerSrc, /WatchAction|watch free|watch online|stream free/i);
@@ -1468,8 +1469,9 @@ test('Waves 1-5 TMDB Efficiency, Live Trending Hub, SEO Perfection, Quick Traile
   assert.match(llmsSrc, /\/decade\//);
 
   const searchSrc = readFileSync(path.resolve('src/components/public/NavbarSearch.tsx'), 'utf8');
+  const navShellSrc = readFileSync(path.resolve('src/components/public/Navbar.tsx'), 'utf8');
   assert.match(searchSrc, /\/api\/trending/);
-  assert.match(searchSrc, /DECADE_CATALOG/);
+  assert.match(navShellSrc, /DECADE_CATALOG/);
 });
 
 test('3 GiB Disk Quota Protection: memory-only ISR (isrFlushToDisk: false), bounded 64 MB RAM cache, route-cache cleanup & pack exclusion', () => {

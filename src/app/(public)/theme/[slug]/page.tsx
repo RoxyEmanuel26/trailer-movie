@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { CatalogPage } from '@/components/public/CatalogPage';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
+import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import {
   buildThemeFaqs,
   getThemeBySlug,
@@ -56,7 +57,7 @@ export default async function ThemeDetailPage({ params, searchParams }: PageProp
   const currentPage = parseStrictPage(query.page);
   if (!currentPage) notFound();
 
-  const [{ data: movies, total }, stats, themeCounts] = await Promise.all([
+  const [{ data: movies, total }, stats, themeCounts, dbLastModified] = await Promise.all([
     MovieService.getPublicCatalogPage({
       page: currentPage,
       itemsPerPage: ITEMS_PER_PAGE,
@@ -65,6 +66,7 @@ export default async function ThemeDetailPage({ params, searchParams }: PageProp
     }),
     MovieService.getCatalogStats({ keywordTmdbIds: theme.keywordTmdbIds }),
     MovieService.countThemeGroups(THEME_CATALOG),
+    SeoRepository.getHomepageLastModified().catch(() => null),
   ]);
   if (isPageOutOfRange(currentPage, total, ITEMS_PER_PAGE)) notFound();
 
@@ -85,7 +87,7 @@ export default async function ThemeDetailPage({ params, searchParams }: PageProp
       count: themeCounts.get(t.slug) || 0,
     }));
 
-  const dynamicDescription = `${theme.description} Explore ${total.toLocaleString('en-US')} published ${theme.label.toLowerCase()}${highlights.length > 0 ? `, led by ${highlights.slice(0, 3).join(', ')}` : ''}.`;
+  const dynamicDescription = `${theme.description} Explore ${total.toLocaleString('en-US')} ${theme.label.toLowerCase()}${highlights.length > 0 ? `, led by ${highlights.slice(0, 3).join(', ')}` : ''}.`;
 
   return (
     <CatalogPage
@@ -97,6 +99,7 @@ export default async function ThemeDetailPage({ params, searchParams }: PageProp
       totalMovies={total}
       currentPage={currentPage}
       itemsPerPage={ITEMS_PER_PAGE}
+      dateModified={dbLastModified ? dbLastModified.toISOString() : null}
       breadcrumbs={[{ name: 'Movie Themes', path: '/themes' }]}
       facts={[
         { label: 'Theme', value: theme.label },

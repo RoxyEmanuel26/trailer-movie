@@ -4,17 +4,50 @@ import * as React from 'react';
 import Link from 'next/link';
 import { ArrowRight, ChevronDown, Sparkles } from 'lucide-react';
 import { usePathname } from 'next/navigation';
-import { ORIGIN_CATALOG, POPULAR_CATALOG } from '@/lib/public-catalog';
-import { STREAMING_CATALOG } from '@/lib/streaming-catalog';
-import { DECADE_CATALOG } from '@/lib/decade-catalog';
+
+export interface NavCatalogLink {
+  slug: string;
+  label: string;
+  href: string;
+}
 
 interface BrowseNavProps {
   genres: Array<{ id: string; name: string; slug: string }>;
   years: number[];
+  popularItems: NavCatalogLink[];
+  decadeItems: NavCatalogLink[];
+  originItems: NavCatalogLink[];
+  streamingItems: NavCatalogLink[];
 }
 
 function isPathActive(pathname: string, prefixes: string[]) {
   return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
+export function TabletQuickNav() {
+  const pathname = usePathname();
+  const items = [
+    { href: '/popular/trending', label: 'Trending', active: pathname === '/popular/trending' },
+    { href: '/in-theaters', label: 'Theaters', active: pathname === '/in-theaters' },
+    { href: '/streaming', label: 'Streaming', active: isPathActive(pathname, ['/streaming']) },
+    { href: '/tonight', label: 'Picker', active: pathname === '/tonight' },
+  ];
+
+  return (
+    <nav aria-label="Tablet quick navigation" className="hidden min-w-0 items-center gap-0.5 md:flex lg:hidden">
+      {items.map((item) => (
+        <Link
+          key={item.href}
+          href={item.href}
+          prefetch={false}
+          aria-current={item.active ? 'page' : undefined}
+          className="nav-link whitespace-nowrap shrink-0 px-2.5 text-[13px]"
+        >
+          {item.label}
+        </Link>
+      ))}
+    </nav>
+  );
 }
 
 interface NavDropdownProps {
@@ -83,7 +116,14 @@ function NavDropdown({
   );
 }
 
-export function BrowseNav({ genres, years }: BrowseNavProps) {
+export function BrowseNav({
+  genres,
+  years,
+  popularItems,
+  decadeItems,
+  originItems,
+  streamingItems,
+}: BrowseNavProps) {
   const pathname = usePathname();
   const navRef = React.useRef<HTMLElement>(null);
   const [openMenu, setOpenMenu] = React.useState<string | null>(null);
@@ -117,14 +157,12 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
     setOpenMenu((current) => (current === menu ? null : menu));
   };
 
-  // Close immediately on page navigation without useEffect setState
   const [prevPathname, setPrevPathname] = React.useState(pathname);
   if (prevPathname !== pathname) {
     setPrevPathname(pathname);
     setOpenMenu(null);
   }
 
-  // Close when clicking outside nav
   React.useEffect(() => {
     const closeFromOutside = (event: PointerEvent) => {
       if (!navRef.current?.contains(event.target as Node)) {
@@ -157,13 +195,13 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
       </Link>
 
       <Link
-        href="/movies"
+        href="/in-theaters"
         prefetch={false}
         className="nav-link"
-        aria-current={pathname === '/movies' ? 'page' : undefined}
+        aria-current={pathname === '/in-theaters' ? 'page' : undefined}
         onPointerEnter={() => handleClose(0)}
       >
-        Movies
+        In Theaters
       </Link>
 
       <Link
@@ -180,7 +218,7 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
       <NavDropdown
         menu="browse"
         label="Browse"
-        active={isPathActive(pathname, ['/genres', '/genre', '/popular', '/countries', '/origin', '/years', '/year', '/decade'])}
+        active={isPathActive(pathname, ['/movies', '/genres', '/genre', '/popular', '/countries', '/origin', '/years', '/year', '/decade'])}
         openMenu={openMenu}
         panelClassName="left-0 lg:-left-24 xl:left-0 w-[min(48rem,calc(100vw-2rem))]"
         onOpen={handleOpen}
@@ -188,7 +226,6 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
         onClose={handleClose}
       >
         <div className="nav-dropdown-surface grid grid-cols-12 gap-5 p-4">
-          {/* Column 1: Genres */}
           <div className="col-span-5">
             <div className="flex items-center justify-between px-2 pb-2">
               <p className="nav-dropdown-label">Genres</p>
@@ -202,7 +239,7 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
               </Link>
             </div>
             <div className="grid grid-cols-2 gap-0.5">
-              {genres.slice(0, 12).map((genre) => (
+              {genres.slice(0, 10).map((genre) => (
                 <Link
                   key={genre.id}
                   href={`/genre/${genre.slug}`}
@@ -214,9 +251,18 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
                 </Link>
               ))}
             </div>
+            <div className="mt-2.5 border-t border-border/60 pt-2.5">
+              <Link
+                href="/movies"
+                prefetch={false}
+                onClick={() => handleClose(0)}
+                className="nav-dropdown-item font-semibold text-primary"
+              >
+                Browse all 80,000+ movies →
+              </Link>
+            </div>
           </div>
 
-          {/* Column 2: Rankings & Decades/Years */}
           <div className="col-span-4 border-l border-border/65 pl-4">
             <div className="flex items-center justify-between px-2 pb-2">
               <p className="nav-dropdown-label">Rankings</p>
@@ -230,10 +276,10 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
               </Link>
             </div>
             <div className="grid grid-cols-1 gap-0.5">
-              {POPULAR_CATALOG.map((item) => (
+              {popularItems.map((item) => (
                 <Link
                   key={item.slug}
-                  href={`/popular/${item.slug}`}
+                  href={item.href}
                   prefetch={false}
                   onClick={() => handleClose(0)}
                   className="nav-dropdown-item"
@@ -256,15 +302,15 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
                 </Link>
               </div>
               <div className="grid grid-cols-3 gap-1">
-                {DECADE_CATALOG.slice(0, 6).map((decade) => (
+                {decadeItems.map((decade) => (
                   <Link
                     key={decade.slug}
-                    href={`/decade/${decade.slug}`}
+                    href={decade.href}
                     prefetch={false}
                     onClick={() => handleClose(0)}
                     className="rounded-lg px-2 py-1.5 text-center text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
                   >
-                    {decade.shortLabel}
+                    {decade.label}
                   </Link>
                 ))}
               </div>
@@ -284,7 +330,6 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
             </div>
           </div>
 
-          {/* Column 3: Countries & Languages */}
           <div className="col-span-3 border-l border-border/65 pl-4">
             <div className="flex items-center justify-between px-2 pb-2">
               <p className="nav-dropdown-label">Countries</p>
@@ -298,15 +343,15 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
               </Link>
             </div>
             <div className="grid grid-cols-1 gap-0.5">
-              {ORIGIN_CATALOG.slice(0, 9).map((item) => (
+              {originItems.map((item) => (
                 <Link
                   key={item.slug}
-                  href={`/origin/${item.slug}`}
+                  href={item.href}
                   prefetch={false}
                   onClick={() => handleClose(0)}
                   className="nav-dropdown-item truncate"
                 >
-                  {item.label.split(' / ')[0]}
+                  {item.label}
                 </Link>
               ))}
             </div>
@@ -362,10 +407,10 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
           <div className="border-t border-border/65 pt-2.5">
             <p className="nav-dropdown-label px-3 pb-1.5">Licensed Streaming Platforms</p>
             <div className="grid grid-cols-3 gap-0.5">
-              {STREAMING_CATALOG.slice(0, 12).map((item) => (
+              {streamingItems.map((item) => (
                 <Link
                   key={item.slug}
-                  href={`/streaming/${item.slug}`}
+                  href={item.href}
                   prefetch={false}
                   onClick={() => handleClose(0)}
                   className="nav-dropdown-item"
@@ -382,7 +427,7 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
       <NavDropdown
         menu="explore"
         label="Explore"
-        active={isPathActive(pathname, ['/tonight', '/themes', '/theme', '/studios', '/studio', '/collections', '/collection', '/movies/under-90-minutes', '/movies/under-2-hours'])}
+        active={isPathActive(pathname, ['/tonight', '/stats', '/themes', '/theme', '/studios', '/studio', '/collections', '/collection', '/movies/under-90-minutes', '/movies/under-2-hours', '/movies/over-150-minutes', '/movies/pg-13', '/movies/r-rated', '/movies/family-friendly'])}
         openMenu={openMenu}
         panelClassName="right-0 xl:left-0 xl:right-auto w-[min(37rem,calc(100vw-2rem))]"
         onOpen={handleOpen}
@@ -390,7 +435,6 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
         onClose={handleClose}
       >
         <div className="nav-dropdown-surface space-y-3">
-          {/* Featured Movie Night Picker Spotlight */}
           <Link
             href="/tonight"
             prefetch={false}
@@ -402,9 +446,9 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <p className="text-sm font-semibold text-foreground">Movie Night Picker</p>
+                <p className="text-sm font-semibold text-foreground">30-Sec Movie Picker</p>
                 <p className="text-xs text-muted-foreground">
-                  Pick by mood, runtime, and licensed platform in seconds.
+                  Pick solo or swipe live with your partner by mood, runtime &amp; platform.
                 </p>
               </div>
             </div>
@@ -416,7 +460,7 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
 
           <div>
             <div className="flex items-center justify-between px-3 pb-1.5">
-              <p className="nav-dropdown-label">Themes, tropes &amp; watch guides</p>
+              <p className="nav-dropdown-label">Guides, themes &amp; cinema stats</p>
               <Link
                 href="/themes"
                 prefetch={false}
@@ -429,17 +473,17 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
             <div className="grid grid-cols-3 gap-0.5">
               {[
                 { href: '/collections', label: 'Franchises in Order' },
+                { href: '/stats', label: 'Cinema Data Report' },
                 { href: '/movies/under-90-minutes', label: 'Under 90 Minutes' },
                 { href: '/movies/under-2-hours', label: 'Under 2 Hours' },
+                { href: '/movies/pg-13', label: 'Best PG-13 Movies' },
+                { href: '/movies/family-friendly', label: 'Family (G & PG)' },
+                { href: '/theme/halloween', label: 'Halloween Movies' },
                 { href: '/theme/christmas', label: 'Christmas Movies' },
                 { href: '/theme/time-travel', label: 'Time Travel' },
                 { href: '/theme/based-on-true-story', label: 'True Stories' },
-                { href: '/theme/based-on-a-book', label: 'Based on a Book' },
-                { href: '/theme/found-footage', label: 'Found Footage' },
-                { href: '/theme/psychological-thriller', label: 'Psych Thriller' },
                 { href: '/theme/plot-twist', label: 'Plot Twist' },
                 { href: '/theme/anime', label: 'Anime Movies' },
-                { href: '/theme/heist', label: 'Heist Movies' },
               ].map((item) => (
                 <Link
                   key={item.href}
@@ -469,10 +513,10 @@ export function BrowseNav({ genres, years }: BrowseNavProps) {
             <div className="grid grid-cols-3 gap-0.5">
               {[
                 { href: '/studio/a24', label: 'A24' },
+                { href: '/studio/studio-ghibli', label: 'Studio Ghibli' },
                 { href: '/studio/blumhouse', label: 'Blumhouse' },
-                { href: '/studio/marvel-studios', label: 'Marvel Studios' },
                 { href: '/studio/pixar', label: 'Pixar' },
-                { href: '/studio/warner-bros', label: 'Warner Bros.' },
+                { href: '/studio/syncopy', label: 'Syncopy' },
                 { href: '/studio/bbc-film', label: 'BBC Film' },
                 { href: '/studio/studiocanal', label: 'StudioCanal' },
                 { href: '/studio/toho', label: 'TOHO' },

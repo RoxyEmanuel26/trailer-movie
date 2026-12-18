@@ -79,7 +79,7 @@ export function MovieCard({
 
         {/* Optional Left Badge (e.g. #1 rank or upcoming countdown) */}
         {badge ? (
-          <div className="pointer-events-none absolute left-2 top-2 z-10 rounded-lg bg-primary/95 px-2 py-0.5 text-[11px] font-bold tracking-tight text-primary-foreground shadow-sm backdrop-blur-md sm:left-2.5 sm:top-2.5 sm:py-1">
+          <div className="pointer-events-none absolute left-2 top-2 z-10 max-w-[calc(100%-4.75rem)] truncate rounded-lg bg-primary/95 px-2 py-0.5 text-[11px] font-bold tracking-tight text-primary-foreground shadow-sm backdrop-blur-md sm:left-2.5 sm:top-2.5 sm:py-1">
             {badge}
           </div>
         ) : null}

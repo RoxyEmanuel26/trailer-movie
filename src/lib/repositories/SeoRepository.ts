@@ -3,7 +3,13 @@ import { prisma } from '../prisma';
 import { DbClient } from './base.types';
 import { runReadOnlyCatalogTransaction } from './MovieRepository';
 import { getTmdbTrendingRankMap, readCachedTmdbTrendingFetchedAt } from '../tmdb/trending';
-import { getSitemapMovieThresholds } from '../seo-indexability';
+import { getSitemapMaxMovies, getSitemapMovieThresholds } from '../seo-indexability';
+import { createMemoryCache } from '../memory-cache';
+
+const homepageLastModifiedCache = createMemoryCache<Date | undefined>({
+  maxEntries: 2,
+  ttlMs: 5 * 60_000,
+});
 
 export class SeoRepository {
   static async listSitemapOverrides(db: DbClient = prisma) {
@@ -153,7 +159,9 @@ export class SeoRepository {
         `),
       { timeoutSec: 45, workMemMb: 16 },
     );
-    return Number(rows[0]?.count || 0);
+    const rawCount = Number(rows[0]?.count || 0);
+    const maxMovies = getSitemapMaxMovies();
+    return maxMovies > 0 ? Math.min(rawCount, maxMovies) : rawCount;
   }
 
   static async listMovieSitemapShardStats(pageSize = 10_000, db: DbClient = prisma) {
@@ -163,19 +171,27 @@ export class SeoRepository {
       ? Prisma.sql`AND "id" NOT IN (${Prisma.join(excluded)})`
       : Prisma.empty;
     const demandClause = this.buildSitemapMovieDemandClause();
+    const maxMovies = getSitemapMaxMovies();
+    const limitClause = maxMovies > 0 ? Prisma.sql`LIMIT ${maxMovies}` : Prisma.empty;
     const rows = await runReadOnlyCatalogTransaction(
       db,
       (runner) =>
         runner.$queryRaw<Array<{ shard: number; count: number; lastModified: Date | null }>>(Prisma.sql`
-          WITH ranked AS (
+          WITH top_movies AS (
             SELECT "updatedAt",
-                   ((ROW_NUMBER() OVER (ORDER BY "popularity" DESC, "voteCount" DESC, "id" ASC) - 1) / ${safeSize})::int AS shard
+                   ROW_NUMBER() OVER (ORDER BY "popularity" DESC, "voteCount" DESC, "id" ASC) AS rn
             FROM "movies"
             WHERE "status" = 'PUBLISHED'
               AND "deletedAt" IS NULL
               AND "importQualityStatus" = 'READY'
               ${demandClause}
               ${excludeCondition}
+            ORDER BY "popularity" DESC, "voteCount" DESC, "id" ASC
+            ${limitClause}
+          ),
+          ranked AS (
+            SELECT "updatedAt", ((rn - 1) / ${safeSize})::int AS shard
+            FROM top_movies
           )
           SELECT shard, COUNT(*)::int AS count, MAX("updatedAt") AS "lastModified"
           FROM ranked
@@ -196,7 +212,10 @@ export class SeoRepository {
     db: DbClient = prisma
   ) {
     const skip = Math.max(0, Math.floor(params.skip));
-    const take = Math.min(10_000, Math.max(1, Math.floor(params.take)));
+    const maxMovies = getSitemapMaxMovies();
+    if (maxMovies > 0 && skip >= maxMovies) return [];
+    const remainingBudget = maxMovies > 0 ? maxMovies - skip : 10_000;
+    const take = Math.min(10_000, remainingBudget, Math.max(1, Math.floor(params.take)));
     const excluded = await this.sitemapExcludedIds('Movie', db);
     const excludeCondition = excluded.length
       ? Prisma.sql`AND "id" NOT IN (${Prisma.join(excluded)})`
@@ -434,24 +453,33 @@ export class SeoRepository {
   }
 
   static async getHomepageLastModified(db: DbClient = prisma) {
-    // Use literal public-ready predicate so PostgreSQL hits the 1.6 MB partial index
-    // `movies_public_ready_updated_idx` (`("updatedAt" DESC)`) in <5ms instead of
-    // Prisma's parameterized aggregate scanning 80k+ heap rows (~28s -> 57014 timeout).
-    const [movieRows, section, trendingFetchedAt] = await Promise.all([
-      db.$queryRaw<Array<{ updatedAt: Date | null }>>(Prisma.sql`
-        SELECT "updatedAt"
-        FROM "movies"
-        WHERE "status" = 'PUBLISHED'
-          AND "deletedAt" IS NULL
-          AND "importQualityStatus" = 'READY'
-        ORDER BY "updatedAt" DESC
-        LIMIT 1
-      `),
-      db.homepageSection.aggregate({ _max: { updatedAt: true } }),
-      readCachedTmdbTrendingFetchedAt().catch(() => null),
-    ]);
-    const latestMovieAt = movieRows[0]?.updatedAt ? new Date(movieRows[0].updatedAt) : null;
-    const dates = [latestMovieAt, section._max.updatedAt, trendingFetchedAt].filter((value): value is Date => Boolean(value));
-    return dates.sort((left, right) => right.getTime() - left.getTime())[0];
+    const compute = async () => {
+      // Use literal public-ready predicate so PostgreSQL hits the 1.6 MB partial index
+      // `movies_public_ready_updated_idx` (`("updatedAt" DESC)`) in <5ms instead of
+      // Prisma's parameterized aggregate scanning 80k+ heap rows (~28s -> 57014 timeout).
+      const [movieRows, section, trendingFetchedAt] = await Promise.all([
+        db.$queryRaw<Array<{ updatedAt: Date | null }>>(Prisma.sql`
+          SELECT "updatedAt"
+          FROM "movies"
+          WHERE "status" = 'PUBLISHED'
+            AND "deletedAt" IS NULL
+            AND "importQualityStatus" = 'READY'
+          ORDER BY "updatedAt" DESC
+          LIMIT 1
+        `),
+        db.homepageSection.aggregate({ _max: { updatedAt: true } }),
+        readCachedTmdbTrendingFetchedAt().catch(() => null),
+      ]);
+      const latestMovieAt = movieRows[0]?.updatedAt ? new Date(movieRows[0].updatedAt) : null;
+      const dates = [latestMovieAt, section._max.updatedAt, trendingFetchedAt].filter(
+        (value): value is Date => Boolean(value),
+      );
+      return dates.sort((left, right) => right.getTime() - left.getTime())[0];
+    };
+
+    if (db !== prisma) {
+      return compute();
+    }
+    return homepageLastModifiedCache.getOrLoad('homepage_last_modified', compute);
   }
 }

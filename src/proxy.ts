@@ -9,7 +9,7 @@ import { isValidNextRouterStateTreeHeader } from '@/lib/security/router-state';
 
 const legacyIdPattern = /^c[a-z0-9]{20,}$/i;
 const paginatedPublicPath =
-  /^\/(?:movies(?:\/(?:under-90-minutes|under-2-hours))?|upcoming(?:\/\d{4})?|search|collections|genre\/[^/]+(?:\/\d{4})?|origin\/[^/]+(?:\/[^/]+)?|streaming\/[^/]+(?:\/(?:in\/[^/]+|[^/]+))?|studio\/[^/]+|theme\/[^/]+|decade\/[^/]+|year\/[^/]+|popular\/[^/]+|collection\/[^/]+|tag\/[^/]+)$/;
+  /^\/(?:movies(?:\/(?:under-90-minutes|under-2-hours|over-150-minutes|pg-13|r-rated|family-friendly))?|in-theaters|upcoming(?:\/\d{4}(?:\/[a-z]+)?)?|search|collections|genre\/[^/]+(?:\/\d{4})?|origin\/[^/]+(?:\/[^/]+)?|streaming\/[^/]+(?:\/(?:in\/[^/]+|[^/]+))?|studio\/[^/]+|theme\/[^/]+|decade\/[^/]+|year\/[^/]+|popular\/[^/]+|collection\/[^/]+|tag\/[^/]+)$/;
 
 function invalidPaginationResponse() {
   return new NextResponse(

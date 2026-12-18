@@ -71,6 +71,20 @@ export function getOriginAdjective(origin: Pick<OriginCatalogItem, 'slug' | 'lab
   return ORIGIN_ADJECTIVE_MAP[origin.slug] || origin.label;
 }
 
+const COUNTRIES_WITH_ARTICLE = new Set([
+  'united states',
+  'united kingdom',
+  'netherlands',
+  'united arab emirates',
+  'philippines',
+]);
+
+export function formatCountryWithArticle(countryName: string): string {
+  const clean = countryName.trim();
+  if (!clean) return clean;
+  return COUNTRIES_WITH_ARTICLE.has(clean.toLowerCase()) ? `the ${clean}` : clean;
+}
+
 function formatHighlightTitles(stats: FacetGuideStats): string {
   const titles = stats.highlights
     .map((movie) => movie.title)
@@ -80,6 +94,22 @@ function formatHighlightTitles(stats: FacetGuideStats): string {
   if (titles.length === 1) return titles[0];
   if (titles.length === 2) return `${titles[0]} and ${titles[1]}`;
   return `${titles[0]}, ${titles[1]}, and ${titles[2]}`;
+}
+
+function formatCompactHighlights(stats: FacetGuideStats, maxChars = 46): string {
+  const titles = stats.highlights
+    .map((movie) => movie.title)
+    .filter(Boolean)
+    .slice(0, 3);
+  if (titles.length === 0) return '';
+  const selected: string[] = [];
+  for (const t of titles) {
+    const candidate = selected.length === 0 ? t : `${selected.join(', ')} & ${t}`;
+    if (selected.length > 0 && candidate.length > maxChars) break;
+    selected.push(t);
+    if (selected.length === 2) break;
+  }
+  return selected.length === 2 ? `${selected[0]} & ${selected[1]}` : selected[0] || '';
 }
 
 function formatYearRange(stats: FacetGuideStats): string | null {
@@ -96,36 +126,47 @@ export function buildStreamingGenreGuide(
   total: number,
   page = 1,
 ) {
+  void page;
   const countText = total.toLocaleString('en-US');
   const highlights = formatHighlightTitles(stats);
+  const compactHighlights = formatCompactHighlights(stats);
   const yearRange = formatYearRange(stats);
+  const currentYear = new Date().getUTCFullYear();
 
-  const metaTitle = `Best ${genre.name} Movies on ${streaming.label}`;
-  const heading = `${genre.name} movies on ${streaming.label}`;
-  const metaDescription = highlights
-    ? `Browse ${countText} ${genre.name.toLowerCase()} movies on ${streaming.label}, including ${highlights}. Official trailers, cast, ratings, and availability.`
-    : `Browse ${countText} ${genre.name.toLowerCase()} movies on ${streaming.label} with official trailers, cast profiles, ratings, and release guides.`;
+  const titleWithYear = `Best ${genre.name} Movies on ${streaming.label} (${currentYear})`;
+  const titleBase = `Best ${genre.name} Movies on ${streaming.label}`;
+  const metaTitle =
+    titleWithYear.length <= 48
+      ? titleWithYear
+      : titleBase.length <= 48
+        ? titleBase
+        : `${genre.name} on ${streaming.label}`.slice(0, 48);
+
+  const heading = `Best ${genre.name.toLowerCase()} movies on ${streaming.label}`;
+  const metaDescription = compactHighlights
+    ? `Updated for ${currentYear}: ${countText} ${genre.name.toLowerCase()} movies on ${streaming.label}, led by ${compactHighlights}. Official trailers, cast & ratings.`
+    : `Updated for ${currentYear}: browse ${countText} ${genre.name.toLowerCase()} movies on ${streaming.label} with official trailers, cast credits, and audience ratings.`;
   const intro =
-    `Explore ${countText} published ${genre.name.toLowerCase()} films listed on ${streaming.label}` +
-    `${yearRange ? ` spanning ${yearRange}` : ''}` +
-    `${highlights ? `, featuring audience favorites such as ${highlights}` : ''}. ` +
-    `Regional catalogs vary by territory—open any title for its official trailer, cast list, and country-specific viewing options.`;
+    `Browse ${countText} verified ${genre.name.toLowerCase()} movies on ${streaming.label}` +
+    `${yearRange ? ` (${yearRange})` : ''}` +
+    `${highlights ? `, led by ${highlights}` : ''}. ` +
+    `Regional lineups vary by country, so open any title to preview its official YouTube trailer and confirm local availability.`;
 
   const faqs: MovieFaqItem[] = [
     {
       question: `How many ${genre.name.toLowerCase()} movies are on ${streaming.label}?`,
-      answer: `MovieFlix currently indexes ${countText} published ${genre.name.toLowerCase()} movies with regional availability on ${streaming.label} (${streaming.accessLabel.toLowerCase()}). Lineups differ by country, so check each movie page for availability in your territory.`,
+      answer: `MovieFlix tracks ${countText} verified ${genre.name.toLowerCase()} movies with licensed availability on ${streaming.label} (${streaming.accessLabel.toLowerCase()}). Lineups differ by country, so open any movie page to verify access in your region.`,
     },
   ];
   if (highlights) {
     faqs.push({
       question: `What are the most popular ${genre.name.toLowerCase()} movies on ${streaming.label}?`,
-      answer: `Top popular ${genre.name.toLowerCase()} titles listed on ${streaming.label} include ${highlights}. Open any film card above to watch its official trailer, review audience scores, and verify streaming options.`,
+      answer: `Top ${genre.name.toLowerCase()} titles listed on ${streaming.label} include ${highlights}. Open any card above to preview its official trailer, review audience scores, and verify regional rights.`,
     });
   }
   faqs.push({
-    question: `How does MovieFlix organize ${genre.name.toLowerCase()} titles on ${streaming.label}?`,
-    answer: `This guide ranks published ${genre.name.toLowerCase()} titles connected to ${streaming.label} by audience popularity and release recency. Every movie includes a verified trailer, synopsis, runtime, cast and crew credits, and JustWatch-attributed viewing data.`,
+    question: `Are ${genre.name.toLowerCase()} movies on ${streaming.label} the same in every country?`,
+    answer: `No. Streaming licensing varies by territory across the US, UK, Canada, Europe, Australia, and Asia. Each movie page separates regional subscription, rental, and purchase rights using JustWatch-attributed data.`,
   });
 
   return {
@@ -145,36 +186,39 @@ export function buildGenreYearGuide(
   total: number,
   page = 1,
 ) {
+  void page;
   const countText = total.toLocaleString('en-US');
   const highlights = formatHighlightTitles(stats);
+  const compactHighlights = formatCompactHighlights(stats);
   const currentYear = new Date().getUTCFullYear();
   const eraWord = year > currentYear ? 'Upcoming' : year === currentYear ? 'New' : 'Best';
 
-  const metaTitle = `${eraWord} ${genre.name} Movies of ${year}`;
+  const baseTitle = `${eraWord} ${genre.name} Movies of ${year}`;
+  const metaTitle = baseTitle.length <= 39 ? `${baseTitle} (Ranked)` : baseTitle.slice(0, 48);
   const heading = `${genre.name} movies of ${year}`;
-  const metaDescription = highlights
-    ? `Explore ${countText} ${genre.name.toLowerCase()} movies from ${year}, including ${highlights}. Official trailers, ratings, cast, and streaming options.`
-    : `Browse ${countText} ${genre.name.toLowerCase()} movies from ${year} on MovieFlix with official trailers, cast credits, ratings, and streaming guides.`;
+  const metaDescription = compactHighlights
+    ? `Browse ${countText} ${genre.name.toLowerCase()} movies from ${year}, led by ${compactHighlights}. Official trailers, audience ratings, cast & streaming guides.`
+    : `Browse ${countText} ${genre.name.toLowerCase()} movies from ${year} with official YouTube trailers, cast credits, audience scores & streaming guides.`;
   const intro =
-    `Discover ${countText} published ${genre.name.toLowerCase()} films released in ${year}` +
+    `Browse ${countText} verified ${genre.name.toLowerCase()} films released in ${year}` +
     `${highlights ? `, led by ${highlights}` : ''}. ` +
-    `Compare official trailers, runtimes, directors, lead cast members, audience ratings, and current streaming or digital rental options.`;
+    `Compare official trailers, runtimes, directors, lead cast, audience ratings, and current licensed streaming options.`;
 
   const faqs: MovieFaqItem[] = [
     {
       question: `How many ${genre.name.toLowerCase()} movies were released in ${year}?`,
-      answer: `MovieFlix currently catalogs ${countText} quality-verified ${genre.name.toLowerCase()} films from ${year}, ordered by audience popularity and release date.`,
+      answer: `MovieFlix currently catalogs ${countText} verified ${genre.name.toLowerCase()} films from ${year}, ordered by audience popularity and release date.`,
     },
   ];
   if (highlights) {
     faqs.push({
       question: `What are the top ${genre.name.toLowerCase()} movies of ${year}?`,
-      answer: `Notable ${year} ${genre.name.toLowerCase()} releases in the MovieFlix catalog include ${highlights}. Select any movie to watch its official trailer and inspect regional streaming availability.`,
+      answer: `Notable ${year} ${genre.name.toLowerCase()} releases include ${highlights}. Select any movie to preview its official trailer and inspect regional streaming availability.`,
     });
   }
   faqs.push({
-    question: `Which official streaming platforms carry ${year} ${genre.name.toLowerCase()} movies?`,
-    answer: `Each ${year} ${genre.name.toLowerCase()} movie page on MovieFlix displays licensed regional subscription streaming, digital rental, and purchase providers alongside its official YouTube trailer preview.`,
+    question: `Which licensed streaming platforms carry ${year} ${genre.name.toLowerCase()} movies?`,
+    answer: `Each ${year} ${genre.name.toLowerCase()} movie page displays licensed regional subscription streaming, digital rental, and purchase providers alongside its official YouTube trailer preview.`,
   });
 
   return {
@@ -194,32 +238,35 @@ export function buildOriginGenreGuide(
   total: number,
   page = 1,
 ) {
+  void page;
   const adjective = getOriginAdjective(origin);
   const countText = total.toLocaleString('en-US');
   const highlights = formatHighlightTitles(stats);
+  const compactHighlights = formatCompactHighlights(stats);
   const yearRange = formatYearRange(stats);
 
-  const metaTitle = `Best ${adjective} ${genre.name} Movies`;
+  const rawTitle = `Best ${adjective} ${genre.name} Movies`;
+  const metaTitle = rawTitle.length <= 48 ? rawTitle : `${adjective} ${genre.name} Movies`.slice(0, 48);
   const heading = `${adjective} ${genre.name.toLowerCase()} movies`;
-  const metaDescription = highlights
-    ? `Discover ${countText} ${adjective} ${genre.name.toLowerCase()} movies, including ${highlights}. Official trailers, cast, ratings, and streaming.`
-    : `Browse ${countText} ${adjective} ${genre.name.toLowerCase()} movies on MovieFlix with official trailers, cast filmographies, ratings, and guides.`;
+  const metaDescription = compactHighlights
+    ? `Browse ${countText} ${adjective} ${genre.name.toLowerCase()} movies, led by ${compactHighlights}. Official trailers, cast, ratings & streaming guides.`
+    : `Browse ${countText} ${adjective} ${genre.name.toLowerCase()} movies with official YouTube trailers, cast filmographies, ratings & streaming guides.`;
   const intro =
-    `Explore ${countText} published ${genre.name.toLowerCase()} movies connected to ${origin.label} by production country or spoken language` +
+    `Browse ${countText} ${adjective} ${genre.name.toLowerCase()} movies` +
     `${yearRange ? ` (${yearRange})` : ''}` +
-    `${highlights ? `, highlighted by ${highlights}` : ''}. ` +
-    `Watch official trailers, read full story synopses, and compare regional streaming availability.`;
+    `${highlights ? `, led by ${highlights}` : ''}. ` +
+    `Preview official YouTube trailers, compare audience ratings, and check licensed streaming availability in your country.`;
 
   const faqs: MovieFaqItem[] = [
     {
-      question: `How many ${adjective} ${genre.name.toLowerCase()} movies are on MovieFlix?`,
-      answer: `MovieFlix lists ${countText} published ${genre.name.toLowerCase()} titles connected to ${origin.label} through production origin or spoken dialogue.`,
+      question: `How many ${adjective} ${genre.name.toLowerCase()} movies are tracked?`,
+      answer: `MovieFlix lists ${countText} verified ${genre.name.toLowerCase()} films connected to ${origin.label} through production origin or spoken dialogue.`,
     },
   ];
   if (highlights) {
     faqs.push({
       question: `Which ${adjective} ${genre.name.toLowerCase()} movies are most popular?`,
-      answer: `Popular ${adjective} ${genre.name.toLowerCase()} films in our catalog include ${highlights}. Click any title to watch its official trailer and explore cast credits and viewing platforms.`,
+      answer: `Popular ${adjective} ${genre.name.toLowerCase()} films include ${highlights}. Click any title to preview its official trailer, explore cast credits, and check viewing platforms.`,
     });
   }
 
@@ -240,35 +287,49 @@ export function buildStreamingTerritoryGuide(
   total: number,
   page = 1,
 ) {
+  void page;
   const countText = total.toLocaleString('en-US');
   const highlights = formatHighlightTitles(stats);
+  const compactHighlights = formatCompactHighlights(stats, 44);
   const yearRange = formatYearRange(stats);
+  const currentYear = new Date().getUTCFullYear();
+  const countryPhrase = formatCountryWithArticle(territory.name);
   const topGenres = stats.dominantGenres
     .slice(0, 3)
     .map((g) => g.name)
     .join(', ');
 
-  const rawTerritoryTitle = `Best Movies on ${streaming.label} ${territory.shortName}`;
+  const datedTitle = `Best Movies on ${streaming.label} ${territory.shortName} (${currentYear})`;
+  const compactDatedTitle = `${streaming.label} ${territory.shortName} Movies (${currentYear})`;
+  const fallbackTitle = `${streaming.label} ${territory.shortName} Movies`;
   const metaTitle =
-    rawTerritoryTitle.length <= 48
-      ? rawTerritoryTitle
-      : `${streaming.label} ${territory.shortName} Movies`;
-  const heading = `Movies on ${streaming.label} in ${territory.name}`;
-  const metaDescription = highlights
-    ? `Explore ${countText} movies on ${streaming.label} in ${territory.name}, including ${highlights}. Official trailers, cast credits, and ratings.`
-    : `Browse ${countText} movies on ${streaming.label} in ${territory.name} with official trailers, cast profiles, runtime, and audience scores.`;
+    datedTitle.length <= 48
+      ? datedTitle
+      : compactDatedTitle.length <= 48
+        ? compactDatedTitle
+        : fallbackTitle.slice(0, 48);
+
+  const heading = `Best movies on ${streaming.label} in ${countryPhrase} (${currentYear})`;
+  const metaDescription = compactHighlights
+    ? `Updated for ${currentYear}: ${countText} verified movies on ${streaming.label} ${territory.shortName}, led by ${compactHighlights}. Official trailers, cast & ratings.`
+    : `Updated for ${currentYear}: browse ${countText} verified movies on ${streaming.label} in ${countryPhrase} with official trailers, cast & audience scores.`;
 
   const intro =
-    `MovieFlix tracks ${countText} published movies currently listed on ${streaming.label} in ${territory.name}` +
-    `${yearRange ? ` spanning ${yearRange}` : ''}` +
-    `${highlights ? `, led by popular titles such as ${highlights}` : ''}.` +
-    `${topGenres ? ` Top genres in the ${territory.shortName} lineup include ${topGenres}.` : ''} ` +
-    `Every title links to its official YouTube trailer, full cast credits, and regional subscription, rental, or purchase verification.`;
+    `MovieFlix tracks ${countText} verified movies streaming on ${streaming.label} in ${countryPhrase}` +
+    `${yearRange ? ` (${yearRange})` : ''}` +
+    `${highlights ? `, led by ${highlights}` : ''}.` +
+    `${topGenres ? ` Leading genres in ${territory.shortName} include ${topGenres}.` : ''} ` +
+    `Open any title for its official YouTube trailer, cast credits, and live regional access.`;
+
+  const quickAnswer =
+    `${streaming.label} in ${countryPhrase} currently carries ${countText} tracked movies on MovieFlix` +
+    `${highlights ? `, led by ${highlights}` : ''}` +
+    `${topGenres ? `, with ${topGenres} among its deepest genres` : ''}.`;
 
   const faqs: MovieFaqItem[] = [
     {
-      question: `How many movies are on ${streaming.label} in ${territory.name}?`,
-      answer: `MovieFlix currently indexes ${countText} published films with verified ${territory.name} (${territory.code}) availability on ${streaming.label} (${streaming.accessLabel.toLowerCase()}). Regional licensing updates regularly, so open any movie page to confirm live access.`,
+      question: `How many movies are on ${streaming.label} in ${countryPhrase}?`,
+      answer: `MovieFlix currently indexes ${countText} verified films with ${territory.name} (${territory.code}) availability on ${streaming.label} (${streaming.accessLabel.toLowerCase()}). Regional licensing updates regularly, so open any movie page to confirm live access.`,
     },
   ];
   if (highlights) {
@@ -278,8 +339,8 @@ export function buildStreamingTerritoryGuide(
     });
   }
   faqs.push({
-    question: `Does ${streaming.label} in ${territory.name} have a different movie catalog from other countries?`,
-    answer: `Yes. Licensing rights differ by territory, meaning the ${territory.name} catalog on ${streaming.label} includes regional exclusives and excludes titles licensed to other broadcasters locally. MovieFlix separates availability by country code (${territory.code}) using JustWatch-attributed data.`,
+    question: `Does ${streaming.label} in ${countryPhrase} have a different movie catalog from other countries?`,
+    answer: `Yes. Licensing rights differ by territory, meaning ${streaming.label} in ${countryPhrase} includes regional exclusives and excludes titles licensed to other broadcasters locally. MovieFlix separates availability by country code (${territory.code}) using JustWatch-attributed data.`,
   });
 
   return {
@@ -287,6 +348,7 @@ export function buildStreamingTerritoryGuide(
     heading,
     metaDescription,
     intro,
+    quickAnswer,
     faqs,
     indexable: total >= MIN_INDEXABLE_TERRITORY_STREAMING_MOVIES,
   };

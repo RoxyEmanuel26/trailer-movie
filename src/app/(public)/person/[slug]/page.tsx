@@ -2,8 +2,13 @@ import * as React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { Star, Film, ChevronDown } from 'lucide-react';
+import { ChevronDown, Compass, Film } from 'lucide-react';
 import { ResponsiveDetails } from '@/components/public/ResponsiveDetails';
+import {
+  ExpandableBio,
+  PersonFilmographyGrid,
+  type PersonCreditItem,
+} from '@/components/public/PersonProfileInteractive';
 import { PersonService } from '@/lib/services/PersonService';
 import { SeoService } from '@/lib/services/SeoService';
 import { JsonLd } from '@/components/seo/JsonLd';
@@ -11,7 +16,7 @@ import { PersonRepository } from '@/lib/repositories/PersonRepository';
 import { EntityViewTracker } from '@/components/public/EntityViewTracker';
 import { moviePath } from '@/lib/public-routes';
 import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
-import { buildFaqJsonLd, type MovieFaqItem } from '@/lib/movie-aeo';
+import { buildFaqJsonLd, formatListWithAnd, type MovieFaqItem } from '@/lib/movie-aeo';
 import { absoluteUrl, normalizeMetaDescription, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 import { buildSpeakableJsonLd, stripJsonLdContext } from '@/lib/seo-metadata';
 
@@ -44,6 +49,7 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
     {
       movie: (typeof rawCatalogMovies)[0]['movie'];
       roles: string[];
+      roleCategories: Set<'acting' | 'directing' | 'crew'>;
     }
   >();
 
@@ -53,19 +59,40 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
       m.roleType === 'ACTOR' && m.characterName
         ? m.characterName
         : m.roleType.toLowerCase().replace('_', ' ');
+    const roleCategory: 'acting' | 'directing' | 'crew' =
+      m.roleType === 'ACTOR' ? 'acting' : m.roleType === 'DIRECTOR' ? 'directing' : 'crew';
 
     if (existing) {
       if (!existing.roles.includes(roleLabel)) {
         existing.roles.push(roleLabel);
       }
+      existing.roleCategories.add(roleCategory);
     } else {
       catalogMovieMap.set(m.movie.id, {
         movie: m.movie,
         roles: [roleLabel],
+        roleCategories: new Set([roleCategory]),
       });
     }
   }
   const catalogMovies = Array.from(catalogMovieMap.values());
+  const filmographyGridItems: PersonCreditItem[] = catalogMovies.map(({ movie, roles, roleCategories }) => {
+    const parsedDate = movie.releaseDate ? new Date(movie.releaseDate) : null;
+    const validTs = parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate.getTime() : 0;
+    return {
+      id: movie.id,
+      title: movie.title,
+      slug: movie.slug,
+      posterUrl: movie.posterUrl,
+      releaseYear: parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate.getUTCFullYear() : null,
+      releaseTimestamp: validTs,
+      voteAverage: movie.voteAverage ?? null,
+      popularity: typeof movie.popularity === 'number' ? movie.popularity : 0,
+      youtubeTrailerId: movie.youtubeTrailerId ?? null,
+      roles,
+      roleCategories: Array.from(roleCategories),
+    };
+  });
 
   const sameAs = [
     person.imdbId && /^nm\d+$/.test(person.imdbId.trim())
@@ -91,19 +118,33 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
   const personUrl = absoluteUrl(canonicalPath);
   const breadcrumbId = `${personUrl}#breadcrumb`;
   const filmographyItems = catalogMovies.slice(0, 24);
-  const notableHighlights = catalogMovies
-    .slice(0, 3)
-    .map(({ movie }) => movie.title)
-    .join(', ');
+  const notableList = catalogMovies.slice(0, 3).map(({ movie }) => movie.title);
+  const notableHighlights = formatListWithAnd(notableList);
   const highestRatedCredit = [...catalogMovies]
     .filter(({ movie }) => typeof movie.voteAverage === 'number' && movie.voteAverage > 0)
     .sort((a, b) => (b.movie.voteAverage || 0) - (a.movie.voteAverage || 0))[0];
 
+  const careerSnapshot = (() => {
+    const deptText = person.knownForDepartment
+      ? `is known for ${person.knownForDepartment.toLowerCase()}`
+      : 'is a credited film contributor';
+    const originText = person.placeOfBirth ? ` and was born in ${person.placeOfBirth}` : '';
+    const creditsText =
+      catalogMovies.length > 0
+        ? ` Their tracked filmography includes ${catalogMovies.length.toLocaleString('en-US')} ${catalogMovies.length === 1 ? 'feature film' : 'feature films'}${notableHighlights ? `, featuring ${notableHighlights}` : ''}.`
+        : '';
+    const bestText =
+      highestRatedCredit && highestRatedCredit.movie.voteAverage
+        ? ` Highest-rated credit: ${highestRatedCredit.movie.title} (${highestRatedCredit.movie.voteAverage.toFixed(1)}/10).`
+        : '';
+    return `${person.name} ${deptText}${originText}.${creditsText}${bestText}`;
+  })();
+
   const personFaqs: MovieFaqItem[] = [];
   if (catalogMovies.length > 0) {
     personFaqs.push({
-      question: `How many ${person.name} movies are listed on MovieFlix?`,
-      answer: `MovieFlix currently lists ${catalogMovies.length.toLocaleString('en-US')} published ${catalogMovies.length === 1 ? 'film' : 'films'} featuring ${person.name}${person.knownForDepartment ? ` (${person.knownForDepartment})` : ''}${notableHighlights ? `, including ${notableHighlights}` : ''}.`,
+      question: `How many ${person.name} movies are tracked in this filmography?`,
+      answer: `This filmography tracks ${catalogMovies.length.toLocaleString('en-US')} ${catalogMovies.length === 1 ? 'film' : 'films'} featuring ${person.name}${person.knownForDepartment ? ` (${person.knownForDepartment})` : ''}${notableHighlights ? `, including ${notableHighlights}` : ''}.`,
     });
   }
   if (highestRatedCredit && highestRatedCredit.movie.voteAverage) {
@@ -111,8 +152,8 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
       ? new Date(highestRatedCredit.movie.releaseDate).getUTCFullYear()
       : null;
     personFaqs.push({
-      question: `What is ${person.name}'s highest-rated movie on MovieFlix?`,
-      answer: `Among published credits in the MovieFlix catalog, ${highestRatedCredit.movie.title}${bestYear ? ` (${bestYear})` : ''} holds the highest audience score at ${highestRatedCredit.movie.voteAverage.toFixed(1)}/10.`,
+      question: `What is ${person.name}'s highest-rated movie?`,
+      answer: `Among tracked credits, ${highestRatedCredit.movie.title}${bestYear ? ` (${bestYear})` : ''} holds the highest audience score at ${highestRatedCredit.movie.voteAverage.toFixed(1)}/10.`,
     });
   }
   if (person.placeOfBirth || person.knownForDepartment) {
@@ -215,51 +256,81 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
       </nav>
       <div className="grid gap-7 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
         <header className="order-1 min-w-0 md:col-start-2 md:row-start-1">
-          <p className="eyebrow mb-3">Cast &amp; crew</p>
-          <h1 className="break-words text-balance text-4xl font-semibold leading-[1.02] tracking-[-0.055em] sm:text-5xl lg:text-7xl">
-            {person.name}
-          </h1>
-          <p className="mt-3 text-xs text-muted-foreground">
-            Profile updated <time dateTime={person.updatedAt.toISOString()}>{formattedUpdated}</time>
-            {person.tmdbId ? (
-              <>
-                {' · '}
-                <a
-                  href={`https://www.themoviedb.org/person/${person.tmdbId}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-primary hover:underline"
-                >
-                  TMDB ↗
-                </a>
-              </>
-            ) : null}
-            {person.imdbId && /^nm\d+$/.test(person.imdbId.trim()) ? (
-              <>
-                {' · '}
-                <a
-                  href={`https://www.imdb.com/name/${person.imdbId.trim()}/`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-primary hover:underline"
-                >
-                  IMDb ↗
-                </a>
-              </>
-            ) : null}
+          <div className="flex items-start gap-4 md:block">
+            <div className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl border bg-muted shadow-md sm:w-28 md:hidden">
+              {person.headshotUrl ? (
+                <Image
+                  src={person.headshotUrl}
+                  alt={`${person.name}${person.knownForDepartment ? `, ${person.knownForDepartment}` : ''} portrait`}
+                  fill
+                  priority
+                  sizes="(max-width: 639px) 96px, 112px"
+                  className="object-cover"
+                />
+              ) : (
+                <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                  No Image
+                </div>
+              )}
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <p className="eyebrow mb-2 sm:mb-3">
+                {person.knownForDepartment ? `Cast & Crew · ${person.knownForDepartment}` : 'Cast & Crew'}
+              </p>
+              <h1 className="break-words text-balance text-3xl font-semibold leading-[1.04] tracking-[-0.05em] sm:text-5xl lg:text-6xl">
+                {person.name}
+              </h1>
+              <p className="mt-2.5 text-xs text-muted-foreground sm:mt-3">
+                Profile updated <time dateTime={person.updatedAt.toISOString()}>{formattedUpdated}</time>
+                {person.tmdbId ? (
+                  <>
+                    {' · '}
+                    <a
+                      href={`https://www.themoviedb.org/person/${person.tmdbId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-primary hover:underline"
+                    >
+                      TMDB ↗
+                    </a>
+                  </>
+                ) : null}
+                {person.imdbId && /^nm\d+$/.test(person.imdbId.trim()) ? (
+                  <>
+                    {' · '}
+                    <a
+                      href={`https://www.imdb.com/name/${person.imdbId.trim()}/`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-primary hover:underline"
+                    >
+                      IMDb ↗
+                    </a>
+                  </>
+                ) : null}
+              </p>
+            </div>
+          </div>
+
+          <p
+            data-speakable="summary"
+            className="mt-4 max-w-[70ch] rounded-2xl border bg-card/60 p-4 text-sm leading-6 text-foreground/90 sm:text-base sm:leading-7"
+          >
+            {careerSnapshot}
           </p>
         </header>
 
         {/* Sidebar */}
-        <aside className="order-2 flex flex-col md:col-start-1 md:row-span-2 md:row-start-1">
-          <div className="relative order-2 mx-auto aspect-[2/3] w-full max-w-[13rem] overflow-hidden rounded-xl border bg-muted shadow-lg sm:max-w-[17rem] md:max-w-none">
+        <aside className="order-2 flex flex-col md:sticky md:top-24 md:col-start-1 md:row-span-2 md:row-start-1 md:self-start">
+          <div className="relative hidden aspect-[2/3] w-full overflow-hidden rounded-xl border bg-muted shadow-lg md:block">
             {person.headshotUrl ? (
               <Image
                 src={person.headshotUrl}
-                alt={`${person.name}${person.knownForDepartment ? ` — ${person.knownForDepartment}` : ''} portrait`}
+                alt={`${person.name}${person.knownForDepartment ? `, ${person.knownForDepartment}` : ''} portrait`}
                 fill
                 priority
-                sizes="(max-width: 639px) 208px, (max-width: 767px) 272px, (max-width: 1023px) 30vw, 264px"
+                sizes="(max-width: 1023px) 30vw, 264px"
                 className="object-cover"
               />
             ) : (
@@ -269,18 +340,18 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
             )}
           </div>
 
-          <ResponsiveDetails label="Personal information" className="order-3 md:mt-6">
+          <ResponsiveDetails label="Personal information" hideSummaryFrom="md" className="md:mt-6">
             <div className="flex flex-col gap-4 rounded-xl border bg-muted/30 p-5 sm:p-6">
-              <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
                 Personal Info
               </h2>
               <dl className="space-y-4 text-sm">
                 <div className="flex flex-col">
-                  <dt className="text-muted-foreground font-medium">Known For</dt>
+                  <dt className="font-medium text-muted-foreground">Known For</dt>
                   <dd className="font-semibold">{person.knownForDepartment || 'N/A'}</dd>
                 </div>
                 <div className="flex flex-col">
-                  <dt className="text-muted-foreground font-medium">Gender</dt>
+                  <dt className="font-medium text-muted-foreground">Gender</dt>
                   <dd className="font-semibold">
                     {person.gender === 1
                       ? 'Female'
@@ -291,7 +362,7 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
                 </div>
                 {person.birthday && (
                   <div className="flex flex-col">
-                    <dt className="text-muted-foreground font-medium">Birthdate</dt>
+                    <dt className="font-medium text-muted-foreground">Birthdate</dt>
                     <dd className="font-semibold">
                       {formatPersonDate(person.birthday)}{' '}
                       {person.deathday && ` - ${formatPersonDate(person.deathday)}`}
@@ -300,13 +371,13 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
                 )}
                 {person.placeOfBirth && (
                   <div className="flex flex-col">
-                    <dt className="text-muted-foreground font-medium">Place of Birth</dt>
+                    <dt className="font-medium text-muted-foreground">Place of Birth</dt>
                     <dd className="font-semibold">{person.placeOfBirth}</dd>
                   </div>
                 )}
                 {person.popularity && (
                   <div className="flex flex-col">
-                    <dt className="text-muted-foreground font-medium">Popularity Score</dt>
+                    <dt className="font-medium text-muted-foreground">Popularity Score</dt>
                     <dd className="font-semibold">{person.popularity.toFixed(1)}</dd>
                   </div>
                 )}
@@ -316,114 +387,60 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
         </aside>
 
         {/* Main Content */}
-        <div className="order-3 flex min-w-0 flex-col gap-6 md:col-start-2 md:row-start-2">
+        <div className="order-3 flex min-w-0 flex-col gap-7 md:col-start-2 md:row-start-2">
           {person.biography && (
-            <section aria-labelledby="person-bio-heading" className="order-4 md:order-none">
-              <h2 id="person-bio-heading" className="text-xl font-semibold mb-3">Biography</h2>
-              <div className="prose prose-sm max-w-none dark:prose-invert md:prose-base">
-                <p data-speakable="summary" className="whitespace-pre-wrap break-words leading-7 sm:leading-8">
-                  {person.biography}
-                </p>
-              </div>
+            <section aria-labelledby="person-bio-heading">
+              <h2 id="person-bio-heading" className="mb-3 text-xl font-semibold">
+                Biography
+              </h2>
+              <ExpandableBio biography={person.biography} />
             </section>
           )}
 
-          {/* Movies in Catalog (Clickable to our site's watch page) */}
-          {catalogMovies.length > 0 && (
-            <section aria-labelledby="person-catalog-heading" className="order-5 mt-4 md:order-none md:mt-8">
-              <div className="flex items-center gap-2 mb-3">
-                <Film className="w-5 h-5 text-primary" aria-hidden="true" />
-                <h2 id="person-catalog-heading" className="text-xl font-semibold tracking-tight">Movies in Catalog</h2>
-                <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded-full font-medium">
-                  {catalogMovies.length}
+          {/* Filmography */}
+          {filmographyGridItems.length > 0 && (
+            <section aria-labelledby="person-catalog-heading">
+              <div className="mb-3 flex items-center gap-2">
+                <Film className="h-5 w-5 text-primary" aria-hidden="true" />
+                <h2 id="person-catalog-heading" className="text-xl font-semibold tracking-tight">
+                  Filmography
+                </h2>
+                <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
+                  {filmographyGridItems.length}
                 </span>
               </div>
-              <p
-                data-speakable={person.biography ? undefined : 'summary'}
-                className="mb-6 max-w-[68ch] text-sm leading-6 text-muted-foreground"
-              >
-                {person.name}
-                {person.knownForDepartment ? ` (${person.knownForDepartment})` : ''} appears in{' '}
-                {catalogMovies.length.toLocaleString()}{' '}
-                {catalogMovies.length === 1 ? 'published film' : 'published films'} on MovieFlix
-                {notableHighlights ? `, including ${notableHighlights}` : ''}.
-              </p>
-
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
-                {catalogMovies.map(({ movie, roles }) => {
-                  const year = movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null;
-                  return (
-                    <Link
-                      key={movie.id}
-                      href={moviePath(movie.slug)}
-                      prefetch={false}
-                      className="group relative flex min-w-0 flex-col gap-2 overflow-hidden rounded-xl border bg-card p-2 transition-all duration-300 hover:shadow-md active:scale-[.99] [@media(hover:hover)]:hover:scale-[1.02]"
-                    >
-                      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-muted">
-                        {movie.posterUrl ? (
-                          <Image
-                            src={movie.posterUrl}
-                            alt={`${movie.title}${year ? ` (${year})` : ''} official movie poster`}
-                            fill
-                            className="object-cover transition-transform duration-300 group-hover:scale-105"
-                            sizes="(max-width: 639px) 46vw, (max-width: 1023px) 22vw, 180px"
-                          />
-                        ) : (
-                          <div className="flex h-full items-center justify-center text-muted-foreground">
-                            <Film className="w-8 h-8 opacity-40" />
-                          </div>
-                        )}
-
-                        {movie.voteAverage ? (
-                          <div className="absolute top-2 right-2 flex items-center gap-1 rounded bg-black/80 px-1.5 py-0.5 text-xs font-semibold text-yellow-400 backdrop-blur-sm">
-                            <Star className="w-3 h-3 fill-yellow-400 text-yellow-400" />
-                            <span>{movie.voteAverage.toFixed(1)}</span>
-                          </div>
-                        ) : null}
-                      </div>
-
-                      <div className="flex flex-col min-w-0">
-                        <h3 className="line-clamp-1 font-semibold text-sm leading-tight group-hover:text-primary transition-colors">
-                          {movie.title}
-                        </h3>
-                        <div className="flex items-center justify-between text-xs text-muted-foreground mt-1">
-                          <span className="line-clamp-1 capitalize">{roles.join(', ')}</span>
-                          {year && <span>{year}</span>}
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
+              <PersonFilmographyGrid items={filmographyGridItems} />
             </section>
           )}
 
-          {/* External Notable Works (if catalog movies is empty or for extra context) */}
-          {catalogMovies.length === 0 && visibleTopMovies.length > 0 && (
-            <section aria-labelledby="person-known-for-heading" className="order-5 mt-4 md:order-none md:mt-8">
-              <h2 id="person-known-for-heading" className="text-xl font-semibold mb-6">Known For (Movies)</h2>
+          {/* External Notable Works (non-clickable fallback when no tracked credits exist) */}
+          {filmographyGridItems.length === 0 && visibleTopMovies.length > 0 && (
+            <section aria-labelledby="person-known-for-heading">
+              <h2 id="person-known-for-heading" className="mb-5 text-xl font-semibold">
+                Known For (Selected Credits)
+              </h2>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-5">
                 {visibleTopMovies.map((m: any, idx: number) => {
                   const displayTitle = m.title || m.name || 'Untitled';
                   return (
                     <div
                       key={m.id ? `${m.id}-${idx}` : idx}
-                      className="group relative flex flex-col gap-2 overflow-hidden"
+                      className="flex flex-col gap-2 overflow-hidden rounded-xl border bg-card/60 p-2"
                     >
-                      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-muted">
+                      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-muted">
                         <Image
                           src={`https://image.tmdb.org/t/p/w500${m.poster_path.trim()}`}
                           alt={`${displayTitle} movie poster`}
                           fill
                           sizes="(max-width: 639px) 46vw, (max-width: 1023px) 22vw, 150px"
-                          className="object-cover transition-transform duration-300 group-hover:scale-105"
+                          className="object-cover"
                         />
                       </div>
-                      <h3 className="line-clamp-2 font-medium text-sm leading-tight group-hover:text-primary">
+                      <h3 className="line-clamp-2 text-sm font-medium leading-tight text-foreground">
                         {displayTitle}
                       </h3>
                       {m.character ? (
-                        <p className="text-xs text-muted-foreground line-clamp-1">{m.character}</p>
+                        <p className="line-clamp-1 text-xs text-muted-foreground">{m.character}</p>
                       ) : null}
                     </div>
                   );
@@ -433,21 +450,25 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
           )}
 
           {personFaqs.length > 0 ? (
-            <section aria-labelledby="person-faq-heading" className="order-6 mt-4 md:order-none md:mt-8">
+            <section aria-labelledby="person-faq-heading">
               <h2 id="person-faq-heading" className="mb-4 text-xl font-semibold tracking-tight">
                 Frequently asked questions about {person.name}
               </h2>
               <div className="divide-y overflow-hidden rounded-2xl border bg-card/50">
-                {personFaqs.map((faq) => (
-                  <details key={faq.question} open className="group/faq px-5 py-4 open:bg-card/90">
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">
+                {personFaqs.map((faq, index) => (
+                  <details
+                    key={faq.question}
+                    open={index === 0}
+                    className="group/faq px-5 py-3.5 open:bg-card/90"
+                  >
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-foreground sm:text-base [&::-webkit-details-marker]:hidden">
                       <span>{faq.question}</span>
                       <ChevronDown
                         className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open/faq:rotate-180"
                         aria-hidden="true"
                       />
                     </summary>
-                    <p className="mt-2.5 max-w-[68ch] text-sm leading-6 text-muted-foreground sm:leading-7">
+                    <p className="mt-2 max-w-[68ch] pb-1 text-sm leading-6 text-muted-foreground sm:leading-7">
                       {faq.answer}
                     </p>
                   </details>
@@ -455,6 +476,53 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
               </div>
             </section>
           ) : null}
+
+          <section
+            aria-labelledby="person-explore-heading"
+            className="rounded-2xl border bg-card/55 p-5"
+          >
+            <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+              <Compass className="h-4 w-4" aria-hidden="true" />
+              <h2 id="person-explore-heading">Keep exploring movies</h2>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/popular/trending"
+                prefetch={false}
+                className="inline-flex min-h-10 items-center rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+              >
+                Trending Now
+              </Link>
+              <Link
+                href="/in-theaters"
+                prefetch={false}
+                className="inline-flex min-h-10 items-center rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+              >
+                In Theaters Now
+              </Link>
+              <Link
+                href="/popular/top-rated"
+                prefetch={false}
+                className="inline-flex min-h-10 items-center rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+              >
+                Top Rated Classics
+              </Link>
+              <Link
+                href="/streaming"
+                prefetch={false}
+                className="inline-flex min-h-10 items-center rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+              >
+                Streaming Guides
+              </Link>
+              <Link
+                href="/tonight"
+                prefetch={false}
+                className="inline-flex min-h-10 items-center rounded-xl border border-primary/35 bg-primary/8 px-3.5 py-2 text-xs font-semibold text-primary transition hover:bg-primary/15 sm:text-sm"
+              >
+                30-Sec Movie Picker →
+              </Link>
+            </div>
+          </section>
         </div>
       </div>
     </article>
@@ -472,10 +540,30 @@ export async function generateMetadata({
   if (result.shouldRedirect) permanentRedirect(result.canonicalPath);
 
   const { person, canonicalPath } = result;
-  const description = createPersonDescription(person.name, person.biography);
-  const fullTitle = `${person.name} Movies & Filmography`;
-  const compactTitle = `${person.name} Movies`;
-  const metaTitle = fullTitle.length <= 48 ? fullTitle : compactTitle.length <= 48 ? compactTitle : person.name.slice(0, 48);
+  const uniqueTitles: string[] = [];
+  for (const entry of person.movies || []) {
+    if (!uniqueTitles.includes(entry.movie.title)) uniqueTitles.push(entry.movie.title);
+    if (uniqueTitles.length >= 3) break;
+  }
+  const description = createPersonDescription({
+    name: person.name,
+    department: person.knownForDepartment,
+    biography: person.biography,
+    creditCount: uniqueTitles.length > 0 ? new Set((person.movies || []).map((m) => m.movie.id)).size : 0,
+    topTitles: uniqueTitles,
+  });
+
+  const bestTitle = `${person.name}: Best Movies, Bio & Filmography`;
+  const mediumTitle = `${person.name}: Best Movies & Filmography`;
+  const compactTitle = `${person.name} Movies & Bio`;
+  const metaTitle =
+    bestTitle.length <= 48
+      ? bestTitle
+      : mediumTitle.length <= 48
+        ? mediumTitle
+        : compactTitle.length <= 48
+          ? compactTitle
+          : person.name.slice(0, 48);
 
   return SeoService.generateMetadata('Person', person.id, {
     title: metaTitle,
@@ -487,9 +575,9 @@ export async function generateMetadata({
   });
 }
 
-const personDateFormatter = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
+const personDateFormatter = new Intl.DateTimeFormat('en-US', {
   month: 'long',
+  day: 'numeric',
   year: 'numeric',
   timeZone: 'UTC',
 });
@@ -498,7 +586,22 @@ function formatPersonDate(date: Date) {
   return personDateFormatter.format(date);
 }
 
-function createPersonDescription(name: string, biography: string | null) {
-  const fallback = `Explore ${name}'s biography, filmography, roles, and movies on MovieFlix.`;
-  return normalizeMetaDescription(biography, fallback);
+function createPersonDescription(input: {
+  name: string;
+  department: string | null;
+  biography: string | null;
+  creditCount: number;
+  topTitles: string[];
+}) {
+  if (input.creditCount > 0 && input.topTitles.length > 0) {
+    const known = input.topTitles.slice(0, 2).join(' & ');
+    const lead = `Explore ${input.name}'s ${input.creditCount.toLocaleString('en-US')} tracked movies including ${known}. Biography, cast roles, ratings, trailers & streaming guides.`;
+    return normalizeMetaDescription(
+      lead,
+      `Explore ${input.name}'s biography, filmography, and official trailers on MovieFlix.`,
+    );
+  }
+  const dept = input.department ? ` (${input.department})` : '';
+  const fallback = `Explore ${input.name}${dept}'s biography, filmography, top movies, official YouTube trailers, and licensed streaming guides.`;
+  return normalizeMetaDescription(input.biography, fallback);
 }

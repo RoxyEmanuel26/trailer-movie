@@ -35,7 +35,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(siteConfig.url),
     title: {
-      default: `${siteConfig.name} — Official Movie Trailers, Cast & Streaming Guide`,
+      default: `${siteConfig.name}: Official Trailers & Streaming Guide`,
       template: `%s | ${siteConfig.name}`,
     },
     description: siteConfig.description,
