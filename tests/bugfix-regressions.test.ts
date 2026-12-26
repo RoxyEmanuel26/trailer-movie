@@ -764,7 +764,7 @@ test('Phase 3 Audit Regressions: dynamic OG deferral, proxy pagination hubs, sin
   assert.match(maintainSrc, /revalidatePath\('\/theme',\s*'layout'\)/);
 
   const schemaSrc = readFileSync(path.resolve('prisma/schema.prisma'), 'utf8');
-  assert.match(schemaSrc, /@@index\(\[companyId\]\)/);
+  assert.match(schemaSrc, /@@index\(\[companyId(?:,\s*movieId)?\]/);
 });
 
 test('Anti-DMCA False-Positive Hardening: /movie/ route, zero WatchAction, clean copy, YouTube trailer labels & /dmca notice', () => {
@@ -790,9 +790,9 @@ test('Anti-DMCA False-Positive Hardening: /movie/ route, zero WatchAction, clean
   assert.match(dmcaSrc, /17 U\.S\.C\. § 512\(g\)/);
 
   const proxySrc = readFileSync(path.resolve('src/proxy.ts'), 'utf8');
-  assert.match(proxySrc, /pathname\.startsWith\('\/embed\/watch\/'\)/);
-  assert.match(proxySrc, /pathname\.startsWith\('\/watch\/'\)/);
-  assert.match(proxySrc, /pathname\.startsWith\('\/movie\/'\)/);
+  assert.match(proxySrc, /(?:targetP|p)athname\.startsWith\('\/embed\/watch\/'\)/);
+  assert.match(proxySrc, /(?:targetP|p)athname\.startsWith\('\/watch\/'\)/);
+  assert.match(proxySrc, /(?:targetP|p)athname\.startsWith\('\/movie\/'\)/);
 
   const aeo = buildMovieQuickFactsAndFaq({
     title: 'Do You Love Me',
@@ -962,7 +962,7 @@ test('DB Pool, SWR Facet Snapshot & CPU/OG Concurrency Hardening: preserveOnGlob
   assert.match(personRepoSrc, /getSitemapPersonMinPopularity/);
   assert.match(personRepoSrc, /runReadOnlyCatalogTransaction/);
   assert.match(personRepoSrc, /timeoutSec:\s*45/);
-  assert.match(personRepoSrc, /workMemMb:\s*32/);
+  assert.match(personRepoSrc, /workMemMb:\s*16/);
 
   const sitemapDataSrc = readFileSync(path.resolve('src/lib/sitemap-data.ts'), 'utf8');
   assert.match(sitemapDataSrc, /sitemap-person-count/);
@@ -1066,7 +1066,7 @@ test('Deep Forensic Audit Regressions: P0 state round-trip, security auth/redire
   assert.match(importsItemRoute, /export const GET[\s\S]*?await requireAdmin\('read:imports'\)/);
 
   const proxySrc = readFileSync(path.resolve('src/proxy.ts'), 'utf8');
-  assert.match(proxySrc, /canonical\.pathname = `\/\$\{pathname\.replace\(\/\^\\\/\+\/, ''\)\}`/);
+  assert.match(proxySrc, /canonical\.pathname = `\/\$\{(?:targetP|p)athname\.replace\(\/\^\\\/\+\/, ''\)\}`/);
   assert.match(proxySrc, /decodedWatchParam !== '\.\.'/);
 
   // 3. P0-4: RSS /feed.xml escapes siteConfig.description (& -> &amp;) and all URLs
@@ -1119,8 +1119,8 @@ test('57014 Statement Timeout Remediation: PersonRepository bio index-only CTE, 
   const personRepoSrc = readFileSync(path.resolve('src/lib/repositories/PersonRepository.ts'), 'utf8');
   assert.match(personRepoSrc, /LENGTH\(BTRIM\(COALESCE\(p\."biography", ''\)\)\) >= 160/);
   assert.match(personRepoSrc, /p\."popularity" >= \$\{minPop\}/);
-  assert.match(personRepoSrc, /ORDER BY p\."popularity" DESC, p\."id" ASC/);
-  assert.match(personRepoSrc, /workMemMb:\s*32/);
+  assert.match(personRepoSrc, /ORDER BY (?:p|ep)\."popularity" DESC, (?:p|ep)\."id" ASC/);
+  assert.match(personRepoSrc, /workMemMb:\s*16/);
 
   // 2. sitemap-data respects 24h person count TTL & 6h minimum force-refresh interval
   const sitemapDataSrc = readFileSync(path.resolve('src/lib/sitemap-data.ts'), 'utf8');
@@ -1183,9 +1183,12 @@ test('57014 Statement Timeout Remediation: PersonRepository bio index-only CTE, 
   assert.equal(searchRes.data.length, 1);
   assert.ok(searchRes.data[0].releaseDate instanceof Date);
 
-  // 6. /api/search enforces RateLimitTiers.SEARCH & /search displays 2,400+ when capped
+  // 6. /api/search enforces RateLimitTiers.SEARCH once via apiHandler (no double-counting) & /search displays 2,400+ when capped
   const apiSearchSrc = readFileSync(path.resolve('src/app/api/search/route.ts'), 'utf8');
-  assert.match(apiSearchSrc, /enforceRateLimit\(resolveIp\(request\),\s*RateLimitTiers\.SEARCH,\s*'\/api\/search'\)/);
+  assert.match(apiSearchSrc, /export const GET = apiHandler\(/);
+  assert.doesNotMatch(apiSearchSrc, /enforceRateLimit\(/);
+  const apiHandlerSrc = readFileSync(path.resolve('src/lib/api/handler.ts'), 'utf8');
+  assert.match(apiHandlerSrc, /path\.startsWith\('\/api\/search'\)[\s\S]{0,80}RateLimitTiers\.SEARCH/);
   const searchPageSrc = readFileSync(path.resolve('src/app/(public)/search/page.tsx'), 'utf8');
   assert.match(searchPageSrc, /totalCapped/);
   assert.match(searchPageSrc, /voteCount:\s*\{\s*sort:\s*'desc',\s*nulls:\s*'last'\s*\}/);
@@ -1509,16 +1512,18 @@ test('53300 Catalog Queue Stampede Protection: stale-on-error SWR cache, preserv
   });
   assert.equal(recovered, 'warm-stats-v1');
 
-  // 2. DailyAutoImportService preserves heavy 60-min aggregate caches and skips drain SEO rebuild when 0 movies published
+  // 2. DailyAutoImportService preserves heavy 60-min aggregate caches, soft-expires SWR catalog caches,
+  //    and refreshes the compact PUBLISHED streaming Materialized Views on catalog mutation
   const autoImportSrc = readFileSync(path.resolve('src/lib/services/DailyAutoImportService.ts'), 'utf8');
   assert.doesNotMatch(autoImportSrc, /clearAllPublicMemoryCaches\(\{\s*includeHeavy:\s*true\s*\}\)/);
-  assert.match(autoImportSrc, /clearAllPublicMemoryCaches\(\);/);
+  assert.match(autoImportSrc, /clearAllPublicMemoryCaches\(\{\s*softExpire:\s*true\s*\}\)/);
+  assert.match(autoImportSrc, /refreshPublicProviderViews/);
 
-  // 3. MovieRepository raises queue depth to >= 48 while keeping concurrent DB slots capped at 3
+  // 3. MovieRepository raises queue depth to >= 48 while calibrating heavy concurrent DB slots to 2 (128 MB shared_buffers)
   const { MAX_CONCURRENT_CATALOG_QUERIES, MAX_CATALOG_QUEUE_DEPTH } = await import(
     '../src/lib/repositories/MovieRepository'
   );
-  assert.equal(MAX_CONCURRENT_CATALOG_QUERIES, 3);
+  assert.equal(MAX_CONCURRENT_CATALOG_QUERIES, 2);
   assert.ok(MAX_CATALOG_QUEUE_DEPTH >= 48, `Expected MAX_CATALOG_QUEUE_DEPTH >= 48, got ${MAX_CATALOG_QUEUE_DEPTH}`);
 
   // 4. MovieService keeps popularHubCountsCache across routine clears and degrades getCatalogStats cleanly on transient DB errors
@@ -1536,8 +1541,8 @@ test('Dual-Lane Catalog Semaphore & SEO-Safe HTTP 503 Overload Guard: fast publi
     runFastCatalogQuery,
   } = await import('../src/lib/repositories/MovieRepository');
 
-  assert.equal(MAX_CONCURRENT_CATALOG_QUERIES, 3);
-  assert.equal(MAX_CONCURRENT_FAST_CATALOG_QUERIES, 6);
+  assert.equal(MAX_CONCURRENT_CATALOG_QUERIES, 2);
+  assert.equal(MAX_CONCURRENT_FAST_CATALOG_QUERIES, 4);
   assert.ok(MAX_FAST_CATALOG_QUEUE_DEPTH >= 80);
 
   // Occupy ALL 3 heavy background slots; fast public catalog queries must still run immediately in parallel
@@ -1578,6 +1583,379 @@ test('Dual-Lane Catalog Semaphore & SEO-Safe HTTP 503 Overload Guard: fast publi
   const serverSrc = readFileSync(path.resolve('server.js'), 'utf8');
   assert.match(serverSrc, /__movieflixRequestOverloadStore/);
   assert.match(serverSrc, /transientOverload/);
-  assert.match(serverSrc, /Retry-After', '10'/);
+  assert.match(serverSrc, /setOverloadHdr\('Retry-After',\s*retryAfter\)/);
   assert.match(serverSrc, /this\.statusCode = 503/);
+});
+
+test('57014 Forensic Remediation: PostgreSQL statement timeout flags HTTP 503, soft-expire preserves stale fallback, MVs & index-aligned SQL wired', async () => {
+  const { AsyncLocalStorage } = await import('node:async_hooks');
+  const { runFastCatalogQuery } = await import('../src/lib/repositories/MovieRepository');
+
+  // 1. Verify a PostgreSQL 57014 / P2010 statement timeout thrown inside fn() flags transientOverload=true
+  //    so server.js returns SEO-safe HTTP 503 + Retry-After: 10 instead of HTTP 500.
+  const storeKey = '__movieflixRequestOverloadStore';
+  const g = globalThis as Record<string, unknown>;
+  const prevStore = g[storeKey];
+  const testAls = new AsyncLocalStorage<{ transientOverload: boolean }>();
+  g[storeKey] = testAls;
+  try {
+    const ctx = { transientOverload: false };
+    await testAls.run(ctx, async () => {
+      await assert.rejects(
+        () =>
+          runFastCatalogQuery(async () => {
+            const err = new Error('Raw query failed. Code: `57014`. Message: `canceling statement due to statement timeout`') as Error & {
+              code?: string;
+            };
+            err.code = 'P2010';
+            throw err;
+          }),
+        /statement timeout/,
+      );
+    });
+    assert.equal(ctx.transientOverload, true, 'PostgreSQL 57014 timeout must set transientOverload=true for HTTP 503');
+  } finally {
+    if (prevStore === undefined) delete g[storeKey];
+    else g[storeKey] = prevStore;
+  }
+
+  // 2. Verify softExpireAll() & clearAllPublicMemoryCaches({ softExpire: true }) refresh on demand
+  //    while retaining staleFallback if the refresh query hits a transient DB error.
+  const softCache = createMemoryCache<string>({
+    maxEntries: 8,
+    ttlMs: 60_000,
+    staleOnErrorMs: 60_000,
+  });
+  let loadCalls = 0;
+  const v1 = await softCache.getOrLoad('streaming:prime-video', async () => {
+    loadCalls += 1;
+    return 'prime-v1';
+  });
+  assert.equal(v1, 'prime-v1');
+  assert.equal(loadCalls, 1);
+
+  clearAllPublicMemoryCaches({ softExpire: true });
+  // Strict get() sees soft-expired entry as undefined (forcing a fresh refresh attempt)...
+  assert.equal(softCache.get('streaming:prime-video'), undefined);
+  // ...but if the refresh hits a transient timeout, staleFallback still recovers cleanly!
+  const recovered = await softCache.getOrLoad('streaming:prime-video', async () => {
+    loadCalls += 1;
+    throw new Error('canceling statement due to statement timeout');
+  });
+  assert.equal(recovered, 'prime-v1');
+  assert.equal(loadCalls, 2);
+
+  // When DB recovers, fresh value replaces stale entry
+  const v2 = await softCache.getOrLoad('streaming:prime-video', async () => {
+    loadCalls += 1;
+    return 'prime-v2';
+  });
+  assert.equal(v2, 'prime-v2');
+  assert.equal(loadCalls, 3);
+
+  // 3. Verify MovieRepository uses PUBLISHED-only streaming MVs, omits single-slug DISTINCT on genre_ids,
+  //    and aligns getHubVisualDataPool ORDER BY with partial indexes.
+  const repoSrc = readFileSync(path.resolve('src/lib/repositories/MovieRepository.ts'), 'utf8');
+  assert.match(repoSrc, /"public_provider_movies"/);
+  assert.match(repoSrc, /"public_provider_territory_movies"/);
+  assert.match(repoSrc, /refresh_public_provider_movies/);
+  assert.match(repoSrc, /refresh_public_provider_territory_movies/);
+  assert.match(repoSrc, /markTransientOverloadIfDatabaseError/);
+  assert.match(repoSrc, /ORDER BY "popularity" DESC, "releaseDate" DESC, "id" ASC/);
+  assert.match(repoSrc, /ORDER BY "revenue" DESC, "popularity" DESC, "id" ASC/);
+  assert.doesNotMatch(
+    repoSrc,
+    /WHERE g\."slug" = \$\{params\.genreSlug\}[\s\S]{0,60}SELECT DISTINCT mg\."movieId"/,
+  );
+
+  // 4. Verify disk SWR snapshots on HubVisualService & StatsReportService and MV refresh in SeoGrowthService
+  const hubVisSrc = readFileSync(path.resolve('src/lib/services/HubVisualService.ts'), 'utf8');
+  assert.match(hubVisSrc, /readPublicSnapshotWithAge/);
+  assert.match(hubVisSrc, /writePublicSnapshot/);
+  const statsSvcSrc = readFileSync(path.resolve('src/lib/services/StatsReportService.ts'), 'utf8');
+  assert.match(statsSvcSrc, /readPublicSnapshotWithAge/);
+  assert.match(statsSvcSrc, /writePublicSnapshot/);
+  const seoGrowthSrc = readFileSync(path.resolve('src/lib/services/SeoGrowthService.ts'), 'utf8');
+  assert.match(seoGrowthSrc, /refreshPublicProviderViews/);
+  assert.match(seoGrowthSrc, /clearAllPublicMemoryCaches\(\{\s*softExpire:\s*true\s*\}\)/);
+});
+
+test('Prisma void MV refresh ($executeRaw) & /api/search single-count rate limit without level-50 429 noise', async () => {
+  const { MovieRepository } = await import('../src/lib/repositories/MovieRepository');
+  const { apiHandler } = await import('../src/lib/api/handler');
+  const { AppError } = await import('../src/lib/errors');
+  const { logger } = await import('../src/lib/logger');
+  const { RateLimitTiers } = await import('../src/lib/security/rateLimiter');
+
+  // 1. MovieRepository.refreshPublicProviderViews must call $executeRaw (never $queryRaw)
+  //    because PostgreSQL RETURNS void cannot be deserialized by Prisma 7 $queryRaw.
+  const executedSql: string[] = [];
+  const queriedSql: string[] = [];
+  const fakeRefreshDb = {
+    $executeRaw: async (sql: any) => {
+      executedSql.push(Array.isArray(sql?.strings) ? sql.strings.join(' ') : String(sql));
+      return 1;
+    },
+    $queryRaw: async (sql: any) => {
+      const joined = Array.isArray(sql?.strings) ? sql.strings.join(' ') : String(sql);
+      queriedSql.push(joined);
+      return [];
+    },
+    $transaction: async (fn: (tx: any) => Promise<any>) =>
+      fn({
+        $executeRaw: async (sql: any) => {
+          executedSql.push(Array.isArray(sql?.strings) ? sql.strings.join(' ') : String(sql));
+          return 1;
+        },
+        $queryRaw: async (sql: any) => {
+          const joined = Array.isArray(sql?.strings) ? sql.strings.join(' ') : String(sql);
+          queriedSql.push(joined);
+          return [];
+        },
+      }),
+  } as any;
+
+  const refreshed = await MovieRepository.refreshPublicProviderViews(fakeRefreshDb);
+  assert.equal(refreshed, true);
+  assert.equal(executedSql.length, 2);
+  assert.match(executedSql[0], /refresh_public_provider_movies/);
+  assert.match(executedSql[1], /refresh_public_provider_territory_movies/);
+  assert.ok(
+    queriedSql.every((q) => !q.includes('refresh_public_provider')),
+    'refresh_public_provider_* void functions must never be invoked via $queryRaw',
+  );
+
+  // 2. Default SEARCH tier is >= 60/min and apiHandler does NOT emit level-50 logger.error for operational 429
+  assert.ok(RateLimitTiers.SEARCH >= 60, `Expected RateLimitTiers.SEARCH >= 60, got ${RateLimitTiers.SEARCH}`);
+
+  let errorLogCalls = 0;
+  const origLoggerError = logger.error;
+  (logger as any).error = (...args: any[]) => {
+    errorLogCalls += 1;
+    return (origLoggerError as (...params: any[]) => unknown).apply(logger, args);
+  };
+  try {
+    const rateLimitedHandler = apiHandler(async () => {
+      const err = new AppError('Too many requests, please try again later.', 429);
+      (err as any).headers = { 'Retry-After': '14', 'X-RateLimit-Remaining': '0' };
+      throw err;
+    });
+    const fakeReq = {
+      method: 'GET',
+      nextUrl: { pathname: '/api/test-429-no-error-log' },
+      headers: new Headers({ 'cf-connecting-ip': '203.0.113.42' }),
+    } as any;
+    const res = await rateLimitedHandler(fakeReq, {});
+    assert.equal(res.status, 429);
+    assert.equal(res.headers.get('Retry-After'), '14');
+    assert.equal(errorLogCalls, 0, 'Operational 429 must not emit level-50 logger.error');
+  } finally {
+    (logger as any).error = origLoggerError;
+  }
+});
+
+test('57P03 PostgreSQL Recovery Resilience: database-errors classification, circuit breaker, Prisma adapter wrapper, log throttling, universal 503 & SEO fallbacks', async () => {
+  const { AsyncLocalStorage } = await import('node:async_hooks');
+  const {
+    extractDatabaseErrorCode,
+    isDatabaseUnavailableError,
+    isTransientDatabaseError,
+  } = await import('../src/lib/database-errors');
+  const {
+    getDatabaseCircuitState,
+    isDatabaseCircuitOpen,
+    logDatabaseErrorThrottled,
+    REQUEST_OVERLOAD_STORE_KEY,
+    resetDatabaseCircuitForTests,
+    wrapDriverAdapterWithCircuitBreaker,
+  } = await import('../src/lib/db-circuit-breaker');
+  const { logger } = await import('../src/lib/logger');
+
+  resetDatabaseCircuitForTests();
+
+  // 1. Prisma 7 DriverAdapterError with P2039 + originalCode 57P03 / recovery messages are detected accurately
+  const recoveryErr = {
+    code: 'P2039',
+    message: 'Invalid `prisma.person.findUnique()` invocation:\nDatabase error. Code: `57P03`. Message: `the database system is in recovery mode`',
+    meta: {
+      modelName: 'Person',
+      driverAdapterError: {
+        message: 'the database system is in recovery mode',
+        cause: { originalCode: '57P03', originalMessage: 'the database system is in recovery mode' },
+      },
+    },
+  };
+  const notAcceptingErr = {
+    code: 'P2039',
+    meta: { driverAdapterError: { message: 'the database system is not yet accepting connections' } },
+  };
+  const singleTimeoutErr = {
+    code: 'P2039',
+    meta: { driverAdapterError: { message: 'canceling statement due to statement timeout', cause: { originalCode: '57014' } } },
+  };
+  const oomErr = { code: '53200', message: 'out of memory' };
+  const unreachableAdapterErr = { message: 'DatabaseNotReachable', cause: { kind: 'DatabaseNotReachable' } };
+
+  assert.equal(isTransientDatabaseError(recoveryErr), true);
+  assert.equal(isDatabaseUnavailableError(recoveryErr), true);
+  assert.equal(extractDatabaseErrorCode(recoveryErr), '57P03');
+  assert.equal(isTransientDatabaseError(notAcceptingErr), true);
+  assert.equal(isDatabaseUnavailableError(notAcceptingErr), true);
+  assert.equal(isTransientDatabaseError(oomErr), true);
+  assert.equal(isDatabaseUnavailableError(oomErr), true);
+  assert.equal(isTransientDatabaseError(unreachableAdapterErr), true);
+  assert.equal(isDatabaseUnavailableError(unreachableAdapterErr), true);
+  // A single slow query (57014) is transient (HTTP 503) but must NOT trip the global unavailable circuit
+  assert.equal(isTransientDatabaseError(singleTimeoutErr), true);
+  assert.equal(isDatabaseUnavailableError(singleTimeoutErr), false);
+
+  // 2. Wrapped Prisma 7 driver adapter trips circuit on 57P03, marks universal HTTP 503 with Retry-After >= 15,
+  //    fast-fails subsequent concurrent queries without touching the socket, and closes cleanly upon recovery.
+  const store = new AsyncLocalStorage<{ transientOverload?: boolean; retryAfterSec?: number }>();
+  const g = globalThis as Record<string, unknown>;
+  const prevStore = g[REQUEST_OVERLOAD_STORE_KEY];
+  g[REQUEST_OVERLOAD_STORE_KEY] = store;
+
+  let underlyingCalls = 0;
+  let shouldFail57P03 = true;
+  const fakeFactory = wrapDriverAdapterWithCircuitBreaker({
+    provider: 'postgres',
+    adapterName: '@prisma/adapter-pg',
+    async connect() {
+      return {
+        provider: 'postgres',
+        adapterName: '@prisma/adapter-pg',
+        async queryRaw(_query: unknown) {
+          underlyingCalls += 1;
+          if (shouldFail57P03) {
+            throw recoveryErr;
+          }
+          return { columnNames: ['id'], columnTypes: [7], rows: [['p1']] };
+        },
+        async executeRaw(_query: unknown) {
+          return 1;
+        },
+        async executeScript(_script: string) {},
+        async startTransaction(_isolationLevel?: unknown) {
+          return {
+            provider: 'postgres',
+            adapterName: '@prisma/adapter-pg',
+            options: { usePhantomQuery: false },
+            async queryRaw(_query: unknown) {
+              return { columnNames: [], columnTypes: [], rows: [] };
+            },
+            async executeRaw(_query: unknown) {
+              return 1;
+            },
+            async commit() {},
+            async rollback() {},
+          };
+        },
+        async dispose() {},
+      };
+    },
+  });
+
+  try {
+    const adapter = await fakeFactory.connect();
+    assert.equal(adapter.provider, 'postgres');
+    assert.equal(adapter.adapterName, '@prisma/adapter-pg');
+
+    // First failure hits underlying adapter, trips circuit, and marks HTTP 503
+    const ctx1: { transientOverload?: boolean; retryAfterSec?: number } = {};
+    await store.run(ctx1, async () => {
+      await assert.rejects(() => adapter.queryRaw({ sql: 'SELECT 1', args: [], argTypes: [] }));
+    });
+    assert.equal(underlyingCalls, 1);
+    assert.equal(isDatabaseCircuitOpen(), true);
+    assert.equal(ctx1.transientOverload, true);
+    assert.ok((ctx1.retryAfterSec ?? 0) >= 15);
+
+    // Second request during open cooldown fast-fails WITHOUT calling underlying adapter
+    const ctx2: { transientOverload?: boolean; retryAfterSec?: number } = {};
+    await store.run(ctx2, async () => {
+      await assert.rejects(
+        () => adapter.queryRaw({ sql: 'SELECT 1', args: [], argTypes: [] }),
+        /recovery mode \(circuit breaker open\)/i,
+      );
+    });
+    assert.equal(underlyingCalls, 1, 'Open circuit must fast-fail without hitting recovering PostgreSQL');
+    assert.equal(ctx2.transientOverload, true);
+    assert.ok((ctx2.retryAfterSec ?? 0) >= 15);
+
+    // Simulate cooldown expiry -> single half-open probe succeeds and closes circuit
+    (getDatabaseCircuitState() as { openUntilMs: number }).openUntilMs = Date.now() - 1;
+    shouldFail57P03 = false;
+    const recovered = await adapter.queryRaw({ sql: 'SELECT 1', args: [], argTypes: [] });
+    assert.ok(recovered);
+    assert.equal(underlyingCalls, 2);
+    assert.equal(isDatabaseCircuitOpen(), false);
+  } finally {
+    if (prevStore === undefined) delete g[REQUEST_OVERLOAD_STORE_KEY];
+    else g[REQUEST_OVERLOAD_STORE_KEY] = prevStore;
+    resetDatabaseCircuitForTests();
+  }
+
+  // 3. Transient log throttling collapses 10 rapid 57P03 logs into 1 warning per 15s window
+  let warnCount = 0;
+  const origWarn = logger.warn;
+  (logger as any).warn = () => {
+    warnCount += 1;
+  };
+  try {
+    const t0 = 1_800_000_000_000;
+    for (let i = 0; i < 10; i++) {
+      logDatabaseErrorThrottled('Database error. Code: `57P03`. Message: `the database system is in recovery mode`', recoveryErr, t0 + i * 500);
+    }
+    assert.equal(warnCount, 1, '10 duplicate 57P03 errors inside 5s must emit only 1 throttled warning');
+    assert.equal(getDatabaseCircuitState().suppressedErrorCount, 9);
+    // After 15s window elapses, next warning emits and resets suppressed count
+    logDatabaseErrorThrottled('Database error. Code: `57P03`. Message: `the database system is in recovery mode`', recoveryErr, t0 + 16_000);
+    assert.equal(warnCount, 2);
+    assert.equal(getDatabaseCircuitState().suppressedErrorCount, 0);
+  } finally {
+    (logger as any).warn = origWarn;
+    resetDatabaseCircuitForTests();
+  }
+
+  // 4. Static wiring checks: prisma.ts event logging + adapter wrapper, PersonService/SeoService SWR,
+  //    homepage snapshot preserves indexability, server.js circuit awareness, and lower MV work_mem migration.
+  const prismaSrc = readFileSync(path.resolve('src/lib/prisma.ts'), 'utf8');
+  assert.match(prismaSrc, /wrapDriverAdapterWithCircuitBreaker/);
+  assert.match(prismaSrc, /emit:\s*'event',\s*level:\s*'error'/);
+  assert.match(prismaSrc, /logDatabaseErrorThrottled/);
+  assert.match(prismaSrc, /onPoolError/);
+
+  const personSvcSrc = readFileSync(path.resolve('src/lib/services/PersonService.ts'), 'utf8');
+  assert.match(personSvcSrc, /staleOnErrorMs:\s*4\s*\*\s*3_600_000/);
+
+  const seoSvcSrc = readFileSync(path.resolve('src/lib/services/SeoService.ts'), 'utf8');
+  assert.match(seoSvcSrc, /defaultGlobalSeoSettings/);
+  assert.match(seoSvcSrc, /staleOnErrorMs:\s*24\s*\*\s*3_600_000/);
+
+  const homePageSrc = readFileSync(path.resolve('src/app/(public)/page.tsx'), 'utf8');
+  assert.match(homePageSrc, /homepage\.availability === 'unavailable'[\s\S]{0,120}markCurrentRequestTransientOverload/);
+
+  const serverSrc = readFileSync(path.resolve('server.js'), 'utf8');
+  assert.match(serverSrc, /function isDatabaseCircuitOpen\(/);
+  assert.match(serverSrc, /overloadCtx\.retryAfterSec/);
+  // Zero-disk Module.registerHooks ESM resolver (immune to ENOSPC on .next/node_modules)
+  // + legacy fallback symlink repair via lstatSync + realpathSync
+  assert.match(serverSrc, /Module\.registerHooks\(/);
+  assert.match(serverSrc, /installInMemoryTurbopackResolverHook/);
+  assert.match(serverSrc, /function pruneBrokenLinks|const pruneBrokenLinks =/);
+  assert.match(serverSrc, /fs\.lstatSync\(linkPath\)/);
+  assert.match(serverSrc, /fs\.realpathSync\(linkPath\) === resolvedTarget/);
+
+  const packScriptSrc = readFileSync(path.resolve('scripts/package-standalone.ts'), 'utf8');
+  assert.match(packScriptSrc, /rm -rf "\$ROOT\/\.next\/node_modules"/);
+  assert.match(packScriptSrc, /df -h "\$ROOT"/);
+  assert.match(packScriptSrc, /df -i "\$ROOT"/);
+
+  const mvMigrationSrc = readFileSync(
+    path.resolve('prisma/migrations/20261226000000_lower_mv_refresh_memory_footprint/migration.sql'),
+    'utf8',
+  );
+  assert.match(mvMigrationSrc, /SET work_mem = '24MB'/);
+  assert.match(mvMigrationSrc, /SET maintenance_work_mem = '48MB'/);
 });

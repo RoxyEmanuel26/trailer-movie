@@ -465,7 +465,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     label: 'Feel-Good Movies',
     title: 'Best Feel-Good Movies',
     category: 'seasonal-favorites',
-    keywordTmdbIds: [6054, 10683, 18035],
+    keywordTmdbIds: [6054, 18035],
     keywordNames: ['friendship', 'heartwarming', 'uplifting', 'family relationships'],
     tagline: 'Heartwarming comedies, uplifting dramas, and crowd-pleasing comfort films for any evening.',
     description:
@@ -487,7 +487,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     label: 'Disaster Movies',
     title: 'Best Disaster Movies',
     category: 'action-world',
-    keywordTmdbIds: [10617, 10950, 9748],
+    keywordTmdbIds: [10617, 10950],
     keywordNames: ['disaster', 'earthquake', 'asteroid', 'tsunami', 'volcano'],
     tagline: 'High-stakes natural catastrophes, apocalyptic spectacles, and edge-of-your-seat survival epics.',
     description:
@@ -498,7 +498,7 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     label: 'Courtroom & Legal Dramas',
     title: 'Best Courtroom & Legal Movies',
     category: 'true-stories',
-    keywordTmdbIds: [10909, 6149, 10051],
+    keywordTmdbIds: [10909, 156091, 156174],
     keywordNames: ['lawyer', 'courtroom', 'trial', 'jury', 'legal drama'],
     tagline: 'Razor-sharp cross-examinations, landmark trials, and high-stakes legal thrillers.',
     description:
@@ -514,6 +514,83 @@ export const THEME_CATALOG: ThemeCatalogItem[] = [
     tagline: 'Legendary sword epics and gripping Japanese underworld crime cinema.',
     description:
       'Discover samurai and yakuza movies complete with official trailers, directors, casts, and streaming availability.',
+  },
+  {
+    slug: 'post-credits-scenes',
+    label: 'Post-Credits Scene Movies',
+    title: 'Movies With Post-Credits Scenes',
+    category: 'action-world',
+    keywordTmdbIds: [179430, 179431],
+    keywordNames: ['aftercreditsstinger', 'duringcreditsstinger'],
+    tagline: 'Blockbusters, superhero sagas, and thrillers with mid-credits or after-credits stinger scenes.',
+    description:
+      'Explore movies with confirmed mid-credits and post-credits stinger scenes, official YouTube trailers, runtimes, and licensed streaming guides.',
+  },
+  {
+    slug: 'based-on-video-game',
+    label: 'Video Game Movies',
+    title: 'Best Video Game Adaptations',
+    category: 'action-world',
+    keywordTmdbIds: [41645],
+    keywordNames: ['based on video game'],
+    tagline: 'Big-screen video game adaptations spanning action epics, sci-fi adventures, and animated hits.',
+    description:
+      'Browse the best movies based on video games with official YouTube trailers, cast credits, audience scores, and streaming platforms.',
+  },
+  {
+    slug: 'thanksgiving',
+    label: 'Thanksgiving Movies',
+    title: 'Best Thanksgiving Movies',
+    category: 'seasonal-favorites',
+    keywordTmdbIds: [4543],
+    keywordNames: ['thanksgiving'],
+    tagline: 'Autumn family comedies, holiday reunions, and seasonal Thanksgiving classics.',
+    description:
+      'Discover Thanksgiving movies to stream this fall with official trailers, age ratings, runtimes, and licensed regional streaming options.',
+  },
+  {
+    slug: 'valentines-day',
+    label: "Valentine's Day Movies",
+    title: "Best Valentine's Day Movies",
+    category: 'seasonal-favorites',
+    keywordTmdbIds: [160404],
+    keywordNames: ["valentine's day", 'valentines day'],
+    tagline: 'Romantic comedies, classic love stories, and February favorites for Valentine night.',
+    description:
+      "Explore Valentine's Day movies with official trailers, audience ratings, cast lists, and licensed streaming platforms.",
+  },
+  {
+    slug: 'artificial-intelligence',
+    label: 'AI & Robot Movies',
+    title: 'Best Artificial Intelligence Movies',
+    category: 'mind-bending',
+    keywordTmdbIds: [310],
+    keywordNames: ['artificial intelligence'],
+    tagline: 'Thought-provoking sci-fi thrillers and futuristic dramas exploring sentient machines and AI.',
+    description:
+      'Browse top artificial intelligence movies with official YouTube trailers, cast profiles, audience scores, and licensed streaming guides.',
+  },
+  {
+    slug: 'shark-movies',
+    label: 'Shark & Ocean Survival Movies',
+    title: 'Best Shark Movies',
+    category: 'horror-thriller',
+    keywordTmdbIds: [2988],
+    keywordNames: ['shark', 'great white shark', 'shark attack'],
+    tagline: 'Deep-water thrillers, summer monster classics, and intense open-ocean survival films.',
+    description:
+      'Discover the best shark movies and ocean survival thrillers with official trailers, runtimes, ratings, and licensed streaming guides.',
+  },
+  {
+    slug: 'biopic',
+    label: 'Biopic Movies',
+    title: 'Best Biopic & Biographical Movies',
+    category: 'true-stories',
+    keywordTmdbIds: [5565],
+    keywordNames: ['biography'],
+    tagline: 'Oscar-winning life stories, music legends, historical pioneers, and gripping real-world portraits.',
+    description:
+      'Browse acclaimed biopic and biographical movies with official trailers, cast credits, audience ratings, and regional streaming options.',
   },
 ];
 
@@ -537,6 +614,62 @@ for (const theme of THEME_CATALOG) {
 
 export function getThemeBySlug(slug: string): ThemeCatalogItem | null {
   return THEME_BY_SLUG.get(slug.toLowerCase()) || null;
+}
+
+/**
+ * Returns the timely Tier-1 seasonal theme spotlight for a given UTC month (1..12)
+ * so the homepage surfaces high-intent seasonal searches automatically year-round.
+ */
+export function getSeasonalSpotlightTheme(monthUtc: number = new Date().getUTCMonth() + 1): {
+  slug: string;
+  label: string;
+} {
+  if (monthUtc === 12) return { slug: 'christmas', label: 'Christmas Movies' };
+  if (monthUtc === 11) return { slug: 'thanksgiving', label: 'Thanksgiving Movies' };
+  if (monthUtc === 10) return { slug: 'halloween', label: 'Halloween Movies' };
+  if (monthUtc === 2) return { slug: 'valentines-day', label: "Valentine's Movies" };
+  if (monthUtc === 6 || monthUtc === 7 || monthUtc === 8) return { slug: 'shark-movies', label: 'Summer Shark Thrillers' };
+  if (monthUtc === 3) return { slug: 'biopic', label: 'Award Biopics' };
+  return { slug: 'plot-twist', label: 'Plot Twist Movies' };
+}
+
+/**
+ * Zero-DB static cross-links from each theme category to high-RPM streaming & genre hubs.
+ */
+export function getThemeCrossLinks(theme: ThemeCatalogItem): Array<{ href: string; label: string }> {
+  const byCategory: Record<ThemeCategory, Array<{ href: string; label: string }>> = {
+    'horror-thriller': [
+      { href: '/genre/horror', label: 'All Horror movies' },
+      { href: '/genre/thriller', label: 'All Thriller movies' },
+      { href: '/streaming/shudder', label: 'Shudder horror catalog' },
+      { href: '/streaming/netflix/horror', label: 'Horror on Netflix' },
+    ],
+    'mind-bending': [
+      { href: '/genre/science-fiction', label: 'Science Fiction movies' },
+      { href: '/genre/mystery', label: 'Mystery movies' },
+      { href: '/streaming/apple-tv', label: 'Apple TV sci-fi & originals' },
+      { href: '/streaming/max', label: 'Movies on Max' },
+    ],
+    'true-stories': [
+      { href: '/genre/drama', label: 'All Drama movies' },
+      { href: '/genre/history', label: 'History movies' },
+      { href: '/streaming/netflix/in/us', label: 'Netflix US catalog' },
+      { href: '/streaming/prime-video/in/uk', label: 'Prime Video UK catalog' },
+    ],
+    'seasonal-favorites': [
+      { href: '/genre/comedy', label: 'All Comedy movies' },
+      { href: '/genre/family', label: 'Family movies' },
+      { href: '/streaming/disney-plus/in/us', label: 'Disney+ US movies' },
+      { href: '/streaming/netflix/in/us', label: 'Netflix US movies' },
+    ],
+    'action-world': [
+      { href: '/genre/action', label: 'All Action movies' },
+      { href: '/genre/adventure', label: 'Adventure movies' },
+      { href: '/streaming/prime-video/in/us', label: 'Prime Video US catalog' },
+      { href: '/streaming/max/in/us', label: 'Max US catalog' },
+    ],
+  };
+  return byCategory[theme.category] || [];
 }
 
 export function matchMovieThemes(

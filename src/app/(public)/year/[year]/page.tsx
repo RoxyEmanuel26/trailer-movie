@@ -38,8 +38,8 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   });
   if (isPageOutOfRange(page, total, 24)) notFound();
   return SeoService.generateMetadata('YearCatalog', rawYear, {
-    title: `${year} Movies & Official Trailers`,
-    description: `Browse ${total.toLocaleString('en-US')} movies released in ${year} with official trailers, cast credits, genres, ratings, and licensed streaming guides.`,
+    title: `Best ${year} Movies: Top Releases & Trailers`,
+    description: `Browse ${total.toLocaleString('en-US')} movies released in ${year} with official YouTube trailers, cast credits, age ratings & licensed streaming guides.`,
     path: pagePath(`/year/${year}`, page),
     indexable: sort === 'newest' && total >= 3,
   });
@@ -72,13 +72,26 @@ export default async function YearPage({ params, searchParams }: PageProps) {
   ]);
   if (isPageOutOfRange(currentPage, total, itemsPerPage)) notFound();
 
-  const relatedLinks = facetGuides
+  const decadeStart = Math.floor(year / 10) * 10;
+  const decadeSlug = decadeStart >= 1950 && decadeStart <= 2020 ? `${decadeStart}s` : null;
+  const genreLinks = facetGuides
     ? getRelatedGuidesForYear(year, facetGuides, new Map(genres.map((g) => [g.slug, g])))
     : [];
+  const relatedLinks = [
+    ...(decadeSlug ? [{ href: `/decade/${decadeSlug}`, label: `Best ${decadeSlug} movies` }] : []),
+    ...(year >= 2000 && year <= new Date().getUTCFullYear()
+      ? [
+          { href: `/best-movies/${year}`, label: `Top rated ${year} movies` },
+          { href: `/box-office/${year}`, label: `${year} worldwide box office` },
+        ]
+      : []),
+    ...genreLinks,
+  ];
   const highlights = (stats.highlights.length > 0 ? stats.highlights : movies.slice(0, 4))
     .map((m) => m.title)
     .slice(0, 4)
     .join(', ');
+  const quickAnswer = `MovieFlix archives ${total.toLocaleString('en-US')} verified movies released in ${year}${highlights ? `, highlighted by ${highlights}` : ''}. Compare official YouTube trailers, audience scores, runtimes, and licensed regional streaming availability below.`;
   const yearFaqs = [
     {
       question: `How many ${year} movies are cataloged on MovieFlix?`,
@@ -126,15 +139,20 @@ export default async function YearPage({ params, searchParams }: PageProps) {
   return (
     <CatalogPage
       eyebrow="Release year"
-      title={`Movies released in ${year}`}
-      description={`Explore trailers and movies released throughout ${year}, ordered by their release date.`}
+      title={`Best movies of ${year}`}
+      description={`Explore ${total.toLocaleString('en-US')} movies released in ${year} with official YouTube trailers, cast credits, audience scores, and licensed streaming availability.`}
+      quickAnswer={quickAnswer}
       path={`/year/${year}`}
       movies={movies}
       totalMovies={total}
       currentPage={currentPage}
+      paginationQuery={sort !== 'newest' ? { sort } : undefined}
       dateModified={dbLastModified ? dbLastModified.toISOString() : null}
       headerControls={headerControls}
-      breadcrumbs={[{ name: 'Years', path: '/years' }]}
+      breadcrumbs={[
+        { name: 'Years', path: '/years' },
+        ...(decadeSlug ? [{ name: decadeSlug, path: `/decade/${decadeSlug}` }] : []),
+      ]}
       facts={[
         { label: 'Release year', value: String(year) },
         ...catalogInsightFacts(stats),

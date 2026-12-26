@@ -9,7 +9,9 @@ import { AnalyticsConsentProvider } from '@/components/public/AnalyticsConsentPr
 import { QuickTrailerModalProvider } from '@/components/public/QuickTrailerModalProvider';
 import { LazyToaster } from '@/components/public/LazyToaster';
 import { AdConfigProvider } from '@/components/monetization/AdConfigProvider';
+import { JsonLd } from '@/components/seo/JsonLd';
 import { getRuntimeAdConfig } from '@/lib/ad-config';
+import { buildOrganizationJsonLd, buildWebSiteJsonLd } from '@/lib/seo-metadata';
 
 export default function PublicLayout({
   children,
@@ -17,6 +19,10 @@ export default function PublicLayout({
   children: React.ReactNode;
 }) {
   const adConfig = getRuntimeAdConfig();
+  const globalEntityGraph = {
+    '@context': 'https://schema.org',
+    '@graph': [buildOrganizationJsonLd(), buildWebSiteJsonLd()],
+  };
   return (
     <ThemeProvider
       attribute="class"
@@ -24,6 +30,7 @@ export default function PublicLayout({
       enableSystem
       disableTransitionOnChange
     >
+      <JsonLd data={globalEntityGraph} />
       <AnalyticsConsentProvider>
         <AdConfigProvider config={adConfig}>
           <QuickTrailerModalProvider>

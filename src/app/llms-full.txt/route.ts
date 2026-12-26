@@ -18,9 +18,10 @@ import { createMemoryCache } from '@/lib/memory-cache';
 
 export const dynamic = 'force-dynamic';
 
-const llmsFullCache = createMemoryCache<string>({
+const llmsFullCache = createMemoryCache<{ content: string; degraded: boolean }>({
   maxEntries: 1,
   ttlMs: 60 * 60_000,
+  staleOnErrorMs: 24 * 3_600_000,
 });
 
 function compactSynopsis(text: string | null | undefined, maxLen = 140): string {
@@ -32,7 +33,7 @@ function compactSynopsis(text: string | null | undefined, maxLen = 140): string 
   return `${(lastSpace > 80 ? cut.slice(0, lastSpace) : cut).replace(/[,;:\-—\s]+$/, '')}…`;
 }
 
-async function buildLlmsFullDocument(): Promise<string> {
+async function buildLlmsFullDocument(): Promise<{ content: string; degraded: boolean }> {
   const [
     totalPublished,
     priorityIndexed,
@@ -151,14 +152,23 @@ async function buildLlmsFullDocument(): Promise<string> {
     (decade) => `- [${decade.label}](${absoluteUrl(`/decade/${decade.slug}`)}): ${decade.startYear}–${decade.endYear} — ${compactSynopsis(decade.description, 120)}`,
   ).join('\n');
 
-  return `# ${siteConfig.name} — Full Structured Catalog Reference (llms-full.txt)
+  const degraded =
+    !(typeof totalPublished === 'number' && totalPublished > 0) ||
+    !liveTrending ||
+    liveTrending.movies.length === 0;
+
+  return {
+    degraded,
+    content: `# ${siteConfig.name} — Full Structured Catalog Reference (llms-full.txt)
 
 > ${siteConfig.description}
 
 - **Canonical Origin:** ${siteConfig.url}
 - **Compact Index:** ${absoluteUrl('/llms.txt')}
-- **Live Data & Streaming Report:** ${absoluteUrl('/stats')}
-- **Now Playing in Theaters:** ${absoluteUrl('/in-theaters')}
+- **Live Data & Streaming Report:** ${absoluteUrl('/stats')} (JSON API: ${absoluteUrl('/api/stats/dataset')})
+- **Official Trailers Hub:** ${absoluteUrl('/trailers')} · [Upcoming Trailers](${absoluteUrl('/trailers/upcoming')})
+- **Now Playing in Theaters:** ${absoluteUrl('/in-theaters')} · [Top Directors](${absoluteUrl('/directors')}) · [Ad-Supported Legal Streaming](${absoluteUrl('/streaming/ad-supported')})
+- **Annual Charts (2000–Present):** ${absoluteUrl(`/box-office/${new Date().getUTCFullYear()}`)} · ${absoluteUrl(`/best-movies/${new Date().getUTCFullYear()}`)}
 - **Last Refreshed:** ${lastUpdatedIso}
 - **Catalog Scale:** ${totalPublishedLabel} published quality-verified films (${priorityIndexedLabel} high-demand Tier-A indexed titles)
 - **Non-Hosting Policy (Anti-DMCA):** ${siteConfig.name} is strictly an informational movie database and official trailer guide. It does **NOT** host, upload, mirror, or stream full-length movie files. Official trailers are embedded directly from YouTube; film metadata is sourced via the TMDB API; licensed regional subscription, rental, and purchase availability across 26 Tier-1 markets is powered by JustWatch.
@@ -202,19 +212,32 @@ ${decadeLines}
 - **Publication Quality Gates:** Every published title must pass automated verification requiring a released or confirmed upcoming theatrical status, non-empty synopsis, official poster artwork, at least one genre classification, and an active official YouTube trailer.
 - **Bayesian Top-Rated Formula:** \`WR = (v / (v + m)) * R + (m / (v + m)) * C\`, where \`R\` is the movie's TMDB audience rating, \`v\` is the total TMDB vote count, \`m = 50\` is the minimum vote credibility threshold, and \`C\` is the catalog-wide mean rating.
 - **Official Verification & Policies:** [About](${absoluteUrl('/about')}) · [Methodology](${absoluteUrl('/methodology')}) · [DMCA & Non-Hosting Policy](${absoluteUrl('/dmca')}) · [Contact](${absoluteUrl('/contact')})
-`;
+`,
+  };
 }
 
 export async function GET() {
-  const content = await llmsFullCache.getOrLoad('llms-full-v1', buildLlmsFullDocument);
+  const cached = llmsFullCache.get('llms-full-v1');
+  const result = cached ?? (await buildLlmsFullDocument());
+  if (!cached && !result.degraded) {
+    llmsFullCache.set('llms-full-v1', result);
+  }
 
-  return new Response(content, {
+  return new Response(result.content, {
     status: 200,
     headers: {
       'Content-Type': 'text/markdown; charset=utf-8',
-      'Cache-Control': 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400',
-      'CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
-      'Cloudflare-CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+      ...(result.degraded
+        ? {
+            'Cache-Control': 'no-store',
+            'CDN-Cache-Control': 'no-store',
+            'Cloudflare-CDN-Cache-Control': 'no-store',
+          }
+        : {
+            'Cache-Control': 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400',
+            'CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+            'Cloudflare-CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+          }),
       'Cross-Origin-Resource-Policy': 'cross-origin',
     },
   });

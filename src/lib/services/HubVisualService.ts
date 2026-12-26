@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cache } from 'react';
 import { createMemoryCache } from '../memory-cache';
+import { readPublicSnapshotWithAge, writePublicSnapshot } from '../public-catalog-snapshot';
 import { MovieRepository } from '../repositories/MovieRepository';
 import { STREAMING_CATALOG } from '../streaming-catalog';
 import { STUDIO_CATALOG } from '../studio-catalog';
@@ -142,21 +143,154 @@ export function pickDeduplicatedVisual<T extends { id: string; title: string; ba
   };
 }
 
+const HUB_VISUAL_POOL_SNAPSHOT_KEY = 'hub-visual-pool-v2';
+const HUB_VISUAL_POOL_FRESH_TTL_MS = 6 * 60 * 60_000;
+const HUB_VISUAL_POOL_DISK_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+const HUB_VISUAL_POOL_FAILURE_BACKOFF_MS = 10 * 60_000;
+
+interface SerializedVisualPoolMovie {
+  id: string;
+  title: string;
+  backdropUrl: string;
+  posterUrl: string | null;
+  releaseYear: number | null;
+  runtimeMinutes: number | null;
+  popularity: number;
+  voteAverage: number;
+  voteCount: number;
+  revenueNum: number;
+  released: boolean;
+  genreIds: string[];
+  countryCodes: string[];
+  languageCodes: string[];
+  companyTmdbIds: number[];
+  keywordTmdbIds: number[];
+  providerTmdbIds: number[];
+}
+
+interface SerializedHubVisualPool {
+  movies: SerializedVisualPoolMovie[];
+  providerLogos: Array<[number, string]>;
+  companyLogos: Array<[number, string]>;
+}
+
+function serializeVisualPool(pool: HubVisualPool): SerializedHubVisualPool {
+  return {
+    movies: pool.movies.map((m) => ({
+      ...m,
+      genreIds: Array.from(m.genreIds),
+      countryCodes: Array.from(m.countryCodes),
+      languageCodes: Array.from(m.languageCodes),
+      companyTmdbIds: Array.from(m.companyTmdbIds),
+      keywordTmdbIds: Array.from(m.keywordTmdbIds),
+      providerTmdbIds: Array.from(m.providerTmdbIds),
+    })),
+    providerLogos: Array.from(pool.providerLogos.entries()),
+    companyLogos: Array.from(pool.companyLogos.entries()),
+  };
+}
+
+function deserializeVisualPool(raw: SerializedHubVisualPool): HubVisualPool {
+  return {
+    movies: raw.movies.map((m) => ({
+      ...m,
+      genreIds: new Set(m.genreIds),
+      countryCodes: new Set(m.countryCodes),
+      languageCodes: new Set(m.languageCodes),
+      companyTmdbIds: new Set(m.companyTmdbIds),
+      keywordTmdbIds: new Set(m.keywordTmdbIds),
+      providerTmdbIds: new Set(m.providerTmdbIds),
+    })),
+    providerLogos: new Map(raw.providerLogos),
+    companyLogos: new Map(raw.companyLogos),
+  };
+}
+
+function isValidSerializedVisualPool(value: unknown): value is SerializedHubVisualPool {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const c = value as Record<string, unknown>;
+  return (
+    Array.isArray(c.movies) &&
+    c.movies.length > 0 &&
+    Array.isArray(c.providerLogos) &&
+    Array.isArray(c.companyLogos)
+  );
+}
+
+const HUB_VISUAL_SWR_KEY = '__movieflixHubVisualPoolSwr';
+interface HubVisualSwrState {
+  inFlight: Promise<HubVisualPool | null> | null;
+  lastFailureAt: number;
+}
+function getHubVisualSwrState(): HubVisualSwrState {
+  const g = globalThis as typeof globalThis & { [HUB_VISUAL_SWR_KEY]?: HubVisualSwrState };
+  if (!g[HUB_VISUAL_SWR_KEY]) {
+    g[HUB_VISUAL_SWR_KEY] = { inFlight: null, lastFailureAt: 0 };
+  }
+  return g[HUB_VISUAL_SWR_KEY]!;
+}
+
+function triggerHubVisualPoolRefresh(): Promise<HubVisualPool | null> {
+  const swr = getHubVisualSwrState();
+  if (swr.inFlight) return swr.inFlight;
+  if (swr.lastFailureAt > 0 && Date.now() - swr.lastFailureAt < HUB_VISUAL_POOL_FAILURE_BACKOFF_MS) {
+    return Promise.resolve(null);
+  }
+  const allProviderIds = STREAMING_CATALOG.flatMap((s) => s.tmdbIds);
+  const allCompanyIds = STUDIO_CATALOG.flatMap((s) => s.tmdbIds);
+  const allKeywordIds = THEME_CATALOG.flatMap((t) => t.keywordTmdbIds);
+  const allCountryCodes = ORIGIN_CATALOG.flatMap((o) => o.countryCodes);
+
+  const task = MovieRepository.getHubVisualDataPool({
+    providerTmdbIds: allProviderIds,
+    companyTmdbIds: allCompanyIds,
+    keywordTmdbIds: allKeywordIds,
+    countryCodes: allCountryCodes,
+  })
+    .then(async (fresh) => {
+      swr.lastFailureAt = 0;
+      hubVisualPoolCache.set(HUB_VISUAL_POOL_SNAPSHOT_KEY, fresh, HUB_VISUAL_POOL_FRESH_TTL_MS);
+      if (fresh.movies.length > 0) {
+        await writePublicSnapshot(HUB_VISUAL_POOL_SNAPSHOT_KEY, serializeVisualPool(fresh)).catch(() => undefined);
+      }
+      return fresh;
+    })
+    .catch(() => {
+      swr.lastFailureAt = Date.now();
+      return null;
+    })
+    .finally(() => {
+      if (swr.inFlight === task) {
+        swr.inFlight = null;
+      }
+    });
+  swr.inFlight = task;
+  return task;
+}
+
 export class HubVisualService {
   static getPool = cache(async (): Promise<HubVisualPool> => {
     try {
-      return await hubVisualPoolCache.getOrLoad('hub-visual-pool-v2', async () => {
-        const allProviderIds = STREAMING_CATALOG.flatMap((s) => s.tmdbIds);
-        const allCompanyIds = STUDIO_CATALOG.flatMap((s) => s.tmdbIds);
-        const allKeywordIds = THEME_CATALOG.flatMap((t) => t.keywordTmdbIds);
-        const allCountryCodes = ORIGIN_CATALOG.flatMap((o) => o.countryCodes);
-        return MovieRepository.getHubVisualDataPool({
-          providerTmdbIds: allProviderIds,
-          companyTmdbIds: allCompanyIds,
-          keywordTmdbIds: allKeywordIds,
-          countryCodes: allCountryCodes,
-        });
-      });
+      const memCached = hubVisualPoolCache.get(HUB_VISUAL_POOL_SNAPSHOT_KEY);
+      if (memCached) return memCached;
+
+      const diskSnapshot = await readPublicSnapshotWithAge(
+        HUB_VISUAL_POOL_SNAPSHOT_KEY,
+        isValidSerializedVisualPool,
+        HUB_VISUAL_POOL_DISK_MAX_AGE_MS,
+      );
+      if (diskSnapshot) {
+        const pool = deserializeVisualPool(diskSnapshot.data);
+        const remainingMs = Math.max(60_000, HUB_VISUAL_POOL_FRESH_TTL_MS - diskSnapshot.ageMs);
+        hubVisualPoolCache.set(HUB_VISUAL_POOL_SNAPSHOT_KEY, pool, remainingMs);
+        if (diskSnapshot.ageMs > HUB_VISUAL_POOL_FRESH_TTL_MS) {
+          void triggerHubVisualPoolRefresh();
+        }
+        return pool;
+      }
+
+      const fresh = await triggerHubVisualPoolRefresh();
+      return fresh ?? EMPTY_POOL;
     } catch {
       return EMPTY_POOL;
     }

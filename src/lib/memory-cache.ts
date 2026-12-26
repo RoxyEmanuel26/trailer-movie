@@ -20,10 +20,16 @@ interface CacheEntry<T> {
 const GLOBAL_CACHE_REGISTRY_KEY = '__movieflixActiveMemoryCaches';
 const GLOBAL_HEAVY_CACHE_REGISTRY_KEY = '__movieflixHeavyMemoryCaches';
 
-function getCacheRegistry(key: typeof GLOBAL_CACHE_REGISTRY_KEY | typeof GLOBAL_HEAVY_CACHE_REGISTRY_KEY): Set<{ clear: () => void }> {
+interface RegisteredCache {
+  clear: () => void;
+  softExpireAll: () => void;
+  hasStaleFallback: boolean;
+}
+
+function getCacheRegistry(key: typeof GLOBAL_CACHE_REGISTRY_KEY | typeof GLOBAL_HEAVY_CACHE_REGISTRY_KEY): Set<RegisteredCache> {
   const globalStore = globalThis as typeof globalThis & {
-    [GLOBAL_CACHE_REGISTRY_KEY]?: Set<{ clear: () => void }>;
-    [GLOBAL_HEAVY_CACHE_REGISTRY_KEY]?: Set<{ clear: () => void }>;
+    [GLOBAL_CACHE_REGISTRY_KEY]?: Set<RegisteredCache>;
+    [GLOBAL_HEAVY_CACHE_REGISTRY_KEY]?: Set<RegisteredCache>;
   };
   if (!globalStore[key]) {
     globalStore[key] = new Set();
@@ -31,9 +37,13 @@ function getCacheRegistry(key: typeof GLOBAL_CACHE_REGISTRY_KEY | typeof GLOBAL_
   return globalStore[key]!;
 }
 
-export function clearAllPublicMemoryCaches(options?: { includeHeavy?: boolean }) {
+export function clearAllPublicMemoryCaches(options?: { includeHeavy?: boolean; softExpire?: boolean }) {
   for (const cacheInstance of getCacheRegistry(GLOBAL_CACHE_REGISTRY_KEY)) {
-    cacheInstance.clear();
+    if (options?.softExpire && cacheInstance.hasStaleFallback) {
+      cacheInstance.softExpireAll();
+    } else {
+      cacheInstance.clear();
+    }
   }
   if (options?.includeHeavy) {
     for (const cacheInstance of getCacheRegistry(GLOBAL_HEAVY_CACHE_REGISTRY_KEY)) {
@@ -65,7 +75,7 @@ export function createMemoryCache<T>(options: MemoryCacheOptions) {
       ? Math.max(0, options.staleOnErrorMs)
       : options.preserveOnGlobalClear
         ? Math.min(ttlMs * 4, 4 * 3_600_000)
-        : 0;
+        : Math.min(ttlMs * 4, 2 * 3_600_000);
 
   const instance = {
     get(key: string): T | undefined {
@@ -163,11 +173,22 @@ export function createMemoryCache<T>(options: MemoryCacheOptions) {
       inFlight.delete(key);
     },
 
+    softExpireAll(): void {
+      const expiredAt = Date.now() - 1;
+      for (const entry of store.values()) {
+        if (entry.expiresAt > expiredAt) {
+          entry.expiresAt = expiredAt;
+        }
+      }
+    },
+
     clear(): void {
       epoch += 1;
       store.clear();
       inFlight.clear();
     },
+
+    hasStaleFallback: staleOnErrorMs > 0,
   };
 
   if (options.preserveOnGlobalClear) {

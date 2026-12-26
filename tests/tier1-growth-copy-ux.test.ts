@@ -95,7 +95,7 @@ describe('Tier-1 Growth, Copywriting, Video SEO & Full-Site UX Regressions', () 
       backdropUrl: null,
       thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
     });
-    assert.equal(sitemapThumb, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg');
+    assert.equal(sitemapThumb, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
 
     const node = trailerSchema({
       id: 'https://www.movieflix.site/movie/test#trailer',

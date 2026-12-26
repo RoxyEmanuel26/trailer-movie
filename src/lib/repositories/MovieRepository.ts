@@ -10,7 +10,22 @@ import {
   getSitemapMaxMoviesLike,
   getSitemapMoviesLikeMinVotes,
 } from '../seo-indexability';
-import { TIER1_COUNTRY_CODES } from '../tier1-geo';
+import {
+  TIER1_COUNTRY_CODES,
+  TIER1_STREAMING_TERRITORY_CODES,
+  TIER1_TERRITORY_MV_PROVIDER_TMDB_IDS,
+} from '../tier1-geo';
+import { isTransientDatabaseError } from '../database-errors';
+import {
+  isDatabaseCircuitOpen,
+  markCurrentRequestTransientOverload,
+  markTransientOverloadIfDatabaseError,
+} from '../db-circuit-breaker';
+import { logger } from '../logger';
+
+export { markTransientOverloadIfDatabaseError };
+
+const TIER1_STREAMING_TERRITORY_CODE_SET = new Set<string>(TIER1_STREAMING_TERRITORY_CODES);
 
 export interface CatalogFilters {
   search?: string;
@@ -156,38 +171,20 @@ function buildCatalogWhere(params: CatalogFilters): Prisma.MovieWhereInput {
   return where;
 }
 
-export const MAX_CONCURRENT_CATALOG_QUERIES = 3;
+export const MAX_CONCURRENT_CATALOG_QUERIES = 2;
 export const MAX_CATALOG_QUEUE_DEPTH = 48;
-export const MAX_CONCURRENT_FAST_CATALOG_QUERIES = 6;
+export const MAX_CONCURRENT_FAST_CATALOG_QUERIES = 4;
 export const MAX_FAST_CATALOG_QUEUE_DEPTH = 80;
 const MAX_CATALOG_QUEUE_WAIT_MS = 15_000;
 const CATALOG_SEMAPHORE_KEY = '__movieflixCatalogQuerySemaphore';
 const FAST_CATALOG_SEMAPHORE_KEY = '__movieflixFastCatalogQuerySemaphore';
-const REQUEST_OVERLOAD_STORE_KEY = '__movieflixRequestOverloadStore';
+const PROVIDER_MV_REFRESH_KEY = '__movieflixProviderMvRefreshPromise';
 
 export type CatalogQueryLane = 'heavy' | 'fast';
 
 interface CatalogQuerySemaphore {
   active: number;
   queue: Array<() => void>;
-}
-
-interface RequestOverloadContext {
-  transientOverload?: boolean;
-}
-
-interface RequestOverloadAsyncStore {
-  getStore?: () => RequestOverloadContext | undefined;
-}
-
-function markCurrentRequestTransientOverload(): void {
-  const g = globalThis as typeof globalThis & {
-    [REQUEST_OVERLOAD_STORE_KEY]?: RequestOverloadAsyncStore;
-  };
-  const store = g[REQUEST_OVERLOAD_STORE_KEY]?.getStore?.();
-  if (store) {
-    store.transientOverload = true;
-  }
 }
 
 function getCatalogQuerySemaphore(lane: CatalogQueryLane = 'heavy'): CatalogQuerySemaphore {
@@ -244,6 +241,9 @@ export async function runBoundedCatalogQuery<T>(
   sem.active += 1;
   try {
     return await fn();
+  } catch (err) {
+    markTransientOverloadIfDatabaseError(err);
+    throw err;
   } finally {
     sem.active = Math.max(0, sem.active - 1);
     const next = sem.queue.shift();
@@ -260,8 +260,8 @@ export async function runReadOnlyCatalogTransaction<T>(
   fn: (runner: DbClient) => Promise<T>,
   options: { timeoutSec?: number; workMemMb?: number; lane?: CatalogQueryLane } = {},
 ): Promise<T> {
-  const timeoutSec = Math.max(10, Math.min(120, Math.floor(options.timeoutSec ?? 45)));
-  const workMemMb = Math.max(8, Math.min(64, Math.floor(options.workMemMb ?? 16)));
+  const timeoutSec = Math.max(10, Math.min(180, Math.floor(options.timeoutSec ?? 45)));
+  const workMemMb = Math.max(8, Math.min(32, Math.floor(options.workMemMb ?? 16)));
   const lane: CatalogQueryLane = options.lane ?? 'heavy';
   return runBoundedCatalogQuery(async () => {
     if ('$transaction' in db && typeof db.$transaction === 'function') {
@@ -434,6 +434,59 @@ function mapSqlCardRows(
 }
 
 export class MovieRepository {
+  /**
+   * Refreshes the compact PUBLISHED-only streaming Materialized Views concurrently
+   * (zero read locks) via the owner-owned SECURITY DEFINER helper.
+   * Coalesces overlapping calls into a single in-flight execution.
+   */
+  static async refreshPublicProviderViews(db: DbClient = prisma): Promise<boolean> {
+    if (!('$executeRaw' in db) || typeof db.$executeRaw !== 'function') {
+      return false;
+    }
+    if (isDatabaseCircuitOpen()) {
+      return false;
+    }
+    const g = globalThis as typeof globalThis & {
+      [PROVIDER_MV_REFRESH_KEY]?: Promise<boolean> | null;
+    };
+    if (g[PROVIDER_MV_REFRESH_KEY]) {
+      return g[PROVIDER_MV_REFRESH_KEY]!;
+    }
+    const task = (async () => {
+      const okGlobal = await runReadOnlyCatalogTransaction(
+        db,
+        async (runner) => {
+          // Use $executeRaw (not $queryRaw): the SECURITY DEFINER helper RETURNS void,
+          // which Prisma 7's pg driver adapter cannot deserialize via $queryRaw.
+          await runner.$executeRaw(Prisma.sql`SELECT "public"."refresh_public_provider_movies"()`);
+          return true;
+        },
+        { timeoutSec: 180, workMemMb: 24, lane: 'heavy' },
+      ).catch((err) => {
+        logger.warn({ err, view: 'public_provider_movies' }, '[MovieRepository] Failed to refresh streaming materialized view');
+        return false;
+      });
+      const okTerritory = await runReadOnlyCatalogTransaction(
+        db,
+        async (runner) => {
+          await runner.$executeRaw(Prisma.sql`SELECT "public"."refresh_public_provider_territory_movies"()`);
+          return true;
+        },
+        { timeoutSec: 180, workMemMb: 24, lane: 'heavy' },
+      ).catch((err) => {
+        logger.warn({ err, view: 'public_provider_territory_movies' }, '[MovieRepository] Failed to refresh streaming materialized view');
+        return false;
+      });
+      return okGlobal && okTerritory;
+    })().finally(() => {
+      if (g[PROVIDER_MV_REFRESH_KEY] === task) {
+        g[PROVIDER_MV_REFRESH_KEY] = null;
+      }
+    });
+    g[PROVIDER_MV_REFRESH_KEY] = task;
+    return task;
+  }
+
   static async getPopularHubCounts(now = new Date(), db: DbClient = prisma) {
     // The hub only displays counts. Do not fetch full movie relations or run
     // Bayesian ranking just to count rankings on a small connection pool.
@@ -480,6 +533,7 @@ export class MovieRepository {
       db,
       async (runner) => {
         const now = new Date();
+        const maxVisualYear = now.getUTCFullYear() + 1;
         // 1. Lightweight indexed union (~550 top published movies with HD backdrops across all eras & charts)
         const baseMovies = await runner.$queryRaw<
           Array<{
@@ -499,15 +553,17 @@ export class MovieRepository {
           WITH candidate_ids AS (
             (
               SELECT "id" FROM "public"."movies"
-              WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL AND "backdropUrl" IS NOT NULL
-              ORDER BY "popularity" DESC NULLS LAST, "id" ASC
+              WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL
+                AND "popularity" IS NOT NULL AND "backdropUrl" IS NOT NULL
+              ORDER BY "popularity" DESC, "releaseDate" DESC, "id" ASC
               LIMIT 500
             )
             UNION
             (
               SELECT "id" FROM "public"."movies"
-              WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL AND "backdropUrl" IS NOT NULL AND "revenue" >= 1
-              ORDER BY "revenue" DESC, "popularity" DESC NULLS LAST
+              WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL
+                AND "revenue" IS NOT NULL AND "revenue" >= 1 AND "backdropUrl" IS NOT NULL
+              ORDER BY "revenue" DESC, "popularity" DESC, "id" ASC
               LIMIT 24
             )
             UNION
@@ -515,7 +571,7 @@ export class MovieRepository {
               SELECT "id" FROM "public"."movies"
               WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL AND "backdropUrl" IS NOT NULL
                 AND "voteAverage" IS NOT NULL AND "voteCount" >= 50
-              ORDER BY "voteAverage" DESC, "voteCount" DESC
+              ORDER BY "voteAverage" DESC NULLS LAST, "voteCount" DESC NULLS LAST, "id" ASC
               LIMIT 24
             )
             UNION
@@ -523,16 +579,23 @@ export class MovieRepository {
               SELECT "id" FROM "public"."movies"
               WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL AND "backdropUrl" IS NOT NULL
                 AND "releaseDate" IS NOT NULL AND "releaseDate" <= ${now}
-              ORDER BY "releaseDate" DESC, "popularity" DESC NULLS LAST
+              ORDER BY "releaseDate" DESC, "popularity" DESC, "id" ASC
               LIMIT 24
             )
             UNION
             (
-              SELECT DISTINCT ON (EXTRACT(YEAR FROM "releaseDate")::int) "id"
-              FROM "public"."movies"
-              WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL
-                AND "backdropUrl" IS NOT NULL AND "releaseDate" IS NOT NULL
-              ORDER BY EXTRACT(YEAR FROM "releaseDate")::int DESC, "popularity" DESC NULLS LAST
+              SELECT picked."id"
+              FROM generate_series(${maxVisualYear}::int, 2010, -1) AS yrs(y)
+              CROSS JOIN LATERAL (
+                SELECT m2."id"
+                FROM "public"."movies" m2
+                WHERE m2."status" = 'PUBLISHED' AND m2."deletedAt" IS NULL
+                  AND m2."backdropUrl" IS NOT NULL
+                  AND m2."releaseDate" >= make_date(yrs.y, 1, 1)
+                  AND m2."releaseDate" < make_date(yrs.y + 1, 1, 1)
+                ORDER BY m2."releaseDate" DESC, m2."popularity" DESC, m2."id" ASC
+                LIMIT 1
+              ) picked
             )
           )
           SELECT
@@ -743,25 +806,19 @@ export class MovieRepository {
             : Promise.resolve([]),
           missingProviderIds.length > 0
             ? runner.$queryRaw<GapRow[]>(Prisma.sql`
-                SELECT wp."tmdbId" AS "key", picked."id", picked."title", picked."backdropUrl", picked."posterUrl", picked."releaseYear", picked."popularity"
-                FROM "public"."watch_providers" wp
-                CROSS JOIN LATERAL (
-                  SELECT
-                    m."id",
-                    m."title",
-                    m."backdropUrl",
-                    m."posterUrl",
-                    EXTRACT(YEAR FROM m."releaseDate")::int AS "releaseYear",
-                    COALESCE(m."popularity", 0)::double precision AS "popularity"
-                  FROM "public"."movie_watch_provider_links" mwpl
-                  JOIN "public"."movies" m ON m."id" = mwpl."movieId"
-                  WHERE mwpl."providerId" = wp."id"
-                    AND m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
-                    AND COALESCE(m."backdropUrl", m."posterUrl") IS NOT NULL
-                  ORDER BY (m."backdropUrl" IS NULL) ASC, COALESCE(m."popularity", 0) DESC, m."id" ASC
-                  LIMIT 1
-                ) picked
-                WHERE wp."tmdbId" IN (${Prisma.join(missingProviderIds)})
+                SELECT DISTINCT ON (ppm."providerTmdbId")
+                  ppm."providerTmdbId" AS "key",
+                  m."id",
+                  m."title",
+                  m."backdropUrl",
+                  m."posterUrl",
+                  EXTRACT(YEAR FROM m."releaseDate")::int AS "releaseYear",
+                  COALESCE(m."popularity", 0)::double precision AS "popularity"
+                FROM "public"."public_provider_movies" ppm
+                JOIN "public"."movies" m ON m."id" = ppm."movieId"
+                WHERE ppm."providerTmdbId" IN (${Prisma.join(missingProviderIds)})
+                  AND COALESCE(m."backdropUrl", m."posterUrl") IS NOT NULL
+                ORDER BY ppm."providerTmdbId", (m."backdropUrl" IS NULL) ASC, COALESCE(m."popularity", 0) DESC, m."id" ASC
               `)
             : Promise.resolve([]),
         ]);
@@ -875,30 +932,35 @@ export class MovieRepository {
     if (!platforms.length) return new Map<string, number>();
     const counts = new Map<string, number>();
 
-    // Query each platform sequentially with deduplication before joining `movies`
-    // so the 5.7M-row watch_provider_links table fits in work_mem without temp spills
-    // or statement timeouts, and uses at most 1 DB pool slot at a time.
-    for (const platform of platforms) {
-      const uniqueTmdbIds = [...new Set(platform.tmdbIds)];
-      if (!uniqueTmdbIds.length) {
-        counts.set(platform.slug, 0);
-        continue;
-      }
-      const rows = await this.runReadOnlyAggregateQuery(db, (runner) =>
-        runner.$queryRaw<Array<{ total: number }>>(Prisma.sql`
-          WITH provider_movies AS (
-            SELECT DISTINCT mwpl."movieId"
-            FROM "watch_providers" wp
-            JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
-            WHERE wp."tmdbId" IN (${Prisma.join(uniqueTmdbIds)})
+    // Query the compact PUBLISHED-only `public_provider_movies` MV in a single indexed pass
+    // (already deduplicated across countries & access types; zero join to `movies`).
+    const validPlatforms = platforms
+      .map((p) => ({ slug: p.slug, tmdbIds: [...new Set(p.tmdbIds)] }))
+      .filter((p) => p.tmdbIds.length > 0);
+    for (const p of platforms) counts.set(p.slug, 0);
+    if (!validPlatforms.length) return counts;
+
+    const allTmdbIds = [...new Set(validPlatforms.flatMap((p) => p.tmdbIds))];
+    const payload = JSON.stringify(validPlatforms);
+    const rows = await this.runReadOnlyAggregateQuery(
+      db,
+      (runner) =>
+        runner.$queryRaw<Array<{ slug: string; total: number }>>(Prisma.sql`
+          WITH platform_filters AS (
+            SELECT "slug", jsonb_array_elements_text("tmdbIds")::int AS "tmdbId"
+            FROM jsonb_to_recordset(${payload}::jsonb)
+              AS item("slug" text, "tmdbIds" jsonb)
           )
-          SELECT COUNT(*)::int AS "total"
-          FROM provider_movies pm
-          JOIN "movies" m ON m."id" = pm."movieId"
-          WHERE m."status" = 'PUBLISHED' AND m."deletedAt" IS NULL
+          SELECT pf."slug", COUNT(DISTINCT ppm."movieId")::int AS "total"
+          FROM platform_filters pf
+          JOIN "public_provider_movies" ppm ON ppm."providerTmdbId" = pf."tmdbId"
+          WHERE ppm."providerTmdbId" IN (${Prisma.join(allTmdbIds)})
+          GROUP BY pf."slug"
         `),
-      );
-      counts.set(platform.slug, Number(rows[0]?.total || 0));
+      30,
+    );
+    for (const row of rows) {
+      counts.set(row.slug, Number(row.total || 0));
     }
 
     return counts;
@@ -1399,22 +1461,50 @@ export class MovieRepository {
     }
 
     if (params.providerTmdbIds?.length) {
-      const countryCondition = params.providerCountryCode
-        ? Prisma.sql`AND mwpl."countryCode" = ${params.providerCountryCode}`
-        : Prisma.empty;
-      ctes.push(Prisma.sql`
-        provider_ids AS MATERIALIZED (
-          SELECT DISTINCT mwpl."movieId"
-          FROM "watch_providers" wp
-          JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
-          WHERE wp."tmdbId" IN (${Prisma.join(params.providerTmdbIds)})
-            ${countryCondition}
-        )
-      `);
+      const normalizedCountry = params.providerCountryCode?.trim().toUpperCase();
+      const isSingleProvider = params.providerTmdbIds.length === 1;
+      if (
+        normalizedCountry &&
+        TIER1_STREAMING_TERRITORY_CODE_SET.has(normalizedCountry) &&
+        params.providerTmdbIds.every((id) => TIER1_TERRITORY_MV_PROVIDER_TMDB_IDS.has(id))
+      ) {
+        const distinctKw = isSingleProvider ? Prisma.empty : Prisma.sql`DISTINCT `;
+        ctes.push(Prisma.sql`
+          provider_ids AS MATERIALIZED (
+            SELECT ${distinctKw}pptm."movieId"
+            FROM "public_provider_territory_movies" pptm
+            WHERE pptm."providerTmdbId" IN (${Prisma.join(params.providerTmdbIds)})
+              AND pptm."countryCode" = ${normalizedCountry}
+          )
+        `);
+      } else if (!normalizedCountry) {
+        const distinctKw = isSingleProvider ? Prisma.empty : Prisma.sql`DISTINCT `;
+        ctes.push(Prisma.sql`
+          provider_ids AS MATERIALIZED (
+            SELECT ${distinctKw}ppm."movieId"
+            FROM "public_provider_movies" ppm
+            WHERE ppm."providerTmdbId" IN (${Prisma.join(params.providerTmdbIds)})
+          )
+        `);
+      } else {
+        ctes.push(Prisma.sql`
+          provider_ids AS MATERIALIZED (
+            SELECT DISTINCT mwpl."movieId"
+            FROM "watch_providers" wp
+            JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
+            WHERE wp."tmdbId" IN (${Prisma.join(params.providerTmdbIds)})
+              AND mwpl."countryCode" = ${normalizedCountry}
+          )
+        `);
+      }
       joins.push(Prisma.sql`JOIN provider_ids p_ref ON p_ref."movieId" = m."id"`);
     }
 
     const originParts: Prisma.Sql[] = [];
+    const singleCountryOnly =
+      params.countryCodes?.length === 1 && !params.languageCodes?.length;
+    const singleLanguageOnly =
+      params.languageCodes?.length === 1 && !params.countryCodes?.length;
     if (params.countryCodes?.length) {
       originParts.push(Prisma.sql`
         SELECT mc."movieId"
@@ -1432,14 +1522,22 @@ export class MovieRepository {
       `);
     }
     if (originParts.length === 1) {
-      // Single branch with 2+ country/language codes requires explicit DISTINCT so
-      // co-productions never appear multiple times on the same catalog page.
-      ctes.push(Prisma.sql`
-        origin_ids AS MATERIALIZED (
-          SELECT DISTINCT sub."movieId"
-          FROM (${originParts[0]}) sub
-        )
-      `);
+      if (singleCountryOnly || singleLanguageOnly) {
+        ctes.push(Prisma.sql`
+          origin_ids AS MATERIALIZED (
+            ${originParts[0]}
+          )
+        `);
+      } else {
+        // Single branch with 2+ country/language codes requires explicit DISTINCT so
+        // co-productions never appear multiple times on the same catalog page.
+        ctes.push(Prisma.sql`
+          origin_ids AS MATERIALIZED (
+            SELECT DISTINCT sub."movieId"
+            FROM (${originParts[0]}) sub
+          )
+        `);
+      }
       joins.push(Prisma.sql`JOIN origin_ids o_ref ON o_ref."movieId" = m."id"`);
     } else if (originParts.length > 1) {
       ctes.push(Prisma.sql`
@@ -1451,18 +1549,20 @@ export class MovieRepository {
     }
 
     if (params.genreIds?.length) {
+      const distinctKw = params.genreIds.length === 1 ? Prisma.empty : Prisma.sql`DISTINCT `;
       ctes.push(Prisma.sql`
         genre_ids AS MATERIALIZED (
-          SELECT DISTINCT mg."movieId"
+          SELECT ${distinctKw}mg."movieId"
           FROM "movie_genres" mg
           WHERE mg."genreId" IN (${Prisma.join(params.genreIds)})
         )
       `);
       joins.push(Prisma.sql`JOIN genre_ids g_ref ON g_ref."movieId" = m."id"`);
     } else if (params.genreSlug) {
+      // Single unique genre slug + PK (movieId, genreId) guarantees unique movieIds without HashAggregate DISTINCT.
       ctes.push(Prisma.sql`
         genre_ids AS MATERIALIZED (
-          SELECT DISTINCT mg."movieId"
+          SELECT mg."movieId"
           FROM "genres" g
           JOIN "movie_genres" mg ON mg."genreId" = g."id"
           WHERE g."slug" = ${params.genreSlug}
@@ -1472,9 +1572,10 @@ export class MovieRepository {
     }
 
     if (params.companyTmdbIds?.length) {
+      const distinctKw = params.companyTmdbIds.length === 1 ? Prisma.empty : Prisma.sql`DISTINCT `;
       ctes.push(Prisma.sql`
         company_ids AS MATERIALIZED (
-          SELECT DISTINCT mc."movieId"
+          SELECT ${distinctKw}mc."movieId"
           FROM "production_companies" pc
           JOIN "movie_companies" mc ON mc."companyId" = pc."id"
           WHERE pc."tmdbId" IN (${Prisma.join(params.companyTmdbIds)})
@@ -1484,9 +1585,10 @@ export class MovieRepository {
     }
 
     if (params.keywordTmdbIds?.length) {
+      const distinctKw = params.keywordTmdbIds.length === 1 ? Prisma.empty : Prisma.sql`DISTINCT `;
       ctes.push(Prisma.sql`
         keyword_ids AS MATERIALIZED (
-          SELECT DISTINCT mk."movieId"
+          SELECT ${distinctKw}mk."movieId"
           FROM "keywords" k
           JOIN "movie_keywords" mk ON mk."keywordId" = k."id"
           WHERE k."tmdbId" IN (${Prisma.join(params.keywordTmdbIds)})
@@ -1498,7 +1600,7 @@ export class MovieRepository {
     if (params.collectionSlug) {
       ctes.push(Prisma.sql`
         collection_ids AS MATERIALIZED (
-          SELECT DISTINCT cm."movieId"
+          SELECT cm."movieId"
           FROM "collections" c
           JOIN "collection_movies" cm ON cm."collectionId" = c."id"
           WHERE c."slug" = ${params.collectionSlug}
@@ -1510,7 +1612,7 @@ export class MovieRepository {
     if (params.tagSlug) {
       ctes.push(Prisma.sql`
         tag_ids AS MATERIALIZED (
-          SELECT DISTINCT mt."movieId"
+          SELECT mt."movieId"
           FROM "tags" t
           JOIN "movie_tags" mt ON mt."tagId" = t."id"
           WHERE t."slug" = ${params.tagSlug}
@@ -1964,28 +2066,25 @@ export class MovieRepository {
     const minCount = Math.max(3, params.minCount ?? 10);
     const originsJson = JSON.stringify(params.origins);
 
-    // Run per-platform sequentially so facet-guide aggregation never consumes more than
-    // 1 DB pool slot and never spills 128 temp disk partitions across 5.7M provider links.
+    // Run per-platform sequentially against the compact PUBLISHED-only `public_provider_movies` MV
+    // (already deduplicated across countries & access types; zero join to `movies`).
     const streamingGenre: Array<{ streamingSlug: string; genreSlug: string; count: number }> = [];
     for (const platform of params.platforms) {
       const uniqueTmdbIds = [...new Set(platform.tmdbIds)];
       if (!uniqueTmdbIds.length) continue;
+      const distinctKw = uniqueTmdbIds.length === 1 ? Prisma.empty : Prisma.sql`DISTINCT `;
       const rows = await this.runReadOnlyAggregateQuery(db, (runner) =>
         runner.$queryRaw<Array<{ genreSlug: string; count: number }>>(Prisma.sql`
           WITH provider_movies AS (
-            SELECT DISTINCT mwpl."movieId"
-            FROM "watch_providers" wp
-            JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
-            WHERE wp."tmdbId" IN (${Prisma.join(uniqueTmdbIds)})
+            SELECT ${distinctKw}ppm."movieId"
+            FROM "public_provider_movies" ppm
+            WHERE ppm."providerTmdbId" IN (${Prisma.join(uniqueTmdbIds)})
           )
           SELECT g."slug" AS "genreSlug", COUNT(*)::int AS "count"
           FROM provider_movies pm
-          JOIN "movies" m ON m."id" = pm."movieId"
-          JOIN "movie_genres" mg ON mg."movieId" = m."id"
+          JOIN "movie_genres" mg ON mg."movieId" = pm."movieId"
           JOIN "genres" g ON g."id" = mg."genreId"
-          WHERE m."status" = 'PUBLISHED'
-            AND m."deletedAt" IS NULL
-            AND g."description" IS NOT NULL
+          WHERE g."description" IS NOT NULL
             AND BTRIM(g."description") <> ''
           GROUP BY g."slug"
           HAVING COUNT(*) >= ${minCount}
@@ -2104,27 +2203,55 @@ export class MovieRepository {
     const cleanCountries = [...new Set(params.countryCodes.map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)))];
     if (!params.platforms.length || !cleanCountries.length) return [];
 
+    const allTier1Countries = cleanCountries.every((c) => TIER1_STREAMING_TERRITORY_CODE_SET.has(c));
     const results: Array<{ streamingSlug: string; countryCode: string; count: number }> = [];
     for (const platform of params.platforms) {
       const uniqueTmdbIds = [...new Set(platform.tmdbIds)];
       if (!uniqueTmdbIds.length) continue;
+      const useTerritoryMv =
+        allTier1Countries &&
+        uniqueTmdbIds.every((id) => TIER1_TERRITORY_MV_PROVIDER_TMDB_IDS.has(id));
+      const isSingleProvider = uniqueTmdbIds.length === 1;
       const rows = await this.runReadOnlyAggregateQuery(db, (runner) =>
-        runner.$queryRaw<Array<{ countryCode: string; count: number }>>(Prisma.sql`
-          WITH provider_country_movies AS (
-            SELECT DISTINCT mwpl."countryCode", mwpl."movieId"
-            FROM "watch_providers" wp
-            JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
-            WHERE wp."tmdbId" IN (${Prisma.join(uniqueTmdbIds)})
-              AND mwpl."countryCode" IN (${Prisma.join(cleanCountries)})
-          )
-          SELECT pcm."countryCode", COUNT(*)::int AS "count"
-          FROM provider_country_movies pcm
-          JOIN "movies" m ON m."id" = pcm."movieId"
-          WHERE m."status" = 'PUBLISHED'
-            AND m."deletedAt" IS NULL
-          GROUP BY pcm."countryCode"
-          HAVING COUNT(*) >= ${minCount}
-        `),
+        useTerritoryMv
+          ? isSingleProvider
+            ? runner.$queryRaw<Array<{ countryCode: string; count: number }>>(Prisma.sql`
+                SELECT pptm."countryCode", COUNT(*)::int AS "count"
+                FROM "public_provider_territory_movies" pptm
+                WHERE pptm."providerTmdbId" = ${uniqueTmdbIds[0]}
+                  AND pptm."countryCode" IN (${Prisma.join(cleanCountries)})
+                GROUP BY pptm."countryCode"
+                HAVING COUNT(*) >= ${minCount}
+              `)
+            : runner.$queryRaw<Array<{ countryCode: string; count: number }>>(Prisma.sql`
+                WITH dedup AS (
+                  SELECT DISTINCT pptm."countryCode", pptm."movieId"
+                  FROM "public_provider_territory_movies" pptm
+                  WHERE pptm."providerTmdbId" IN (${Prisma.join(uniqueTmdbIds)})
+                    AND pptm."countryCode" IN (${Prisma.join(cleanCountries)})
+                )
+                SELECT "countryCode", COUNT(*)::int AS "count"
+                FROM dedup
+                GROUP BY "countryCode"
+                HAVING COUNT(*) >= ${minCount}
+              `)
+          : runner.$queryRaw<Array<{ countryCode: string; count: number }>>(Prisma.sql`
+              WITH provider_country_movies AS (
+                SELECT DISTINCT mwpl."countryCode", mwpl."movieId"
+                FROM "watch_providers" wp
+                JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
+                WHERE wp."tmdbId" IN (${Prisma.join(uniqueTmdbIds)})
+                  AND mwpl."countryCode" IN (${Prisma.join(cleanCountries)})
+              )
+              SELECT pcm."countryCode", COUNT(*)::int AS "count"
+              FROM provider_country_movies pcm
+              JOIN "movies" m ON m."id" = pcm."movieId"
+              WHERE m."status" = 'PUBLISHED'
+                AND m."deletedAt" IS NULL
+              GROUP BY pcm."countryCode"
+              HAVING COUNT(*) >= ${minCount}
+            `),
+        45,
       );
       for (const row of rows) {
         results.push({
@@ -2372,12 +2499,12 @@ export class MovieRepository {
     }
 
     if (params.providerTmdbIds?.length) {
+      const distinctKw = params.providerTmdbIds.length === 1 ? Prisma.empty : Prisma.sql`DISTINCT `;
       ctes.push(Prisma.sql`
         provider_ids AS MATERIALIZED (
-          SELECT DISTINCT mwpl."movieId"
-          FROM "watch_providers" wp
-          JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
-          WHERE wp."tmdbId" IN (${Prisma.join(params.providerTmdbIds)})
+          SELECT ${distinctKw}ppm."movieId"
+          FROM "public_provider_movies" ppm
+          WHERE ppm."providerTmdbId" IN (${Prisma.join(params.providerTmdbIds)})
         )
       `);
       joins.push(Prisma.sql`JOIN provider_ids p_ref ON p_ref."movieId" = m."id"`);

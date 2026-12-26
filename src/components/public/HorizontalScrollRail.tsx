@@ -93,12 +93,14 @@ export function HorizontalScrollRail({
     };
   }, [trackRef, updateScrollState, children]);
 
-  // Translate vertical mouse wheel into smooth horizontal scrolling when hovering single-row rails on PC
+  // Attach non-passive wheel listener ONLY while a desktop mouse hovers over the rail
+  // so passive vertical scroll compositing stays unobstructed on mobile & idle desktop scrolling.
   React.useEffect(() => {
     if (!wheelToHorizontal) return;
     const el = trackRef.current;
     if (!el) return;
 
+    let wheelAttached = false;
     const onWheel = (event: WheelEvent) => {
       const maxScrollLeft = el.scrollWidth - el.clientWidth;
       if (maxScrollLeft <= 4) return;
@@ -112,8 +114,27 @@ export function HorizontalScrollRail({
       el.scrollLeft += event.deltaY;
     };
 
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    const onPointerEnter = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse' || wheelAttached) return;
+      el.addEventListener('wheel', onWheel, { passive: false });
+      wheelAttached = true;
+    };
+
+    const onPointerLeave = () => {
+      if (!wheelAttached) return;
+      el.removeEventListener('wheel', onWheel);
+      wheelAttached = false;
+    };
+
+    el.addEventListener('pointerenter', onPointerEnter);
+    el.addEventListener('pointerleave', onPointerLeave);
+    return () => {
+      el.removeEventListener('pointerenter', onPointerEnter);
+      el.removeEventListener('pointerleave', onPointerLeave);
+      if (wheelAttached) {
+        el.removeEventListener('wheel', onWheel);
+      }
+    };
   }, [trackRef, wheelToHorizontal]);
 
   const scrollByDirection = (direction: -1 | 1) => {

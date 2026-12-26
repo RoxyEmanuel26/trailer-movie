@@ -150,7 +150,8 @@ export function EditorialHubCard({
             src={backdropUrl}
             alt={featuredTitle ? `${title} — featuring ${featuredTitle}` : `${title} movies`}
             fill
-            priority={priority}
+            preload={priority}
+            fetchPriority={priority ? 'high' : undefined}
             sizes={
               featuredSpan
                 ? '(max-width: 639px) 100vw, (max-width: 1023px) 100vw, 50vw'

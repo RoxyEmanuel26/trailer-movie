@@ -6,14 +6,39 @@ import { PersonRepository } from '@/lib/repositories/PersonRepository';
 import { moviePath, personPath } from '@/lib/public-routes';
 import { hasValidOriginToken, ORIGIN_GATE_HEADER } from '@/lib/security/origin-gate';
 import { isValidNextRouterStateTreeHeader } from '@/lib/security/router-state';
+import { buildRuntimeCspHeader } from '@/lib/security/csp';
 
 const legacyIdPattern = /^c[a-z0-9]{20,}$/i;
 const paginatedPublicPath =
-  /^\/(?:movies(?:\/(?:under-90-minutes|under-2-hours|over-150-minutes|pg-13|r-rated|family-friendly))?|in-theaters|upcoming(?:\/\d{4}(?:\/[a-z]+)?)?|search|collections|genre\/[^/]+(?:\/\d{4})?|origin\/[^/]+(?:\/[^/]+)?|streaming\/[^/]+(?:\/(?:in\/[^/]+|[^/]+))?|studio\/[^/]+|theme\/[^/]+|decade\/[^/]+|year\/[^/]+|popular\/[^/]+|collection\/[^/]+|tag\/[^/]+)$/;
+  /^\/(?:movies(?:\/(?:under-90-minutes|under-2-hours|over-150-minutes|pg-13|r-rated|family-friendly))?|upcoming(?:\/\d{4})?|search|collections|genre\/[^/]+(?:\/\d{4})?|origin\/[^/]+(?:\/[^/]+)?|streaming\/[^/]+(?:\/(?:in\/[^/]+|new|top-rated|[^/]+))?|studio\/[^/]+|theme\/[^/]+|decade\/[^/]+|year\/[^/]+|popular\/[^/]+|collection\/[^/]+|tag\/[^/]+|box-office\/\d{4}|best-movies\/\d{4}|trailers(?:\/upcoming)?|directors)$/;
 
-function invalidPaginationResponse() {
+const nonPaginatedPublicPath = /^\/(?:in-theaters|upcoming\/\d{4}\/[a-z]+)$/;
+
+const lowercaseCanonicalPrefix =
+  /^\/(?:studio|theme|streaming|genre|origin|decade|popular|upcoming|box-office|best-movies|trailers)\//;
+
+const VALID_SORT_VALUES = new Set(['popular', 'newest', 'top-rated', 'title', 'order']);
+const VALID_WINDOW_VALUES = new Set(['day', 'week']);
+const VALID_REGION_VALUES = new Set(['all', 'us', 'eu', 'asia']);
+
+function getDefaultSortForPath(pathname: string): string | null {
+  if (pathname === '/movies' || pathname.startsWith('/genre/') || pathname.startsWith('/year/')) {
+    return 'newest';
+  }
+  if (pathname.startsWith('/collection/')) {
+    return 'order';
+  }
+  if (pathname.startsWith('/streaming/') || pathname.startsWith('/decade/')) {
+    return 'popular';
+  }
+  return null;
+}
+
+function invalidPaginationResponse(
+  message = 'The page number must be a positive whole number. Return to the MovieFlix catalog and choose an available page.',
+) {
   return new NextResponse(
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Page Not Found | MovieFlix</title><style>body{margin:0;background:#0d0e0c;color:#f8f4ec;font:16px/1.6 system-ui,sans-serif}main{min-height:100dvh;display:grid;place-content:center;text-align:center;padding:24px}p{max-width:480px;color:#aaa79f}a{display:inline-block;margin-top:16px;padding:12px 18px;border-radius:12px;background:#e65335;color:white;text-decoration:none;font-weight:700}</style></head><body><main><h1>Page Not Found</h1><p>The page number must be a positive whole number. Return to the MovieFlix catalog and choose an available page.</p><a href="/movies">Browse movies</a></main></body></html>',
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Page Not Found | MovieFlix</title><style>body{margin:0;background:#0d0e0c;color:#f8f4ec;font:16px/1.6 system-ui,sans-serif}main{min-height:100dvh;display:grid;place-content:center;text-align:center;padding:24px}p{max-width:480px;color:#aaa79f}a{display:inline-block;margin-top:16px;padding:12px 18px;border-radius:12px;background:#e65335;color:white;text-decoration:none;font-weight:700}</style></head><body><main><h1>Page Not Found</h1><p>${message}</p><a href="/movies">Browse movies</a></main></body></html>`,
     {
       status: 404,
       headers: {
@@ -53,31 +78,85 @@ export async function proxy(request: NextRequest) {
   const canonicalHost = new URL(siteConfig.url).hostname.toLowerCase();
   const redirectBase = process.env.NODE_ENV === 'production' ? siteConfig.url : request.url;
 
-  if (process.env.NODE_ENV === 'production' && requestHost === 'movieflix.site' && canonicalHost === 'www.movieflix.site') {
-    const canonical = new URL(siteConfig.url);
-    canonical.pathname = `/${pathname.replace(/^\/+/, '')}`;
-    canonical.search = request.nextUrl.search;
-    const redirectResponse = NextResponse.redirect(canonical, 308);
-    redirectResponse.headers.set('Cache-Control', 'no-store');
-    return redirectResponse;
+  // Single-pass canonicalizer: combine apex->www, lowercase taxonomy paths, /watch->/movie,
+  // legacy CUID->slug, ?page=1 stripping, and default sort/window/region stripping into ONE 308 hop.
+  let targetPathname = pathname;
+  const targetParams = new URLSearchParams(request.nextUrl.searchParams.toString());
+  let needsRedirect =
+    process.env.NODE_ENV === 'production' &&
+    requestHost === 'movieflix.site' &&
+    canonicalHost === 'www.movieflix.site';
+
+  if (lowercaseCanonicalPrefix.test(targetPathname.toLowerCase())) {
+    const lowered = targetPathname.toLowerCase();
+    if (lowered !== targetPathname) {
+      targetPathname = lowered;
+      needsRedirect = true;
+    }
   }
 
-  if (request.nextUrl.searchParams.has('page')) {
-    const page = request.nextUrl.searchParams.get('page') || '';
-    if (paginatedPublicPath.test(pathname)) {
+  // Reject garbage/invalid query parameters before any origin/DB work
+  if (targetParams.has('page')) {
+    const page = targetParams.get('page') || '';
+    if (nonPaginatedPublicPath.test(targetPathname)) {
+      return invalidPaginationResponse('This calendar or chart view does not use pagination.');
+    }
+    if (paginatedPublicPath.test(targetPathname)) {
       if (!/^[1-9]\d*$/.test(page)) {
         return invalidPaginationResponse();
       }
-      if (page === '1' && pathname !== '/search') {
-        const cleanUrl = new URL(`${pathname}${request.nextUrl.search}`, redirectBase);
-        cleanUrl.searchParams.delete('page');
-        return NextResponse.redirect(cleanUrl, 308);
+      if (page === '1' && targetPathname !== '/search') {
+        targetParams.delete('page');
+        needsRedirect = true;
       }
     }
   }
 
-  if (pathname.startsWith('/embed/watch/')) {
-    const rawSlugPart = pathname.slice('/embed/watch/'.length).replace(/\/$/, '');
+  if (targetParams.has('sort') && !targetPathname.startsWith('/api/') && !targetPathname.startsWith('/admin')) {
+    const rawSort = (targetParams.get('sort') || '').trim().toLowerCase();
+    if (!VALID_SORT_VALUES.has(rawSort)) {
+      return invalidPaginationResponse('Invalid sort parameter.');
+    }
+    const defaultSort = getDefaultSortForPath(targetPathname);
+    if (defaultSort && rawSort === defaultSort) {
+      targetParams.delete('sort');
+      needsRedirect = true;
+    } else if (rawSort !== targetParams.get('sort')) {
+      targetParams.set('sort', rawSort);
+      needsRedirect = true;
+    }
+  }
+
+  if (targetParams.has('window') && targetPathname === '/popular/trending') {
+    const rawWindow = (targetParams.get('window') || '').trim().toLowerCase();
+    if (!VALID_WINDOW_VALUES.has(rawWindow)) {
+      return invalidPaginationResponse('Invalid trending window parameter.');
+    }
+    if (rawWindow === 'day') {
+      targetParams.delete('window');
+      needsRedirect = true;
+    } else if (rawWindow !== targetParams.get('window')) {
+      targetParams.set('window', rawWindow);
+      needsRedirect = true;
+    }
+  }
+
+  if (targetParams.has('region') && targetPathname === '/upcoming') {
+    const rawRegion = (targetParams.get('region') || '').trim().toLowerCase();
+    if (!VALID_REGION_VALUES.has(rawRegion)) {
+      return invalidPaginationResponse('Invalid upcoming region parameter.');
+    }
+    if (rawRegion === 'all') {
+      targetParams.delete('region');
+      needsRedirect = true;
+    } else if (rawRegion !== targetParams.get('region')) {
+      targetParams.set('region', rawRegion);
+      needsRedirect = true;
+    }
+  }
+
+  if (targetPathname.startsWith('/embed/watch/')) {
+    const rawSlugPart = targetPathname.slice('/embed/watch/'.length).replace(/\/$/, '');
     if (rawSlugPart && !rawSlugPart.includes('/')) {
       let decodedSlugPart = rawSlugPart;
       try {
@@ -95,16 +174,14 @@ export async function proxy(request: NextRequest) {
             // Fall back to direct slug migration if DB is momentarily unavailable
           }
         }
-        return NextResponse.redirect(
-          new URL(`/embed/movie/${encodeURIComponent(targetSlug)}`, redirectBase),
-          308,
-        );
+        targetPathname = `/embed/movie/${encodeURIComponent(targetSlug)}`;
+        needsRedirect = true;
       }
     }
   }
 
-  if (pathname.startsWith('/watch/')) {
-    const rawWatchParam = pathname.slice('/watch/'.length).replace(/\/$/, '');
+  if (targetPathname.startsWith('/watch/')) {
+    const rawWatchParam = targetPathname.slice('/watch/'.length).replace(/\/$/, '');
     if (rawWatchParam && !rawWatchParam.includes('/')) {
       let decodedWatchParam = rawWatchParam;
       try {
@@ -113,31 +190,33 @@ export async function proxy(request: NextRequest) {
         // Keep raw segment if malformed percent-encoding
       }
       if (decodedWatchParam !== '.' && decodedWatchParam !== '..' && !decodedWatchParam.includes('/')) {
-        let targetPath = moviePath(decodedWatchParam);
+        let nextMoviePath = moviePath(decodedWatchParam);
         if (legacyIdPattern.test(decodedWatchParam)) {
           try {
             const canonicalSlug = await MovieRepository.resolveCanonicalSlug(decodedWatchParam);
-            if (canonicalSlug) targetPath = moviePath(canonicalSlug);
+            if (canonicalSlug) nextMoviePath = moviePath(canonicalSlug);
           } catch {
             // Fall back to direct slug migration if DB is momentarily unavailable
           }
         }
-        return NextResponse.redirect(new URL(targetPath, redirectBase), 308);
+        targetPathname = nextMoviePath;
+        needsRedirect = true;
       }
     }
   }
 
-  const movieParam = pathname.startsWith('/movie/') ? pathname.slice('/movie/'.length) : '';
+  const movieParam = targetPathname.startsWith('/movie/') ? targetPathname.slice('/movie/'.length) : '';
   if (/^-\d+$/.test(movieParam)) {
-    return NextResponse.redirect(new URL(moviePath(movieParam), redirectBase), 308);
-  }
-  if (legacyIdPattern.test(movieParam)) {
+    targetPathname = moviePath(movieParam);
+    needsRedirect = true;
+  } else if (legacyIdPattern.test(movieParam)) {
     try {
       const canonicalSlug = await MovieRepository.resolveCanonicalSlug(movieParam);
       if (canonicalSlug) {
-        const targetPath = moviePath(canonicalSlug);
-        if (targetPath !== pathname) {
-          return NextResponse.redirect(new URL(targetPath, redirectBase), 308);
+        const resolved = moviePath(canonicalSlug);
+        if (resolved !== targetPathname) {
+          targetPathname = resolved;
+          needsRedirect = true;
         }
       }
     } catch {
@@ -145,14 +224,15 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  const personParam = pathname.startsWith('/person/') ? pathname.slice('/person/'.length) : '';
+  const personParam = targetPathname.startsWith('/person/') ? targetPathname.slice('/person/'.length) : '';
   if (legacyIdPattern.test(personParam)) {
     try {
       const canonicalSlug = await PersonRepository.resolveCanonicalSlug(personParam);
       if (canonicalSlug) {
-        const targetPath = personPath(canonicalSlug);
-        if (targetPath !== pathname) {
-          return NextResponse.redirect(new URL(targetPath, redirectBase), 308);
+        const resolved = personPath(canonicalSlug);
+        if (resolved !== targetPathname) {
+          targetPathname = resolved;
+          needsRedirect = true;
         }
       }
     } catch {
@@ -160,11 +240,17 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  if (needsRedirect) {
+    const canonical = new URL(redirectBase);
+    canonical.pathname = `/${targetPathname.replace(/^\/+/, '')}`;
+    const qs = targetParams.toString();
+    canonical.search = qs ? `?${qs}` : '';
+    const redirectResponse = NextResponse.redirect(canonical, 308);
+    redirectResponse.headers.set('Cache-Control', 'no-store');
+    return redirectResponse;
+  }
+
   // Only protect admin routes for now.
-  // Note: This is a "soft" redirect check for UX. It does not cryptographically verify 
-  // the session token at the edge (due to database/crypto limitations in Edge runtime). 
-  // Cryptographic and DB validation is enforced securely inside `requireAdmin()` on API 
-  // routes and Server Components (like AdminLayout).
   if (pathname.startsWith('/admin') || pathname.startsWith('/api/admin')) {
     const isCronBearerRoute =
       pathname === '/api/admin/cron/process-imports' &&
@@ -177,11 +263,9 @@ export async function proxy(request: NextRequest) {
         request.cookies.get('better-auth.session_token')?.value;
 
       if (!sessionCookie) {
-        // If it's an API request, return 401
         if (pathname.startsWith('/api/admin')) {
           return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
-        // Redirect to login for UI
         return NextResponse.redirect(new URL('/login', redirectBase));
       }
     }
@@ -197,16 +281,32 @@ export async function proxy(request: NextRequest) {
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('X-Request-Id', requestId);
   response.headers.set('X-MovieFlix-Release', process.env.APP_RELEASE_SHA || 'development');
+
+  // Dynamic runtime CSP (honors live ADS_ENABLED / NEXT_PUBLIC_AD_CSP_ORIGINS without rebuilds)
+  if (!pathname.startsWith('/_next/') && !pathname.startsWith('/api/')) {
+    response.headers.set('Content-Security-Policy', buildRuntimeCspHeader(pathname));
+  }
+
   const nonIndexableRoute =
     pathname.startsWith('/api/') ||
     pathname.startsWith('/admin') ||
+    pathname.startsWith('/embed/') ||
     pathname === '/login' ||
     pathname === '/search' ||
     pathname === '/monitoring' ||
     pathname === '/person-not-found';
+
+  const hasNonCanonicalPublicParam =
+    (request.nextUrl.searchParams.has('page') && request.nextUrl.searchParams.get('page') !== '1') ||
+    request.nextUrl.searchParams.has('sort') ||
+    request.nextUrl.searchParams.has('window') ||
+    request.nextUrl.searchParams.has('region') ||
+    request.nextUrl.searchParams.has('room') ||
+    request.nextUrl.searchParams.has('ids');
+
   if (!siteConfig.indexingEnabled || requestHost !== canonicalHost || nonIndexableRoute) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
-  } else if (pathname.startsWith('/tag/') || pathname === '/watchlist') {
+  } else if (pathname.startsWith('/tag/') || pathname === '/watchlist' || hasNonCanonicalPublicParam) {
     response.headers.set('X-Robots-Tag', 'noindex, follow');
   }
   return response;

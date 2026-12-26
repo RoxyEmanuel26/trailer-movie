@@ -111,7 +111,7 @@ function enforceLocalLimit(identifier: string, limit: number, path: string) {
 export const RateLimitTiers = {
   PUBLIC_GET: Number(process.env.RATE_LIMIT_PUBLIC_GET) || 200,
   PUBLIC_POST: Number(process.env.RATE_LIMIT_PUBLIC_POST) || 50,
-  SEARCH: Number(process.env.RATE_LIMIT_SEARCH) || 30,
+  SEARCH: Number(process.env.RATE_LIMIT_SEARCH) || 60,
   ANALYTICS: Number(process.env.RATE_LIMIT_ANALYTICS) || 60,
   ADMIN: Number(process.env.RATE_LIMIT_ADMIN) || 20,
   IMPORT: Number(process.env.RATE_LIMIT_IMPORT) || 5,

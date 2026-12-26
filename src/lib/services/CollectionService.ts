@@ -25,11 +25,13 @@ function invalidateCollectionCaches(slug?: string | null) {
 const collectionBySlugCache = createMemoryCache<Awaited<ReturnType<typeof CollectionRepository.findBySlug>>>({
   maxEntries: 100,
   ttlMs: 15 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 const activeFranchisesCache = createMemoryCache<Awaited<ReturnType<typeof CollectionRepository.listActiveFranchiseSummaries>>>({
   maxEntries: 30,
   ttlMs: 15 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 const collectionChronologicalMoviesCache = createMemoryCache<
@@ -46,6 +48,7 @@ const collectionChronologicalMoviesCache = createMemoryCache<
 >({
   maxEntries: 150,
   ttlMs: 15 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 export interface CollectionData {

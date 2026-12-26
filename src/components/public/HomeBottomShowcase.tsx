@@ -678,7 +678,7 @@ export function HomeBottomShowcase({
             prefetch={false}
             className="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-card/80 px-3 py-1.5 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
           >
-            <span>Full movie index</span>
+            <span>All movies catalog</span>
             <DiagonalArrow className="h-3.5 w-3.5" />
           </Link>
         </div>

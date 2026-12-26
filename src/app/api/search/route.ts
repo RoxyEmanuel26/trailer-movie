@@ -3,11 +3,9 @@ import { apiHandler } from '@/lib/api/handler';
 import { successResponse } from '@/lib/api/response';
 import { SearchSchema } from '@/lib/api/schemas';
 import { MovieService } from '@/lib/services/MovieService';
-import { enforceRateLimit, RateLimitTiers, resolveIp } from '@/lib/security/rateLimiter';
 
+// Rate limiting (RateLimitTiers.SEARCH) is enforced centrally by apiHandler.
 export const GET = apiHandler(async (request: NextRequest) => {
-  await enforceRateLimit(resolveIp(request), RateLimitTiers.SEARCH, '/api/search');
-
   const { searchParams } = new URL(request.url);
 
   // Zod validation parses and typecasts the inputs

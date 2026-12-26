@@ -28,25 +28,12 @@ export function getTmdbImageUrl(src: string, width: number) {
   );
 }
 
-export default function tmdbImageLoader({ src, width, quality }: ImageLoaderProps) {
+export default function tmdbImageLoader({ src, width }: ImageLoaderProps) {
   if (src.startsWith('https://image.tmdb.org/t/p/')) {
-    const url = new URL(getTmdbImageUrl(src, width));
-    // TMDB exposes discrete widths, while Next.js expects each generated
-    // srcset candidate to vary with the requested width. The query value keeps
-    // candidates deterministic even when adjacent widths map to one TMDB size.
-    url.searchParams.set('w', String(width));
-    if (quality) url.searchParams.set('q', String(quality));
-    return url.toString();
+    // next.config.ts aligns imageSizes/deviceSizes 1:1 with TMDB_WIDTHS so every
+    // srcset candidate already resolves to a distinct TMDB width path with full HTTP cache reuse.
+    return getTmdbImageUrl(src, width);
   }
 
-  if (src.startsWith('/')) return `${src}?w=${width}&q=${quality || 75}`;
-
-  try {
-    const url = new URL(src);
-    url.searchParams.set('w', String(width));
-    if (quality) url.searchParams.set('q', String(quality));
-    return url.toString();
-  } catch {
-    return src;
-  }
+  return src;
 }

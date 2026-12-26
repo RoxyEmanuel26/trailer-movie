@@ -15,11 +15,12 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { PersonRepository } from '@/lib/repositories/PersonRepository';
 import { EntityViewTracker } from '@/components/public/EntityViewTracker';
 import { AdSlot } from '@/components/monetization/AdSlot';
-import { moviePath } from '@/lib/public-routes';
+import { moviePath, moviesLikePath, personPath } from '@/lib/public-routes';
+import { MOVIES_LIKE_MIN_VOTES } from '@/lib/movies-like';
 import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
 import { buildFaqJsonLd, formatListWithAnd, type MovieFaqItem } from '@/lib/movie-aeo';
 import { absoluteUrl, normalizeMetaDescription, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
-import { buildSpeakableJsonLd, stripJsonLdContext } from '@/lib/seo-metadata';
+import { buildSpeakableJsonLd, stripJsonLdContext, truncateTitleWordBoundary } from '@/lib/seo-metadata';
 
 export const revalidate = 3600;
 
@@ -35,6 +36,7 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
   if (result.shouldRedirect) permanentRedirect(result.canonicalPath);
 
   const { person, canonicalPath } = result;
+  const collaborators = await PersonService.getFrequentCollaborators(person.id, 6);
 
   // Top movies stored in JSON field during import (fallback/extended)
   const topMovies = Array.isArray(person.topMovies) ? person.topMovies : [];
@@ -124,6 +126,20 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
   const highestRatedCredit = [...catalogMovies]
     .filter(({ movie }) => typeof movie.voteAverage === 'number' && movie.voteAverage > 0)
     .sort((a, b) => (b.movie.voteAverage || 0) - (a.movie.voteAverage || 0))[0];
+  const topMoviesLikeCandidate = [...catalogMovies]
+    .filter(({ movie }) => (movie.voteCount ?? 0) >= MOVIES_LIKE_MIN_VOTES)
+    .sort((a, b) => (b.movie.popularity || 0) - (a.movie.popularity || 0))[0];
+  const genreCounts = new Map<string, { name: string; slug: string; count: number }>();
+  for (const { movie } of catalogMovies) {
+    for (const g of movie.genres || []) {
+      const prev = genreCounts.get(g.genre.slug);
+      if (prev) prev.count += 1;
+      else genreCounts.set(g.genre.slug, { name: g.genre.name, slug: g.genre.slug, count: 1 });
+    }
+  }
+  const topPersonGenres = Array.from(genreCounts.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 4);
 
   const careerSnapshot = (() => {
     const deptText = person.knownForDepartment
@@ -221,14 +237,12 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
               return {
                 '@type': 'ListItem',
                 position: index + 1,
-                name: movie.title,
-                url: movieUrl,
                 item: {
                   '@type': 'Movie',
                   name: movie.title,
                   url: movieUrl,
                   ...(datePublished ? { datePublished } : {}),
-                  ...(movie.posterUrl ? { image: movie.posterUrl } : {}),
+                  ...(movie.posterUrl ? { image: getTmdbImageUrl(movie.posterUrl, 780) } : {}),
                 },
               };
             }),
@@ -264,7 +278,8 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
                   src={person.headshotUrl}
                   alt={`${person.name}${person.knownForDepartment ? `, ${person.knownForDepartment}` : ''} portrait`}
                   fill
-                  priority
+                  loading="eager"
+                  fetchPriority="high"
                   sizes="(max-width: 639px) 96px, 112px"
                   className="object-cover"
                 />
@@ -330,7 +345,7 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
                 src={person.headshotUrl}
                 alt={`${person.name}${person.knownForDepartment ? `, ${person.knownForDepartment}` : ''} portrait`}
                 fill
-                priority
+                loading="eager"
                 sizes="(max-width: 1023px) 30vw, 264px"
                 className="object-cover"
               />
@@ -450,6 +465,107 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
             </section>
           )}
 
+          {/* Compact SSR Top Rated Credits table for AI/SEO extraction */}
+          {catalogMovies.length >= 3 ? (
+            <section
+              aria-labelledby="person-top-credits-heading"
+              className="overflow-hidden rounded-2xl border bg-card/55"
+            >
+              <div className="border-b px-5 py-3.5">
+                <h2 id="person-top-credits-heading" className="text-base font-semibold tracking-tight">
+                  Top Rated {person.name} Credits
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <caption className="sr-only">
+                    Highest-rated tracked movie credits for {person.name}
+                  </caption>
+                  <thead className="border-b bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+                    <tr>
+                      <th scope="col" className="px-4 py-2.5 font-semibold">Year</th>
+                      <th scope="col" className="px-4 py-2.5 font-semibold">Movie</th>
+                      <th scope="col" className="px-4 py-2.5 font-semibold">Role</th>
+                      <th scope="col" className="px-4 py-2.5 text-right font-semibold">Score</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {[...catalogMovies]
+                      .sort(
+                        (a, b) =>
+                          (b.movie.voteAverage || 0) - (a.movie.voteAverage || 0) ||
+                          (b.movie.popularity || 0) - (a.movie.popularity || 0),
+                      )
+                      .slice(0, 8)
+                      .map(({ movie, roles }) => {
+                        const releaseYear = movie.releaseDate
+                          ? new Date(movie.releaseDate).getUTCFullYear()
+                          : null;
+                        return (
+                          <tr key={`top-credit-${movie.id}`} className="transition-colors hover:bg-muted/30">
+                            <td className="whitespace-nowrap px-4 py-2.5 tabular-nums text-muted-foreground">
+                              {releaseYear || 'TBA'}
+                            </td>
+                            <td className="px-4 py-2.5 font-medium">
+                              <Link
+                                href={moviePath(movie.slug)}
+                                prefetch={false}
+                                className="text-foreground transition-colors hover:text-primary hover:underline"
+                              >
+                                {movie.title}
+                              </Link>
+                            </td>
+                            <td className="max-w-[14rem] truncate px-4 py-2.5 capitalize text-xs text-muted-foreground">
+                              {roles.slice(0, 2).join(', ')}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums text-foreground">
+                              {typeof movie.voteAverage === 'number' && movie.voteAverage > 0
+                                ? `${movie.voteAverage.toFixed(1)}/10`
+                                : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+
+          {collaborators.length > 0 ? (
+            <section aria-labelledby="person-collaborators-heading" className="rounded-2xl border bg-card/55 p-5">
+              <h2 id="person-collaborators-heading" className="mb-3.5 text-base font-semibold tracking-tight">
+                Frequent Collaborators
+              </h2>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {collaborators.map((collab) => (
+                  <Link
+                    key={collab.id}
+                    href={personPath(collab.slug)}
+                    prefetch={false}
+                    className="flex min-h-14 items-center gap-3 rounded-xl border bg-background/80 p-2 transition-colors hover:border-primary/45 hover:text-primary"
+                  >
+                    {collab.headshotUrl ? (
+                      <Image
+                        src={collab.headshotUrl}
+                        alt={collab.name}
+                        width={40}
+                        height={40}
+                        className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                      />
+                    ) : null}
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-foreground">{collab.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {collab.sharedCount} shared {collab.sharedCount === 1 ? 'film' : 'films'}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
           <AdSlot slot="guide_mid" />
 
           {personFaqs.length > 0 ? (
@@ -489,6 +605,34 @@ export default async function PersonPage({ params }: { params: Promise<{ slug: s
               <h2 id="person-explore-heading">Keep exploring movies</h2>
             </div>
             <div className="flex flex-wrap gap-2">
+              {topMoviesLikeCandidate ? (
+                <Link
+                  href={moviesLikePath(topMoviesLikeCandidate.movie.slug)}
+                  prefetch={false}
+                  className="inline-flex min-h-10 items-center rounded-xl border border-primary/35 bg-primary/8 px-3.5 py-2 text-xs font-semibold text-primary transition hover:bg-primary/15 sm:text-sm"
+                >
+                  Movies Like {topMoviesLikeCandidate.movie.title}
+                </Link>
+              ) : null}
+              {topPersonGenres.map((g) => (
+                <Link
+                  key={g.slug}
+                  href={`/genre/${g.slug}`}
+                  prefetch={false}
+                  className="inline-flex min-h-10 items-center rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+                >
+                  Best {g.name} Movies
+                </Link>
+              ))}
+              {person.knownForDepartment === 'Directing' ? (
+                <Link
+                  href="/directors"
+                  prefetch={false}
+                  className="inline-flex min-h-10 items-center rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary/45 hover:text-primary sm:text-sm"
+                >
+                  Top Film Directors
+                </Link>
+              ) : null}
               <Link
                 href="/popular/trending"
                 prefetch={false}
@@ -543,6 +687,7 @@ export async function generateMetadata({
   if (result.shouldRedirect) permanentRedirect(result.canonicalPath);
 
   const { person, canonicalPath } = result;
+  const collaborators = await PersonService.getFrequentCollaborators(person.id, 6);
   const uniqueTitles: string[] = [];
   for (const entry of person.movies || []) {
     if (!uniqueTitles.includes(entry.movie.title)) uniqueTitles.push(entry.movie.title);
@@ -566,7 +711,7 @@ export async function generateMetadata({
         ? mediumTitle
         : compactTitle.length <= 48
           ? compactTitle
-          : person.name.slice(0, 48);
+          : truncateTitleWordBoundary(person.name, 47);
 
   return SeoService.generateMetadata('Person', person.id, {
     title: metaTitle,

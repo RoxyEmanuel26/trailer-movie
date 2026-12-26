@@ -16,6 +16,9 @@ const PUBLIC_PATH_PREFIXES = [
   '/streaming/',
   '/studio/',
   '/theme/',
+  '/box-office/',
+  '/best-movies/',
+  '/trailers/',
 ] as const;
 
 export function isAllowedRevalidationPath(path: string) {

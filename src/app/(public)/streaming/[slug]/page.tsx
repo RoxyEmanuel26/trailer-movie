@@ -15,6 +15,7 @@ import {
   getCatalogSortOrderBy,
   parseCatalogSort,
 } from '@/lib/catalog-sort';
+import { isTopTier1StreamingPlatform } from '@/lib/tier1-hubs';
 import {
   getTier1StreamingTerritoryByCode,
   isTier1MultiCountryPlatform,
@@ -22,6 +23,7 @@ import {
   streamingTerritoryPath,
   TIER1_STREAMING_TERRITORIES,
 } from '@/lib/tier1-geo';
+import { buildStreamingHreflangAlternates } from '@/lib/streaming-hreflang';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -38,21 +40,50 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (!page) notFound();
   const sort = parseCatalogSort(query.sort, 'popular');
 
-  const { total } = await MovieService.getPublicCatalogPage({
-    page,
-    itemsPerPage: 24,
-    providerTmdbIds: item.tmdbIds,
-    orderBy: getCatalogSortOrderBy(sort),
-  });
-  if (isPageOutOfRange(page, total, 24)) notFound();
+  const [{ total }, territoryGuides] = await Promise.all([
+    MovieService.getPublicCatalogPage({
+      page,
+      itemsPerPage: 24,
+      providerTmdbIds: item.tmdbIds,
+      orderBy: getCatalogSortOrderBy(sort),
+    }),
+    page === 1 && sort === 'popular' && isTier1MultiCountryPlatform(item.slug)
+      ? MovieService.getIndexableStreamingTerritoryGuides().catch(() => [])
+      : Promise.resolve([]),
+  ]);
+  if (total === 0 || isPageOutOfRange(page, total, 24)) notFound();
 
-  const metaTitle = `Best Movies on ${item.label}`;
-  return SeoService.generateMetadata('StreamingCatalog', slug, {
-    title: metaTitle.length <= 48 ? metaTitle : `${item.label} Movies`,
+  const currentYear = new Date().getUTCFullYear();
+  const fullTitle = `Best Movies on ${item.label} (${currentYear})`;
+  const compactTitle = `Best Movies on ${item.label}`;
+  const metaTitle =
+    fullTitle.length <= 48
+      ? fullTitle
+      : compactTitle.length <= 48
+        ? compactTitle
+        : `${item.label} Movies`;
+
+  const metadata = await SeoService.generateMetadata('StreamingCatalog', slug, {
+    title: metaTitle,
     description: item.description,
     path: pagePath(`/streaming/${item.slug}`, page),
     indexable: sort === 'popular' && total >= 3,
   });
+
+  if (page === 1 && sort === 'popular' && total >= 3) {
+    const languages = buildStreamingHreflangAlternates(item.slug, territoryGuides);
+    if (languages) {
+      return {
+        ...metadata,
+        alternates: {
+          ...metadata.alternates,
+          languages,
+        },
+      };
+    }
+  }
+
+  return metadata;
 }
 
 export default async function StreamingPlatformPage({ params, searchParams }: PageProps) {
@@ -79,11 +110,11 @@ export default async function StreamingPlatformPage({ params, searchParams }: Pa
       GenreService.listGenres(),
       MovieService.getCachedIndexableFacetGuides().catch(() => null),
       isTier1MultiCountryPlatform(item.slug)
-        ? MovieService.getCachedIndexableStreamingTerritoryGuides().catch(() => [])
+        ? MovieService.getIndexableStreamingTerritoryGuides().catch(() => [])
         : Promise.resolve([]),
       SeoRepository.getHomepageLastModified().catch(() => null),
     ]);
-  if (isPageOutOfRange(currentPage, total, itemsPerPage)) notFound();
+  if (total === 0 || isPageOutOfRange(currentPage, total, itemsPerPage)) notFound();
 
   const territoryOrder = new Map(TIER1_STREAMING_TERRITORIES.map((t, idx) => [t.code, idx]));
   const territoryLinks = territoryGuides
@@ -113,7 +144,13 @@ export default async function StreamingPlatformPage({ params, searchParams }: Pa
   const genreLinks = facetGuides
     ? getRelatedGuidesForStreaming(item, facetGuides, genreMap)
     : [];
-  const relatedLinks = [...territoryLinks, ...genreLinks];
+  const platformSubGuides = isTopTier1StreamingPlatform(item.slug)
+    ? [
+        { href: `/streaming/${item.slug}/new`, label: `New movies on ${item.label}` },
+        { href: `/streaming/${item.slug}/top-rated`, label: `Top rated on ${item.label}` },
+      ]
+    : [];
+  const relatedLinks = [...platformSubGuides, ...territoryLinks, ...genreLinks];
   const highlights = (stats.highlights.length > 0 ? stats.highlights : movies.slice(0, 4))
     .map((m) => m.title)
     .slice(0, 4)
@@ -140,6 +177,19 @@ export default async function StreamingPlatformPage({ params, searchParams }: Pa
   const headerControls = (
     <CatalogFilterBar
       rows={[
+        ...(isTopTier1StreamingPlatform(item.slug)
+          ? [
+              {
+                label: 'Chart',
+                ariaLabel: `${item.label} curated views`,
+                items: [
+                  { href: `/streaming/${item.slug}`, label: `All ${item.label}`, active: true },
+                  { href: `/streaming/${item.slug}/new`, label: 'Newest Releases' },
+                  { href: `/streaming/${item.slug}/top-rated`, label: 'Top Rated' },
+                ],
+              },
+            ]
+          : []),
         ...(territoryLinks.length > 0
           ? [
               {
@@ -177,12 +227,16 @@ export default async function StreamingPlatformPage({ params, searchParams }: Pa
     />
   );
 
+  const quickAnswer = `MovieFlix tracks ${total.toLocaleString('en-US')} movies with licensed availability on ${item.label} (${item.accessLabel.toLowerCase()})${highlights ? `, including ${highlights}` : ''}. Open any film for its official YouTube trailer and country-specific viewing options.`;
+
   return (
     <CatalogPage
       eyebrow="Streaming & digital catalog"
       title={`Movies on ${item.label}`}
       description={item.description}
+      quickAnswer={quickAnswer}
       path={`/streaming/${item.slug}`}
+      paginationQuery={sort !== 'popular' ? { sort } : undefined}
       movies={movies}
       totalMovies={total}
       currentPage={currentPage}

@@ -164,10 +164,11 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
           ...(item.slug === 'highest-grossing' ? { minRevenue: 1 } : {}),
         });
   if (isPageOutOfRange(page, total, 24)) notFound();
+  const currentYear = new Date().getUTCFullYear();
   const titleBySlug: Record<string, string> = {
-    'most-popular': 'Most Popular Movies & Trailers',
-    'top-rated': 'Top Rated Movies of All Time',
-    'latest-releases': 'Latest Movie Releases & Trailers',
+    'most-popular': `Most Popular Movies (${currentYear}) & Trailers`,
+    'top-rated': `Top Rated Movies of All Time (${currentYear})`,
+    'latest-releases': `Latest Movie Releases (${currentYear}) & Trailers`,
     'highest-grossing': 'Highest-Grossing Box Office Movies',
   };
   return SeoService.generateMetadata('PopularCatalog', mode, {
@@ -234,16 +235,23 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
       ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(live.fetchedAt))
       : 'Today';
 
+    const topTrendingNames = live.movies.slice(0, 3).map((m) => m.title).join(', ');
+    const trendingQuickAnswer = topTrendingNames
+      ? `${live.total} movies are currently trending across MovieFlix's live TMDB feed, led by ${topTrendingNames}. Refreshed every 6 hours with official YouTube trailers, age ratings, runtimes, and regional streaming links.`
+      : `MovieFlix refreshes live daily and weekly trending movie charts every 6 hours with official YouTube trailers and licensed streaming availability.`;
+
     return (
       <CatalogPage
         eyebrow="Live Trending Chart"
         title={heading}
         description={item.description}
+        quickAnswer={trendingQuickAnswer}
         path="/popular/trending"
         movies={live.movies}
         totalMovies={live.total}
         currentPage={1}
         itemsPerPage={40}
+        hidePagination
         breadcrumbs={[{ name: 'Popular', path: '/popular' }]}
         dateModified={live.fetchedAt || null}
         itemListOrder="ascending"
@@ -300,11 +308,15 @@ export default async function PopularPage({ params, searchParams }: PageProps) {
     item.slug === 'top-rated' ? movies.slice(0, 3).map((movie) => movie.title) : undefined,
   );
 
+  const topNames = movies.slice(0, 3).map((m) => m.title).join(', ');
+  const popularQuickAnswer = `Explore ${total.toLocaleString('en-US')} ${item.label.toLowerCase()} movies on MovieFlix${topNames ? `, led by ${topNames}` : ''}. Open any title to preview its official YouTube trailer, cast credits, audience score, and licensed streaming platforms.`;
+
   return (
     <CatalogPage
       eyebrow="Popular collections"
       title={`${item.label} movies`}
       description={item.description}
+      quickAnswer={popularQuickAnswer}
       path={`/popular/${item.slug}`}
       movies={movies}
       totalMovies={total}

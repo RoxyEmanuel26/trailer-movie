@@ -25,16 +25,19 @@ function invalidateGenreCaches(slug?: string | null) {
 const genreListCache = createMemoryCache<Awaited<ReturnType<typeof GenreRepository.list>>>({
   maxEntries: 2,
   ttlMs: 15 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 const genreCountsCache = createMemoryCache<Awaited<ReturnType<typeof GenreRepository.listWithPublishedCounts>>>({
   maxEntries: 2,
   ttlMs: 60 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 const genreBySlugCache = createMemoryCache<Awaited<ReturnType<typeof GenreRepository.findBySlug>>>({
   maxEntries: 100,
   ttlMs: 15 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 export class GenreService {

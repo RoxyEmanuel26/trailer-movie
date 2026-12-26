@@ -36,10 +36,11 @@ export function pickVideoSitemapThumbnailUrl(input: {
     return getTmdbImageUrl(input.backdropUrl, 1280);
   }
   const custom = input.thumbnailUrl?.trim();
-  if (custom && !/\/(?:hqdefault|mqdefault|default)\.jpg$/i.test(custom)) {
+  if (custom && !/\/(?:maxresdefault|sddefault|hqdefault|mqdefault|default)\.jpg$/i.test(custom)) {
     return custom;
   }
-  return `https://i.ytimg.com/vi/${input.videoId}/maxresdefault.jpg`;
+  // hqdefault.jpg (480x360) is guaranteed HTTP 200 on every YouTube video, whereas maxresdefault.jpg returns 404 on SD/older trailers.
+  return `https://i.ytimg.com/vi/${input.videoId}/hqdefault.jpg`;
 }
 
 export function formatTrailerTitle(
@@ -110,7 +111,7 @@ export function trailerSchema(input: {
     name,
     description: input.description,
     thumbnailUrl,
-    contentUrl: `https://www.youtube.com/watch?v=${input.videoId}`,
+    url: `https://www.youtube.com/watch?v=${input.videoId}`,
     embedUrl: `https://www.youtube.com/embed/${input.videoId}`,
     publisher: { '@id': organizationSchemaId() },
     ...(isoDuration ? { duration: isoDuration } : {}),

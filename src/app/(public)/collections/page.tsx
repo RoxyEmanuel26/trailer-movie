@@ -85,7 +85,7 @@ export default async function CollectionsHubPage({ searchParams }: Props) {
         numberOfItems: items.length,
         itemListElement: items.map((item, idx) => ({
           '@type': 'ListItem',
-          position: (page - 1) * ITEMS_PER_PAGE + idx + 1,
+          position: idx + 1,
           name: `${cleanFranchiseName(item.title)} Movies in Order`,
           url: absoluteUrl(`/collection/${item.slug}`),
         })),
@@ -165,7 +165,8 @@ export default async function CollectionsHubPage({ searchParams }: Props) {
                         alt={`${name} movies watch order`}
                         fill
                         sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"
-                        priority={index < 3}
+                        preload={index === 0}
+                        fetchPriority={index === 0 ? 'high' : undefined}
                         className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
                     ) : (
@@ -205,7 +206,12 @@ export default async function CollectionsHubPage({ searchParams }: Props) {
             })}
           </div>
 
-          <Pagination currentPage={page} itemsPerPage={ITEMS_PER_PAGE} totalItems={total} />
+          <Pagination
+            basePath="/collections"
+            currentPage={page}
+            itemsPerPage={ITEMS_PER_PAGE}
+            totalItems={total}
+          />
         </>
       ) : (
         <div className="cinema-panel flex flex-col items-center justify-center rounded-2xl px-5 py-16 text-center">

@@ -178,7 +178,7 @@ export function NavbarSearch({ discoveryHubs = [] }: { discoveryHubs?: NavHubSea
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
       }
-    }, 180);
+    }, 280);
 
     return () => {
       clearTimeout(timer);

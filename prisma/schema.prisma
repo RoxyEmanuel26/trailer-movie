@@ -317,12 +317,10 @@ model Movie {
 
   @@index([releaseDate])
   @@index([status])
-  @@index([status, releaseDate])
   @@index([deletedAt])
   @@index([popularity])
   @@index([voteAverage])
   @@index([status, deletedAt, importQualityStatus, releaseDate])
-  @@index([status, deletedAt, importQualityStatus, popularity])
   @@index([status, deletedAt, importQualityStatus, slug, id], map: "idx_movies_sitemap")
   @@map("movies")
 }
@@ -425,7 +423,7 @@ model MovieGenre {
   genre Genre @relation(fields: [genreId], references: [id], onDelete: Cascade)
 
   @@id([movieId, genreId])
-  @@index([genreId])
+  @@index([genreId, movieId], map: "movie_genres_genre_movie_idx")
   @@map("movie_genres")
 }
 
@@ -476,7 +474,7 @@ model MovieCountry {
   country Country @relation(fields: [countryId], references: [id], onDelete: Cascade)
 
   @@id([movieId, countryId])
-  @@index([countryId])
+  @@index([countryId, movieId], map: "movie_countries_country_movie_idx")
   @@map("movie_countries")
 }
 
@@ -502,7 +500,7 @@ model MovieLanguage {
   language Language @relation(fields: [languageId], references: [id], onDelete: Cascade)
 
   @@id([movieId, languageId])
-  @@index([languageId])
+  @@index([languageId, movieId], map: "movie_languages_language_movie_idx")
   @@map("movie_languages")
 }
 
@@ -530,7 +528,7 @@ model MovieCompany {
   company ProductionCompany @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@id([movieId, companyId])
-  @@index([companyId])
+  @@index([companyId, movieId], map: "movie_companies_company_movie_idx")
   @@map("movie_companies")
 }
 
@@ -799,7 +797,7 @@ model MovieKeyword {
   keyword Keyword @relation(fields: [keywordId], references: [id], onDelete: Cascade)
 
   @@id([movieId, keywordId])
-  @@index([keywordId])
+  @@index([keywordId, movieId], map: "movie_keywords_keyword_movie_idx")
   @@map("movie_keywords")
 }
 

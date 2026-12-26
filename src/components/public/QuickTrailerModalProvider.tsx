@@ -67,6 +67,33 @@ export function QuickTrailerModalProvider({ children }: { children: React.ReactN
     }
   }, []);
 
+  // Single delegated click listener for pure-SSR MovieCard quick-trailer buttons
+  // (avoids hydrating 24-48 client islands per catalog page, cutting INP & RSC payload).
+  React.useEffect(() => {
+    const onDelegatedClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      const button = target?.closest?.('button[data-quick-trailer]') as HTMLButtonElement | null;
+      if (!button) return;
+      const raw = button.getAttribute('data-quick-trailer');
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw) as { movie?: QuickTrailerMovieItem; videoId?: string };
+        if (!parsed?.movie?.id || !parsed?.videoId) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openQuickTrailer({
+          movie: parsed.movie,
+          videoId: parsed.videoId,
+          triggerEl: button,
+        });
+      } catch {
+        // Ignore malformed payloads
+      }
+    };
+    document.addEventListener('click', onDelegatedClick);
+    return () => document.removeEventListener('click', onDelegatedClick);
+  }, [openQuickTrailer]);
+
   React.useEffect(() => {
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {

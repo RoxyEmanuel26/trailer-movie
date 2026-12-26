@@ -12,6 +12,7 @@ import { moviePath } from '@/lib/public-routes';
 import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 import { buildFaqJsonLd } from '@/lib/movie-aeo';
+import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
 import {
   analyzeMovieSimilarity,
   buildMoviesLikeGuideContent,
@@ -154,14 +155,12 @@ export default async function MoviesLikePage({ params }: PageProps) {
           return {
             '@type': 'ListItem',
             position: idx + 1,
-            name: item.movie.title,
-            url: itemUrl,
             item: {
               '@type': 'Movie',
               name: item.movie.title,
               url: itemUrl,
               ...(datePublished ? { datePublished } : {}),
-              ...(item.movie.posterUrl ? { image: item.movie.posterUrl } : {}),
+              ...(item.movie.posterUrl ? { image: getTmdbImageUrl(item.movie.posterUrl, 780) } : {}),
             },
           };
         }),
@@ -232,7 +231,8 @@ export default async function MoviesLikePage({ params }: PageProps) {
                 src={movie.posterUrl}
                 alt={`${content.titleWithYear} poster`}
                 fill
-                priority
+                preload
+                fetchPriority="high"
                 sizes="144px"
                 className="object-cover"
               />

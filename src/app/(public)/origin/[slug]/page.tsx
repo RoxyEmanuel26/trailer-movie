@@ -17,6 +17,82 @@ interface PageProps {
 
 export const revalidate = 3600;
 
+const ORIGIN_REGIONAL_BRIDGES: Record<string, Array<{ href: string; label: string }>> = {
+  'united-states-english': [
+    { href: '/streaming/netflix/in/us', label: 'Netflix US' },
+    { href: '/streaming/prime-video/in/us', label: 'Prime Video US' },
+    { href: '/streaming/disney-plus/in/us', label: 'Disney+ US' },
+    { href: '/streaming/max/in/us', label: 'Max US' },
+    { href: '/studio/a24', label: 'A24 Studio' },
+    { href: '/studio/pixar', label: 'Pixar Studio' },
+  ],
+  'united-kingdom': [
+    { href: '/streaming/netflix/in/uk', label: 'Netflix UK' },
+    { href: '/streaming/prime-video/in/uk', label: 'Prime Video UK' },
+    { href: '/streaming/bbc-iplayer', label: 'BBC iPlayer (UK)' },
+    { href: '/streaming/itvx', label: 'ITVX (UK)' },
+    { href: '/studio/bbc-film', label: 'BBC Film' },
+    { href: '/studio/film4', label: 'Film4 Productions' },
+    { href: '/studio/working-title', label: 'Working Title' },
+  ],
+  canada: [
+    { href: '/streaming/netflix/in/canada', label: 'Netflix Canada' },
+    { href: '/streaming/prime-video/in/canada', label: 'Prime Video Canada' },
+    { href: '/streaming/crave', label: 'Crave Canada' },
+  ],
+  australia: [
+    { href: '/streaming/netflix/in/australia', label: 'Netflix Australia' },
+    { href: '/streaming/stan', label: 'Stan Australia' },
+    { href: '/streaming/sbs-on-demand', label: 'SBS On Demand' },
+  ],
+  'japan-japanese': [
+    { href: '/streaming/netflix/in/japan', label: 'Netflix Japan' },
+    { href: '/streaming/u-next', label: 'U-NEXT Japan' },
+    { href: '/studio/studio-ghibli', label: 'Studio Ghibli' },
+    { href: '/studio/toho', label: 'TOHO' },
+    { href: '/studio/mappa', label: 'MAPPA' },
+  ],
+  'south-korea-korean': [
+    { href: '/streaming/netflix/in/south-korea', label: 'Netflix South Korea' },
+    { href: '/streaming/watcha', label: 'Watcha Korea' },
+    { href: '/streaming/tving', label: 'TVING Korea' },
+    { href: '/studio/cj-enm', label: 'CJ ENM' },
+  ],
+  'france-french': [
+    { href: '/streaming/netflix/in/france', label: 'Netflix France' },
+    { href: '/streaming/canal-plus', label: 'CANAL+ France' },
+    { href: '/studio/studiocanal', label: 'StudioCanal' },
+  ],
+  'germany-german': [
+    { href: '/streaming/netflix/in/germany', label: 'Netflix Germany' },
+    { href: '/streaming/prime-video/in/germany', label: 'Prime Video Germany' },
+    { href: '/streaming/sky', label: 'Sky & NOW' },
+  ],
+  'spain-spanish': [
+    { href: '/streaming/netflix/in/spain', label: 'Netflix Spain' },
+    { href: '/streaming/filmin', label: 'Filmin Spain' },
+    { href: '/streaming/movistar-plus', label: 'Movistar Plus+' },
+  ],
+  'italy-italian': [
+    { href: '/streaming/netflix/in/italy', label: 'Netflix Italy' },
+    { href: '/streaming/sky', label: 'Sky & NOW' },
+    { href: '/streaming/mubi', label: 'MUBI Arthouse' },
+  ],
+  nordic: [
+    { href: '/streaming/viaplay', label: 'Viaplay Nordic' },
+    { href: '/streaming/netflix/in/sweden', label: 'Netflix Sweden' },
+    { href: '/streaming/mubi', label: 'MUBI Nordic Picks' },
+  ],
+};
+
+function buildOriginMetaTitle(adjective: string, year: number): string {
+  const full = `Best ${adjective} Movies (${year}) & Trailers`;
+  if (full.length <= 48) return full;
+  const dated = `Best ${adjective} Movies (${year})`;
+  if (dated.length <= 48) return dated;
+  return `Best ${adjective} Movies`;
+}
+
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
   const item = getOriginCatalogItem(slug);
@@ -30,10 +106,12 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     languageCodes: item.languageCodes,
     orderBy: [{ popularity: 'desc' }, { releaseDate: 'desc' }, { id: 'asc' }],
   });
-  if (isPageOutOfRange(page, total, 24)) notFound();
-  const description = `Browse movies connected to ${item.label} by production country or spoken language with official trailers, cast credits, ratings, and streaming guides.`;
+  if (total === 0 || isPageOutOfRange(page, total, 24)) notFound();
+  const adjective = getOriginAdjective(item);
+  const year = new Date().getUTCFullYear();
+  const description = `Browse ${total.toLocaleString('en-US')} ${adjective} movies (${year}) with official YouTube trailers, cast credits, audience scores & licensed streaming guides.`;
   return SeoService.generateMetadata('OriginCatalog', slug, {
-    title: `${item.label} Movies`,
+    title: buildOriginMetaTitle(adjective, year),
     description,
     path: pagePath(`/origin/${item.slug}`, page),
     indexable: total >= 3,
@@ -64,17 +142,21 @@ export default async function OriginPage({ params, searchParams }: PageProps) {
     MovieService.getCachedIndexableFacetGuides().catch(() => null),
     SeoRepository.getHomepageLastModified().catch(() => null),
   ]);
-  if (isPageOutOfRange(currentPage, total, itemsPerPage)) notFound();
-  const description = `Explore MovieFlix titles connected to ${item.label} through their production country or spoken language.`;
-  const relatedLinks = facetGuides
+  if (total === 0 || isPageOutOfRange(currentPage, total, itemsPerPage)) notFound();
+  const adjective = getOriginAdjective(item);
+  const year = new Date().getUTCFullYear();
+  const description = `Explore ${total.toLocaleString('en-US')} ${adjective} films connected to ${item.label} through production country or spoken language, complete with official YouTube trailers and licensed streaming guides.`;
+  const genreLinks = facetGuides
     ? getRelatedGuidesForOrigin(item, facetGuides, new Map(genres.map((g) => [g.slug, g])))
     : [];
+  const regionalBridges = ORIGIN_REGIONAL_BRIDGES[item.slug] || [];
+  const relatedLinks = [...regionalBridges, ...genreLinks];
 
-  const adjective = getOriginAdjective(item);
   const highlights = (stats.highlights.length > 0 ? stats.highlights : movies.slice(0, 4))
     .map((m) => m.title)
     .slice(0, 4)
     .join(', ');
+  const quickAnswer = `MovieFlix tracks ${total.toLocaleString('en-US')} ${adjective} movies (${year})${highlights ? `, led by ${highlights}` : ''}. Every film page pairs an official YouTube trailer with cast credits, age ratings, and licensed regional streaming options.`;
   const originFaqs = [
     {
       question: `How many ${adjective} movies are listed on MovieFlix?`,
@@ -97,12 +179,14 @@ export default async function OriginPage({ params, searchParams }: PageProps) {
   return (
     <CatalogPage
       eyebrow="Country and language"
-      title={`${item.label} movies`}
+      title={`Best ${adjective} movies`}
       description={description}
+      quickAnswer={quickAnswer}
       path={`/origin/${item.slug}`}
       movies={movies}
       totalMovies={total}
       currentPage={currentPage}
+      nofollowDeepPages
       dateModified={dbLastModified ? dbLastModified.toISOString() : null}
       breadcrumbs={[{ name: 'Countries', path: '/countries' }]}
       facts={[
@@ -110,8 +194,8 @@ export default async function OriginPage({ params, searchParams }: PageProps) {
         ...catalogInsightFacts(stats),
       ]}
       showSummaryTable
-      summaryTableTitle={`Top ${Math.min(10, movies.length)} ${item.label} Movies`}
-      relatedHeading={`Explore ${adjective} movies by genre`}
+      summaryTableTitle={`Top ${Math.min(10, movies.length)} ${adjective} Movies`}
+      relatedHeading={`Explore ${adjective} streaming, studios & genres`}
       relatedLinks={relatedLinks}
       faqs={originFaqs}
     />

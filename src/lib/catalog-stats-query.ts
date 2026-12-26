@@ -1,11 +1,18 @@
 import { Prisma } from '@prisma/client';
 import { extractSearchTerms, type CatalogFilters } from './repositories/MovieRepository';
+import {
+  TIER1_STREAMING_TERRITORY_CODES,
+  TIER1_TERRITORY_MV_PROVIDER_TMDB_IDS,
+} from './tier1-geo';
+
+const TIER1_STREAMING_TERRITORY_CODE_SET = new Set<string>(TIER1_STREAMING_TERRITORY_CODES);
 
 /**
- * Literal public predicate + MATERIALIZED UNION/DISTINCT CTEs let PostgreSQL use
- * covering partial indexes (`movies_public_id_stats_idx`, `movie_countries_country_movie_idx`,
- * `movie_languages_language_movie_idx`, `idx_watch_provider_links_provider_movie`)
- * without correlated `OR EXISTS` SubPlans or re-evaluating `eligible` 3 times.
+ * Literal public predicate + MATERIALIZED UNION/DISTINCT CTEs + compact PUBLISHED-only
+ * streaming Materialized Views (`public_provider_movies`, `public_provider_territory_movies`)
+ * let PostgreSQL use covering partial indexes (`movies_public_id_catalog_idx`,
+ * `movie_countries_country_movie_idx`, `movie_languages_language_movie_idx`)
+ * without scanning 5.73M raw provider rows or re-evaluating `eligible` 3 times.
  */
 export function catalogStatsQuery(filters: CatalogFilters) {
   const ctes: Prisma.Sql[] = [];
@@ -15,22 +22,50 @@ export function catalogStatsQuery(filters: CatalogFilters) {
   if (filters.excludeId) conditions.push(Prisma.sql`m."id" <> ${filters.excludeId}`);
 
   if (filters.providerTmdbIds?.length) {
-    const countryCondition = filters.providerCountryCode
-      ? Prisma.sql`AND mwpl."countryCode" = ${filters.providerCountryCode}`
-      : Prisma.empty;
-    ctes.push(Prisma.sql`
-      provider_ids AS MATERIALIZED (
-        SELECT DISTINCT mwpl."movieId"
-        FROM "watch_providers" wp
-        JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
-        WHERE wp."tmdbId" IN (${Prisma.join(filters.providerTmdbIds)})
-          ${countryCondition}
-      )
-    `);
+    const normalizedCountry = filters.providerCountryCode?.trim().toUpperCase();
+    const isSingleProvider = filters.providerTmdbIds.length === 1;
+    if (
+      normalizedCountry &&
+      TIER1_STREAMING_TERRITORY_CODE_SET.has(normalizedCountry) &&
+      filters.providerTmdbIds.every((id) => TIER1_TERRITORY_MV_PROVIDER_TMDB_IDS.has(id))
+    ) {
+      const distinctKw = isSingleProvider ? Prisma.empty : Prisma.sql`DISTINCT `;
+      ctes.push(Prisma.sql`
+        provider_ids AS MATERIALIZED (
+          SELECT ${distinctKw}pptm."movieId"
+          FROM "public_provider_territory_movies" pptm
+          WHERE pptm."providerTmdbId" IN (${Prisma.join(filters.providerTmdbIds)})
+            AND pptm."countryCode" = ${normalizedCountry}
+        )
+      `);
+    } else if (!normalizedCountry) {
+      const distinctKw = isSingleProvider ? Prisma.empty : Prisma.sql`DISTINCT `;
+      ctes.push(Prisma.sql`
+        provider_ids AS MATERIALIZED (
+          SELECT ${distinctKw}ppm."movieId"
+          FROM "public_provider_movies" ppm
+          WHERE ppm."providerTmdbId" IN (${Prisma.join(filters.providerTmdbIds)})
+        )
+      `);
+    } else {
+      ctes.push(Prisma.sql`
+        provider_ids AS MATERIALIZED (
+          SELECT DISTINCT mwpl."movieId"
+          FROM "watch_providers" wp
+          JOIN "movie_watch_provider_links" mwpl ON mwpl."providerId" = wp."id"
+          WHERE wp."tmdbId" IN (${Prisma.join(filters.providerTmdbIds)})
+            AND mwpl."countryCode" = ${normalizedCountry}
+        )
+      `);
+    }
     joins.push(Prisma.sql`JOIN provider_ids p_ref ON p_ref."movieId" = m."id"`);
   }
 
   const originParts: Prisma.Sql[] = [];
+  const singleCountryOnly =
+    filters.countryCodes?.length === 1 && !filters.languageCodes?.length;
+  const singleLanguageOnly =
+    filters.languageCodes?.length === 1 && !filters.countryCodes?.length;
   if (filters.countryCodes?.length) {
     originParts.push(Prisma.sql`
       SELECT mc."movieId"
@@ -48,14 +83,22 @@ export function catalogStatsQuery(filters: CatalogFilters) {
     `);
   }
   if (originParts.length === 1) {
-    // Single branch with multiple country/language codes needs explicit DISTINCT
-    // because UNION is absent and co-productions would otherwise duplicate rows.
-    ctes.push(Prisma.sql`
-      origin_ids AS MATERIALIZED (
-        SELECT DISTINCT sub."movieId"
-        FROM (${originParts[0]}) sub
-      )
-    `);
+    // Single country or single language PK (movieId, countryId/languageId) already guarantees uniqueness.
+    // Multiple codes still require DISTINCT so co-productions never duplicate rows.
+    if (singleCountryOnly || singleLanguageOnly) {
+      ctes.push(Prisma.sql`
+        origin_ids AS MATERIALIZED (
+          ${originParts[0]}
+        )
+      `);
+    } else {
+      ctes.push(Prisma.sql`
+        origin_ids AS MATERIALIZED (
+          SELECT DISTINCT sub."movieId"
+          FROM (${originParts[0]}) sub
+        )
+      `);
+    }
     joins.push(Prisma.sql`JOIN origin_ids o_ref ON o_ref."movieId" = m."id"`);
   } else if (originParts.length > 1) {
     ctes.push(Prisma.sql`
@@ -67,18 +110,20 @@ export function catalogStatsQuery(filters: CatalogFilters) {
   }
 
   if (filters.genreIds?.length) {
+    const distinctKw = filters.genreIds.length === 1 ? Prisma.empty : Prisma.sql`DISTINCT `;
     ctes.push(Prisma.sql`
       genre_ids AS MATERIALIZED (
-        SELECT DISTINCT mg."movieId"
+        SELECT ${distinctKw}mg."movieId"
         FROM "movie_genres" mg
         WHERE mg."genreId" IN (${Prisma.join(filters.genreIds)})
       )
     `);
     joins.push(Prisma.sql`JOIN genre_ids g_ref ON g_ref."movieId" = m."id"`);
   } else if (filters.genreSlug) {
+    // Single unique genre slug + PK (movieId, genreId) guarantees unique movieIds without HashAggregate DISTINCT.
     ctes.push(Prisma.sql`
       genre_ids AS MATERIALIZED (
-        SELECT DISTINCT mg."movieId"
+        SELECT mg."movieId"
         FROM "genres" g
         JOIN "movie_genres" mg ON mg."genreId" = g."id"
         WHERE g."slug" = ${filters.genreSlug}

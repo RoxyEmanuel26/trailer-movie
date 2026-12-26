@@ -18,6 +18,11 @@ import {
   streamingTerritoryPath,
   TIER1_MULTI_COUNTRY_PLATFORM_SLUGS,
 } from '../tier1-geo';
+import {
+  AD_SUPPORTED_TERRITORIES,
+  isTopTier1StreamingPlatform,
+  listAnnualHubYears,
+} from '../tier1-hubs';
 import { STUDIO_CATALOG } from '../studio-catalog';
 import { THEME_CATALOG } from '../theme-catalog';
 import { moviePath, moviesLikePath, personPath } from '../public-routes';
@@ -30,9 +35,11 @@ import {
   paginatedMetadataDescription,
   paginatedMetadataTitle,
   socialImage,
+  stripBrandSuffix,
 } from '../seo-metadata';
 import { formatTrailerTitle, pickVideoSitemapThumbnailUrl, trailerSchema } from '../trailer-schema';
 import { clearAllPublicMemoryCaches, createMemoryCache } from '../memory-cache';
+import { isTransientDatabaseError } from '../database-errors';
 import { MIN_INDEXABLE_GUIDE_MOVIES } from '../programmatic-guides';
 import { MOVIES_LIKE_SITEMAP_PAGE_SIZE } from '../movies-like';
 import { upcomingMonthPath } from '../upcoming-guides';
@@ -62,17 +69,33 @@ const globalSeoSettingsCache = createMemoryCache<{
 }>({
   maxEntries: 2,
   ttlMs: 10 * 60_000,
+  staleOnErrorMs: 24 * 3_600_000,
 });
 
 const pageSeoCache = createMemoryCache<Awaited<ReturnType<typeof SeoRepository.findPageSEO>>>({
   maxEntries: 3000,
   ttlMs: 10 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 const rssFeedCache = createMemoryCache<string>({
   maxEntries: 2,
   ttlMs: 15 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
+
+function defaultGlobalSeoSettings() {
+  return {
+    defaultTitle: normalizeLegacyBrand(siteConfig.name),
+    defaultDescription: normalizeLegacyBrand(siteConfig.description),
+    defaultKeywords: 'movies, trailers',
+    ogSiteName: siteConfig.name,
+    twitterHandle: siteConfig.twitterHandle,
+    googleVerification: siteConfig.googleVerification,
+    bingVerification: siteConfig.bingVerification || '',
+    yandexVerification: '',
+  };
+}
 
 function revalidatePublicSeo(paths: string[] = ['/']) {
   clearAllPublicMemoryCaches();
@@ -158,25 +181,32 @@ export class SeoService {
   // Global Settings
   // --------------------------------------------------------------------------
 
-  static getGlobalSeoSettings = cache(async () =>
-    globalSeoSettingsCache.getOrLoad('global-seo-settings', async () => {
-      const settings = await SettingsRepository.getGroup('seo');
-      const map = settings.reduce(
-        (acc, curr) => ({ ...acc, [curr.key]: curr.value }),
-        {} as Record<string, string>
-      );
-      return {
-        defaultTitle: normalizeLegacyBrand(map['seo.defaultTitle'] || siteConfig.name),
-        defaultDescription: normalizeLegacyBrand(map['seo.defaultDescription'] || siteConfig.description),
-        defaultKeywords: map['seo.defaultKeywords'] || 'movies, trailers',
-        ogSiteName: siteConfig.name,
-        twitterHandle: siteConfig.twitterHandle,
-        googleVerification: siteConfig.googleVerification,
-        bingVerification: siteConfig.bingVerification || map['seo.bingVerification'] || '',
-        yandexVerification: map['seo.yandexVerification'] || '',
-      };
-    })
-  );
+  static getGlobalSeoSettings = cache(async () => {
+    try {
+      return await globalSeoSettingsCache.getOrLoad('global-seo-settings', async () => {
+        const settings = await SettingsRepository.getGroup('seo');
+        const map = settings.reduce(
+          (acc, curr) => ({ ...acc, [curr.key]: curr.value }),
+          {} as Record<string, string>
+        );
+        return {
+          defaultTitle: normalizeLegacyBrand(map['seo.defaultTitle'] || siteConfig.name),
+          defaultDescription: normalizeLegacyBrand(map['seo.defaultDescription'] || siteConfig.description),
+          defaultKeywords: map['seo.defaultKeywords'] || 'movies, trailers',
+          ogSiteName: siteConfig.name,
+          twitterHandle: siteConfig.twitterHandle,
+          googleVerification: siteConfig.googleVerification,
+          bingVerification: siteConfig.bingVerification || map['seo.bingVerification'] || '',
+          yandexVerification: map['seo.yandexVerification'] || '',
+        };
+      });
+    } catch (error) {
+      if (isTransientDatabaseError(error)) {
+        return defaultGlobalSeoSettings();
+      }
+      throw error;
+    }
+  });
 
   static async updateGlobalSeoSettings(data: {
     defaultTitle: string;
@@ -222,14 +252,24 @@ export class SeoService {
   ): Promise<Metadata> {
     const [globalSettings, pageSeo] = await Promise.all([
       this.getGlobalSeoSettings(),
-      pageSeoCache.getOrLoad(`${seoableType}:${seoableId}`, () =>
-        SeoRepository.findPageSEO(seoableType, seoableId)
-      ),
+      pageSeoCache
+        .getOrLoad(`${seoableType}:${seoableId}`, () =>
+          SeoRepository.findPageSEO(seoableType, seoableId)
+        )
+        .catch((error) => {
+          if (isTransientDatabaseError(error)) return null;
+          throw error;
+        }),
     ]);
 
     const requestedPath = fallback.path || '/';
     const pageNumber = extractCatalogPageNumber(requestedPath);
-    const title = paginatedMetadataTitle(normalizeLegacyBrand(pageSeo?.metaTitle || fallback.title || globalSettings.defaultTitle), requestedPath);
+    const rawResolvedTitle = normalizeLegacyBrand(
+      pageSeo?.metaTitle || fallback.title || globalSettings.defaultTitle,
+    );
+    const titleBase =
+      requestedPath === '/' ? rawResolvedTitle : stripBrandSuffix(rawResolvedTitle) || rawResolvedTitle;
+    const title = paginatedMetadataTitle(titleBase, requestedPath);
     const baseDescription = normalizeMetaDescription(
       normalizeLegacyBrand(pageSeo?.metaDescription || fallback.description || ''),
       globalSettings.defaultDescription
@@ -461,21 +501,30 @@ export class SeoService {
       { url: absoluteUrl('/stats'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.9 },
       { url: absoluteUrl('/movies'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.8 },
       { url: absoluteUrl('/upcoming'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.8 },
-      { url: absoluteUrl('/tonight'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
-      { url: absoluteUrl('/movies/under-90-minutes'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
-      { url: absoluteUrl('/movies/under-2-hours'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
-      { url: absoluteUrl('/movies/over-150-minutes'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
-      { url: absoluteUrl('/movies/pg-13'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
-      { url: absoluteUrl('/movies/r-rated'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
-      { url: absoluteUrl('/movies/family-friendly'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
-      { url: absoluteUrl('/collections'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
-      { url: absoluteUrl('/studios'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
-      { url: absoluteUrl('/themes'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
-      { url: absoluteUrl('/streaming'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.8 },
-      { url: absoluteUrl('/genres'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
-      { url: absoluteUrl('/countries'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
-      { url: absoluteUrl('/years'), lastModified: homepageLastModified, changeFrequency: 'weekly', priority: 0.7 },
-      { url: absoluteUrl('/popular'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.7 },
+      { url: absoluteUrl('/trailers'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.9 },
+      { url: absoluteUrl('/trailers/upcoming'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.8 },
+      { url: absoluteUrl('/directors'), changeFrequency: 'weekly', priority: 0.8 },
+      { url: absoluteUrl('/streaming/ad-supported'), changeFrequency: 'weekly', priority: 0.8 },
+      ...AD_SUPPORTED_TERRITORIES.map((t) => ({
+        url: absoluteUrl(`/streaming/ad-supported/in/${t.slug}`),
+        changeFrequency: 'weekly' as const,
+        priority: 0.8,
+      })),
+      { url: absoluteUrl('/tonight'), changeFrequency: 'weekly', priority: 0.8 },
+      { url: absoluteUrl('/movies/under-90-minutes'), changeFrequency: 'weekly', priority: 0.8 },
+      { url: absoluteUrl('/movies/under-2-hours'), changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/movies/over-150-minutes'), changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/movies/pg-13'), changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/movies/r-rated'), changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/movies/family-friendly'), changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/collections'), changeFrequency: 'weekly', priority: 0.8 },
+      { url: absoluteUrl('/studios'), changeFrequency: 'weekly', priority: 0.8 },
+      { url: absoluteUrl('/themes'), changeFrequency: 'weekly', priority: 0.8 },
+      { url: absoluteUrl('/streaming'), changeFrequency: 'weekly', priority: 0.8 },
+      { url: absoluteUrl('/genres'), changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/countries'), changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/years'), changeFrequency: 'weekly', priority: 0.7 },
+      { url: absoluteUrl('/popular'), changeFrequency: 'daily', priority: 0.7 },
       { url: absoluteUrl('/about'), changeFrequency: 'monthly', priority: 0.4 },
       { url: absoluteUrl('/methodology'), changeFrequency: 'monthly', priority: 0.4 },
       ...(isValidContactEmail(siteConfig.contactEmail)
@@ -505,23 +554,38 @@ export class SeoService {
     POPULAR_CATALOG.forEach((item) =>
       sitemap.push({
         url: absoluteUrl(`/popular/${item.slug}`),
-        lastModified: homepageLastModified,
+        ...(item.slug === 'trending' || item.slug === 'latest-releases'
+          ? { lastModified: homepageLastModified }
+          : {}),
         changeFrequency: 'daily',
         priority: item.slug === 'trending' ? 0.9 : 0.7,
       })
     );
-    streamingCounts.filter(({ total }) => total >= 3).forEach(({ item }) =>
+    streamingCounts.filter(({ total }) => total >= 3).forEach(({ item, total }) => {
       sitemap.push({
         url: absoluteUrl(`/streaming/${item.slug}`),
-        lastModified: homepageLastModified,
         changeFrequency: 'weekly',
         priority: 0.7,
-      })
-    );
+      });
+      if (total >= 5 && isTopTier1StreamingPlatform(item.slug)) {
+        sitemap.push(
+          {
+            url: absoluteUrl(`/streaming/${item.slug}/new`),
+            lastModified: homepageLastModified,
+            changeFrequency: 'daily',
+            priority: 0.8,
+          },
+          {
+            url: absoluteUrl(`/streaming/${item.slug}/top-rated`),
+            changeFrequency: 'weekly',
+            priority: 0.8,
+          },
+        );
+      }
+    });
     studioCounts.filter(({ total }) => total >= 3).forEach(({ item }) =>
       sitemap.push({
         url: absoluteUrl(`/studio/${item.slug}`),
-        lastModified: homepageLastModified,
         changeFrequency: 'weekly',
         priority: 0.7,
       })
@@ -529,7 +593,6 @@ export class SeoService {
     themeCounts.filter(({ total }) => total >= MIN_INDEXABLE_GUIDE_MOVIES).forEach(({ item }) =>
       sitemap.push({
         url: absoluteUrl(`/theme/${item.slug}`),
-        lastModified: homepageLastModified,
         changeFrequency: 'weekly',
         priority: 0.7,
       })
@@ -537,7 +600,6 @@ export class SeoService {
     originCounts.filter(({ total }) => total >= 3).forEach(({ item }) =>
       sitemap.push({
         url: absoluteUrl(`/origin/${item.slug}`),
-        lastModified: homepageLastModified,
         changeFrequency: 'weekly',
         priority: 0.6,
       })
@@ -551,6 +613,22 @@ export class SeoService {
       })
     );
     const yearCountByYear = new Map(years.map((item) => [item.year, Number(item.count)]));
+    listAnnualHubYears().forEach((annualYear) => {
+      if ((yearCountByYear.get(annualYear) || 0) >= 5) {
+        sitemap.push(
+          {
+            url: absoluteUrl(`/box-office/${annualYear}`),
+            changeFrequency: annualYear >= new Date().getUTCFullYear() - 1 ? 'weekly' : 'monthly',
+            priority: 0.8,
+          },
+          {
+            url: absoluteUrl(`/best-movies/${annualYear}`),
+            changeFrequency: annualYear >= new Date().getUTCFullYear() - 1 ? 'weekly' : 'monthly',
+            priority: 0.8,
+          },
+        );
+      }
+    });
     DECADE_CATALOG.forEach((item) => {
       let decadeTotal = 0;
       for (let y = item.startYear; y <= item.endYear; y += 1) {
@@ -559,7 +637,6 @@ export class SeoService {
       if (decadeTotal >= 3) {
         sitemap.push({
           url: absoluteUrl(`/decade/${item.slug}`),
-          lastModified: homepageLastModified,
           changeFrequency: 'weekly',
           priority: 0.7,
         });
@@ -588,7 +665,6 @@ export class SeoService {
       if (!territory) return;
       sitemap.push({
         url: absoluteUrl(streamingTerritoryPath(entry.streamingSlug, territory.slug)),
-        lastModified: homepageLastModified,
         changeFrequency: 'weekly',
         priority: 0.8,
       });
@@ -620,7 +696,12 @@ export class SeoService {
       if (!path && override.seoableType === 'ThemeCatalog') path = `/theme/${override.seoableId}`;
       if (!path && override.seoableType === 'Decade') path = `/decade/${override.seoableId}`;
       if (!path && override.seoableType === 'YearCatalog') path = `/year/${override.seoableId}`;
-      if (!path && override.seoableType === 'UpcomingCatalog') path = `/upcoming/${override.seoableId}`;
+      if (!path && override.seoableType === 'UpcomingCatalog') {
+        const ymMatch = override.seoableId.match(/^(\d{4})-(\d{2})$/);
+        path = ymMatch
+          ? upcomingMonthPath(Number(ymMatch[1]), Number(ymMatch[2]))
+          : `/upcoming/${override.seoableId}`;
+      }
       if (!path && override.seoableType === 'PopularCatalog') path = `/popular/${override.seoableId}`;
       if (!path && override.seoableType === 'StreamingGenreGuide') path = `/streaming/${override.seoableId}`;
       if (!path && override.seoableType === 'StreamingTerritoryGuide') path = `/streaming/${override.seoableId}`;
@@ -632,15 +713,95 @@ export class SeoService {
   }
 
   /**
-   * Dedicated 2-facet & historical archive sitemap shard (`/sitemaps/guides`).
+   * High-velocity priority sitemap shard (`/sitemaps/fresh`, <= 300 URLs).
+   * Listed first in `/sitemap.xml` so Googlebot crawls breaking trailers, live trending titles,
+   * theatrical releases, and active monthly schedules within hours (even before votes accrue).
+   */
+  static async generateFreshSitemapData(): Promise<SitemapEntry[]> {
+    const [homepageLastModified, upcomingMonths, freshMovies] = await Promise.all([
+      SeoRepository.getHomepageLastModified(),
+      MovieService.listUpcomingReleaseMonths().catch(() => []),
+      SeoRepository.listFreshMoviesForSitemap(220),
+    ]);
+
+    const entries: SitemapEntry[] = [
+      { url: siteConfig.url, lastModified: homepageLastModified, changeFrequency: 'daily', priority: 1.0 },
+      { url: absoluteUrl('/trailers'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.9 },
+      { url: absoluteUrl('/trailers/upcoming'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.9 },
+      { url: absoluteUrl('/in-theaters'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.9 },
+      { url: absoluteUrl('/popular/trending'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.9 },
+      { url: absoluteUrl('/upcoming'), lastModified: homepageLastModified, changeFrequency: 'daily', priority: 0.9 },
+      ...upcomingMonths.slice(0, 6).map((item) => ({
+        url: absoluteUrl(upcomingMonthPath(item.year, item.month)),
+        lastModified: item.updatedAt,
+        changeFrequency: 'daily' as const,
+        priority: 0.8,
+      })),
+    ];
+
+    for (const movie of freshMovies) {
+      const trailer = movie.trailers[0];
+      const youtubeId =
+        extractYouTubeId(trailer?.sourceId || '') ||
+        extractYouTubeId(movie.youtubeTrailerId || '');
+      const year = movie.releaseDate ? new Date(movie.releaseDate).getUTCFullYear() : null;
+      const titleWithYear = year ? `${movie.title} (${year})` : movie.title;
+      const description = normalizeMetaDescription(
+        movie.synopsis,
+        `Watch the official trailer for ${movie.title} on MovieFlix.`,
+      );
+      const images: SitemapImage[] = [];
+      if (movie.posterUrl) {
+        images.push({
+          loc: getTmdbImageUrl(movie.posterUrl, 780),
+          title: `${titleWithYear} Official Movie Poster`,
+        });
+      }
+      if (movie.backdropUrl) {
+        images.push({
+          loc: getTmdbImageUrl(movie.backdropUrl, 1280),
+          title: `${titleWithYear} Official HD Wallpaper`,
+        });
+      }
+
+      entries.push({
+        url: absoluteUrl(moviePath(movie.slug)),
+        lastModified: movie.updatedAt,
+        changeFrequency: 'daily',
+        priority: 0.9,
+        ...(images.length > 0 ? { images } : {}),
+        ...(youtubeId
+          ? {
+              video: {
+                thumbnailLoc: pickVideoSitemapThumbnailUrl({
+                  videoId: youtubeId,
+                  backdropUrl: movie.backdropUrl,
+                  thumbnailUrl: trailer?.thumbnailUrl,
+                }),
+                title: formatTrailerTitle(movie.title, trailer?.title, year),
+                description,
+                playerLoc: `https://www.youtube.com/embed/${youtubeId}`,
+                publicationDate: trailer?.publishedDate || undefined,
+                duration: trailer?.durationSeconds ?? undefined,
+                familyFriendly: !movie.adult,
+              },
+            }
+          : {}),
+      });
+    }
+
+    return entries.slice(0, 300);
+  }
+
+  /**
+   * Dedicated 2-facet programmatic sitemap shard (`/sitemaps/guides`).
    * Keeps `/sitemaps/core` ultra-focused on cornerstone hubs while filtering
    * 2-facet programmatic URLs strictly to high-demand Tier-1 markets & modern years.
+   * Pre-2000 classic cinema is handled cleanly by `/decade/*` rather than single-year archives.
    */
   static async generateGuidesSitemapData(): Promise<SitemapEntry[]> {
-    const [homepageLastModified, overrides, years, facetGuides] = await Promise.all([
-      SeoRepository.getHomepageLastModified(),
+    const [overrides, facetGuides] = await Promise.all([
       SeoRepository.listSitemapOverrides(),
-      MovieService.listPublishedReleaseYearStats(),
       MovieService.getIndexableFacetGuides({ throwOnFailure: true }),
     ]);
 
@@ -662,7 +823,6 @@ export class SeoService {
       .forEach((entry) =>
         sitemap.push({
           url: absoluteUrl(`/streaming/${entry.streamingSlug}/${entry.genreSlug}`),
-          lastModified: homepageLastModified,
           changeFrequency: 'weekly',
           priority: 0.7,
         }),
@@ -674,7 +834,6 @@ export class SeoService {
       .forEach((entry) =>
         sitemap.push({
           url: absoluteUrl(`/genre/${entry.genreSlug}/${entry.year}`),
-          lastModified: homepageLastModified,
           changeFrequency: 'weekly',
           priority: 0.7,
         }),
@@ -686,21 +845,8 @@ export class SeoService {
       .forEach((entry) =>
         sitemap.push({
           url: absoluteUrl(`/origin/${entry.originSlug}/${entry.genreSlug}`),
-          lastModified: homepageLastModified,
           changeFrequency: 'weekly',
           priority: 0.6,
-        }),
-      );
-
-    // Classic cinema single-year archives (< 2000, >= 10 movies) kept cleanly out of core
-    years
-      .filter((item) => item.year < 2000 && Number(item.count) >= 10)
-      .forEach((item) =>
-        sitemap.push({
-          url: absoluteUrl(`/year/${item.year}`),
-          lastModified: item.updatedAt,
-          changeFrequency: 'monthly',
-          priority: 0.5,
         }),
       );
 
@@ -710,7 +856,6 @@ export class SeoService {
         if (!p && override.seoableType === 'StreamingGenreGuide') p = `/streaming/${override.seoableId}`;
         if (!p && override.seoableType === 'GenreYearGuide') p = `/genre/${override.seoableId}`;
         if (!p && override.seoableType === 'OriginGenreGuide') p = `/origin/${override.seoableId}`;
-        if (!p && override.seoableType === 'YearCatalog') p = `/year/${override.seoableId}`;
         return p ? [absoluteUrl(p)] : [];
       }),
     );
@@ -782,6 +927,8 @@ export class SeoService {
                 description,
                 playerLoc: `https://www.youtube.com/embed/${youtubeId}`,
                 publicationDate: trailer?.publishedDate || undefined,
+                duration: trailer?.durationSeconds ?? undefined,
+                familyFriendly: !movie.adult,
               },
             }
           : {}),
@@ -863,13 +1010,16 @@ export class SeoService {
           const itemUrl = escapeXml(absoluteUrl(moviePath(m.slug)));
           const poster = m.posterUrl ? getTmdbImageUrl(m.posterUrl, 500) : null;
           const youtubeId = extractYouTubeId(m.youtubeTrailerId || '');
-          // Stabilize pubDate so daily TMDB metadata syncs do not fabricate date churn.
-          const stableDate =
-            !isUpcoming && m.releaseDate && m.releaseDate <= now
-              ? m.releaseDate > m.createdAt
-                ? m.releaseDate
-                : m.createdAt
-              : m.createdAt;
+          // Use updatedAt when fresher than releaseDate/createdAt for newly trending or newly promoted trailers,
+          // clamped to `now` so RSS feeds never publish future timestamps.
+          const candidateDate = isUpcoming
+            ? m.updatedAt || m.createdAt
+            : m.releaseDate && m.releaseDate <= now
+              ? m.updatedAt > m.releaseDate
+                ? m.updatedAt
+                : m.releaseDate
+              : m.updatedAt || m.createdAt;
+          const stableDate = candidateDate > now ? now : candidateDate;
           const pubDate = stableDate.toUTCString();
           const genreNames = (m.genres || []).map((g) => g.genre.name).filter(Boolean);
           const categories = genreNames

@@ -37,7 +37,7 @@ export const STUDIO_CATALOG: StudioCatalogItem[] = [
     tmdbIds: [41077],
     tagline: 'Boundary-pushing indie cinema, elevated horror, and Oscar-winning dramas.',
     description:
-      'Explore A24 movies ranked by audience popularity, featuring official trailers, cast credits, runtimes, and streaming availability across elevated horror, sci-fi, and modern indie classics.',
+      'Explore A24 movies ranked by popularity with official trailers, cast credits, runtimes & licensed streaming across elevated horror, sci-fi & indie classics.',
   },
   {
     slug: 'blumhouse',
@@ -540,6 +540,51 @@ for (const studio of STUDIO_CATALOG) {
 
 export function getStudioBySlug(slug: string): StudioCatalogItem | null {
   return STUDIO_BY_SLUG.get(slug.toLowerCase()) || null;
+}
+
+/**
+ * Zero-DB static cross-links connecting each film studio to high-RPM regional
+ * streaming catalogs and matching genre hubs.
+ */
+export function getStudioCrossLinks(studio: StudioCatalogItem): Array<{ href: string; label: string }> {
+  if (studio.countryLabel === 'United Kingdom') {
+    return [
+      { href: '/streaming/netflix/in/uk', label: 'Netflix UK movies' },
+      { href: '/streaming/bbc-iplayer', label: 'BBC iPlayer (UK)' },
+      { href: '/origin/united-kingdom', label: 'British movies' },
+      { href: '/genre/drama', label: 'Drama movies' },
+    ];
+  }
+  if (studio.countryLabel === 'Japan') {
+    return [
+      { href: '/streaming/netflix/in/japan', label: 'Netflix Japan movies' },
+      { href: '/streaming/u-next', label: 'U-NEXT Japan catalog' },
+      { href: '/origin/japan-japanese', label: 'Japanese cinema' },
+      { href: '/genre/animation', label: 'Animation & anime movies' },
+    ];
+  }
+  if (studio.countryLabel === 'South Korea') {
+    return [
+      { href: '/streaming/netflix/in/south-korea', label: 'Netflix South Korea' },
+      { href: '/streaming/watcha', label: 'Watcha Korea catalog' },
+      { href: '/origin/south-korea-korean', label: 'Korean movies' },
+      { href: '/genre/thriller', label: 'Thriller movies' },
+    ];
+  }
+  if (studio.region === 'europe') {
+    return [
+      { href: '/streaming/netflix/in/france', label: 'Netflix France movies' },
+      { href: '/streaming/canal-plus', label: 'CANAL+ catalog' },
+      { href: '/streaming/mubi', label: 'MUBI curated cinema' },
+      { href: '/genre/drama', label: 'Drama movies' },
+    ];
+  }
+  return [
+    { href: '/streaming/netflix/in/us', label: 'Netflix US movies' },
+    { href: '/streaming/prime-video/in/us', label: 'Prime Video US movies' },
+    { href: '/streaming/max/in/us', label: 'Max US movies' },
+    { href: '/genre/science-fiction', label: 'Sci-Fi movies' },
+  ];
 }
 
 export function matchMovieStudios(

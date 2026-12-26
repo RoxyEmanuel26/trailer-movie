@@ -108,7 +108,7 @@ export default async function GenresPage() {
               indexBadge={String(index + 1).padStart(2, '0')}
               backdropUrl={visual?.backdropUrl ?? null}
               featuredTitle={visual?.featuredTitle ?? null}
-              priority={index < 3}
+              priority={index === 0}
             />
           );
         })}

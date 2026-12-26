@@ -236,13 +236,23 @@ export function AdSlot({ slot, className = '' }: { slot: AdSlotId; className?: s
   const bannerWidth = resolved.bannerUnit?.width;
   const bannerHeight = resolved.bannerUnit?.height;
 
+  // CSS-only visibility guard prevents an SSR-rendered desktop-only banner from
+  // reserving height on mobile and then collapsing to 0 after hydration (0.000 CLS).
+  const responsiveVisibilityClass = isNative
+    ? 'flex'
+    : config.desktopBanner && !config.mobileBanner
+      ? 'hidden md:flex'
+      : !config.desktopBanner && config.mobileBanner
+        ? 'flex md:hidden'
+        : 'flex';
+
   const reservedHeightClass = isNative
-    ? 'min-h-[260px]'
-    : isDesktopViewport === false
-      ? 'min-h-[250px]'
-      : isDesktopViewport === true
-        ? 'min-h-[90px]'
-        : 'min-h-[250px] md:min-h-[90px]';
+    ? 'min-h-[260px] [contain:layout_style]'
+    : config.desktopBanner && config.mobileBanner
+      ? 'h-[250px] md:h-[90px]'
+      : config.desktopBanner
+        ? 'h-[90px]'
+        : 'h-[250px]';
 
   return (
     <aside
@@ -252,8 +262,8 @@ export function AdSlot({ slot, className = '' }: { slot: AdSlotId; className?: s
       data-ad-format={resolved.format}
       className={
         isNative
-          ? `my-6 flex w-full flex-col rounded-2xl border border-border/60 bg-card/45 px-4 py-4 sm:my-8 sm:px-5 sm:py-5 ${className}`
-          : `my-6 flex w-full flex-col items-center justify-center rounded-2xl border border-border/55 bg-card/35 px-3 py-3 text-center sm:my-7 ${className}`
+          ? `my-6 ${responsiveVisibilityClass} w-full flex-col rounded-2xl border border-border/60 bg-card/45 px-4 py-4 sm:my-8 sm:px-5 sm:py-5 ${className}`
+          : `my-6 ${responsiveVisibilityClass} w-full flex-col items-center justify-center rounded-2xl border border-border/55 bg-card/35 px-3 py-3 text-center sm:my-7 ${className}`
       }
     >
       <div className={isNative ? 'mb-3 flex items-center justify-between gap-2' : 'mb-2'}>
@@ -270,7 +280,7 @@ export function AdSlot({ slot, className = '' }: { slot: AdSlotId; className?: s
         style={
           !isNative && bannerWidth && bannerHeight
             ? {
-                minHeight: `${bannerHeight}px`,
+                height: `${bannerHeight}px`,
                 maxWidth: '100%',
                 width: `${bannerWidth}px`,
               }

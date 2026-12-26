@@ -110,7 +110,7 @@ export default async function SearchPage({ searchParams }: PageProps) {
               { href: '/movies/under-90-minutes', label: 'Under 90 min' },
               { href: '/movies/pg-13', label: 'PG-13' },
               { href: '/popular/highest-grossing', label: 'Highest-Grossing' },
-              { href: '/stats', label: '2026 Cinema Stats' },
+              { href: '/stats', label: `${new Date().getUTCFullYear()} Cinema Stats` },
             ].map((item) => (
               <Link
                 key={item.href}
@@ -130,11 +130,22 @@ export default async function SearchPage({ searchParams }: PageProps) {
           <>
             <div className="mb-10 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:mb-12 lg:grid-cols-6 lg:gap-y-8">
               {movies.map((movie, index) => (
-                <MovieCard key={movie.id} movie={movie} priority={index < 2} headingLevel="h2" />
+                <MovieCard key={movie.id} movie={movie} priority={index === 0} headingLevel="h2" />
               ))}
             </div>
 
-            <Pagination currentPage={page} itemsPerPage={itemsPerPage} totalItems={totalMovies} />
+            <Pagination
+              basePath="/search"
+              query={{
+                q,
+                genre: genreSlug,
+                collection: collectionSlug,
+                sort: sort !== defaultSort ? sort : undefined,
+              }}
+              currentPage={page}
+              itemsPerPage={itemsPerPage}
+              totalItems={totalMovies}
+            />
           </>
         ) : (
           <div className="cinema-panel flex flex-col items-center justify-center rounded-2xl px-5 py-16 text-center sm:px-6 sm:py-24">

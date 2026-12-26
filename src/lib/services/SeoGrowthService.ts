@@ -10,7 +10,7 @@ import { moviePath } from '../public-routes';
 import { absoluteUrl } from '../site-config';
 import { coreIndexNowPaths, submitIndexNowUrls } from '../indexnow';
 import { clearAllPublicMemoryCaches } from '../memory-cache';
-import { runReadOnlyCatalogTransaction } from '../repositories/MovieRepository';
+import { runReadOnlyCatalogTransaction, MovieRepository } from '../repositories/MovieRepository';
 
 const MIN_FRANCHISE_PUBLISHED_MOVIES = 2;
 const MIN_FRANCHISE_MAX_VOTE_COUNT = 200;
@@ -260,7 +260,10 @@ export class SeoGrowthService {
 
     if (!dryRun) {
       if (mutatingCount > 0) {
-        clearAllPublicMemoryCaches();
+        if (upcoming.promotedCount > 0) {
+          await MovieRepository.refreshPublicProviderViews(db).catch(() => false);
+        }
+        clearAllPublicMemoryCaches({ softExpire: true });
         const trigger = (globalThis as { __movieflixTriggerSitemapRefresh?: () => void })
           .__movieflixTriggerSitemapRefresh;
         if (typeof trigger === 'function') {

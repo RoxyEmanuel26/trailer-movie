@@ -3,7 +3,10 @@
 import dotenv from "dotenv";
 import { defineConfig } from "prisma/config";
 
-dotenv.config({ path: [".env.production.local", ".env"], quiet: true });
+dotenv.config({
+  path: process.platform === "linux" ? [".env.production.local", ".env"] : [".env", ".env.production.local"],
+  quiet: true,
+});
 
 function resolveDatasourceUrl(raw: string | undefined): string | undefined {
   if (!raw) return raw;

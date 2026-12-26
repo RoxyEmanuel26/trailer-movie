@@ -193,16 +193,21 @@ export default async function DecadePage({ params, searchParams }: PageProps) {
       null,
     );
 
+  const topTitles = movies.slice(0, 3).map((m) => m.title).join(', ');
+  const quickAnswer = `MovieFlix tracks ${total.toLocaleString('en-US')} ${item.label.toLowerCase()} (${item.startYear}–${item.endYear})${topTitles ? `, led by ${topTitles}` : ''}. Compare audience scores, runtimes, age ratings, official trailers, and licensed streaming options below.`;
+
   return (
     <CatalogPage
       eyebrow={`Cinema era · ${item.startYear}–${item.endYear}`}
       title={sort === 'top-rated' ? `Top rated ${item.label}` : `Best ${item.label}`}
       description={item.editorialIntro}
+      quickAnswer={quickAnswer}
       path={`/decade/${item.slug}`}
       movies={movies}
       totalMovies={total}
       currentPage={currentPage}
       itemsPerPage={ITEMS_PER_PAGE}
+      paginationQuery={sort !== 'popular' ? { sort } : undefined}
       breadcrumbs={[{ name: 'Years & Decades', path: '/years' }]}
       dateModified={latestDecadeUpdated ? latestDecadeUpdated.toISOString() : null}
       itemListOrder="descending"

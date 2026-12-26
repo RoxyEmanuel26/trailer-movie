@@ -76,6 +76,21 @@ export const TIER1_MULTI_COUNTRY_PLATFORM_SLUGS = [
 ] as const;
 
 /**
+ * Exact TMDB provider IDs indexed inside the compact `public_provider_territory_movies`
+ * Materialized View (12 multi-country platforms x 17 Tier-1 markets).
+ */
+export const TIER1_TERRITORY_MV_PROVIDER_TMDB_IDS = new Set<number>([
+  8, 175, 1796,
+  9, 10, 119, 613, 2100,
+  337, 122,
+  350, 2,
+  1899, 425,
+  531, 1770, 2303, 2304, 2616,
+  15, 283, 73, 300, 11,
+  130, 29, 30, 39, 591,
+]);
+
+/**
  * English-language Tier-1 markets eligible for Google-compliant reciprocal `hreflang`
  * targeting across `/streaming/[slug]/in/[country]` territory pages.
  */

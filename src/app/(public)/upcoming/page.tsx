@@ -13,6 +13,7 @@ import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
 import { moviePath } from '@/lib/public-routes';
 import { buildFaqJsonLd } from '@/lib/movie-aeo';
+import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
 import {
   buildUpcomingHubFaqs,
   formatReleaseCountdown,
@@ -170,15 +171,13 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
             : undefined;
           return {
             '@type': 'ListItem',
-            position: (currentPage - 1) * ITEMS_PER_PAGE + index + 1,
-            url: movieUrl,
-            name: movie.title,
+            position: index + 1,
             item: {
               '@type': 'Movie',
               name: movie.title,
               url: movieUrl,
               ...(datePublished ? { datePublished } : {}),
-              ...(movie.posterUrl ? { image: movie.posterUrl } : {}),
+              ...(movie.posterUrl ? { image: getTmdbImageUrl(movie.posterUrl, 780) } : {}),
             },
           };
         }),
@@ -368,7 +367,7 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
               <MovieCard
                 key={`spotlight-${movie.id}`}
                 movie={movie}
-                priority={index < 2}
+                priority={index === 0}
                 badge={formatReleaseCountdown(movie.releaseDate) || formatUpcomingDateShort(movie.releaseDate)}
               />
             ))}
@@ -396,12 +395,14 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
                 <MovieCard
                   key={movie.id}
                   movie={movie}
-                  priority={currentPage > 1 && index < 2}
+                  priority={currentPage > 1 && index === 0}
                   badge={formatUpcomingDateShort(movie.releaseDate)}
                 />
               ))}
             </div>
             <Pagination
+              basePath="/upcoming"
+              query={region !== 'all' ? { region } : undefined}
               currentPage={currentPage}
               itemsPerPage={ITEMS_PER_PAGE}
               totalItems={total}
@@ -443,6 +444,7 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
                 <tr>
                   <th scope="col" className="px-4 py-3 font-semibold">Release Date</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Title</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Age Rating</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Runtime</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Countdown</th>
                 </tr>
@@ -463,6 +465,9 @@ export default async function UpcomingMoviesPage({ searchParams }: PageProps) {
                         >
                           {movie.title}
                         </Link>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-muted-foreground">
+                        {movie.mpaaRating || 'NR'}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
                         {movie.runtimeMinutes ? `${movie.runtimeMinutes} min` : 'TBA'}

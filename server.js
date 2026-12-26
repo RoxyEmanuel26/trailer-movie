@@ -3,10 +3,55 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const Module = require('module');
+const { pathToFileURL } = require('url');
 const { AsyncLocalStorage } = require('async_hooks');
 
 const requestOverloadStore = new AsyncLocalStorage();
 globalThis.__movieflixRequestOverloadStore = requestOverloadStore;
+
+function isDatabaseCircuitOpen() {
+  const state = globalThis.__movieflixDbCircuitState;
+  return Boolean(state && typeof state.openUntilMs === 'number' && state.openUntilMs > Date.now());
+}
+
+// Collapse repetitive Next.js RSC stack traces caused by PostgreSQL 57P03 recovery /
+// open DB circuit breaker to at most 1 concise line per 15s (never hides real bugs).
+(function installTransientDbConsoleDedupe() {
+  const RECOVERY_RE =
+    /the database system is (?:not yet accepting connections|in recovery mode|starting up|shutting down)|circuit breaker open|Code:\s*`?57P0[123]`?|server (?:has )?closed the connection|ConnectionClosed|DatabaseNotReachable|The movie catalog is temporarily unavailable/i;
+  const origConsoleError = console.error.bind(console);
+  let lastLoggedAt = 0;
+  let suppressed = 0;
+
+  console.error = function (...args) {
+    try {
+      const text = args
+        .map((arg) => {
+          if (typeof arg === 'string') return arg;
+          if (arg instanceof Error) return `${arg.name}: ${arg.message}`;
+          if (arg && typeof arg === 'object' && 'message' in arg) return String(arg.message);
+          return '';
+        })
+        .join(' ');
+      if (RECOVERY_RE.test(text)) {
+        const now = Date.now();
+        if (now - lastLoggedAt < 15_000) {
+          suppressed += 1;
+          return;
+        }
+        const skipped = suppressed;
+        suppressed = 0;
+        lastLoggedAt = now;
+        const firstLine = text.replace(/\s+/g, ' ').trim().slice(0, 180);
+        origConsoleError(
+          `[MovieFlix] PostgreSQL recovering/unavailable (HTTP 503 active${skipped > 0 ? `, suppressed ${skipped} duplicate stack traces` : ''}): ${firstLine}`,
+        );
+        return;
+      }
+    } catch {}
+    return origConsoleError(...args);
+  };
+})();
 
 const dir = path.resolve(__dirname);
 
@@ -96,6 +141,7 @@ function ensureTurbopackExternalLinks() {
     '@prisma/client-e2ab672a1d5aaaa9',
     'pg-4c0d8067d674414d',
     'pino-2e79642258e38174',
+    'sharp-9b5cd53f6851c3b7',
   ]);
 
   const collectJsFiles = (dirPath, depth = 0) => {
@@ -124,31 +170,157 @@ function ensureTurbopackExternalLinks() {
     }
   } catch {}
 
+  const pruneBrokenLinks = (rootDir, depth = 0) => {
+    if (depth > 1) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(rootDir);
+    } catch {
+      return;
+    }
+    for (const name of entries) {
+      const full = path.join(rootDir, name);
+      try {
+        const st = fs.lstatSync(full);
+        if (st.isSymbolicLink()) {
+          if (!fs.existsSync(full) || !fs.existsSync(path.join(full, 'package.json'))) {
+            fs.unlinkSync(full);
+          }
+        } else if (st.isDirectory() && name.startsWith('@')) {
+          pruneBrokenLinks(full, depth + 1);
+        }
+      } catch {}
+    }
+  };
+  pruneBrokenLinks(nextNodeModules);
+
   for (const hashedName of hashedNames) {
     const parsed = TURBOPACK_HASH_RE.exec(hashedName);
     if (!parsed) continue;
     const basePkg = parsed[1];
     const directPkgDir = path.join(dir, 'node_modules', basePkg);
-    const targetDir = fs.existsSync(directPkgDir)
+    const rawTarget = fs.existsSync(path.join(directPkgDir, 'package.json'))
       ? directPkgDir
       : pnpmPackageMap.get(basePkg) || null;
-    if (!targetDir || !fs.existsSync(targetDir)) continue;
+    if (!rawTarget || !fs.existsSync(rawTarget)) continue;
+
+    let resolvedTarget = rawTarget;
+    try {
+      resolvedTarget = fs.realpathSync(rawTarget);
+    } catch {}
 
     const linkPath = path.join(nextNodeModules, hashedName);
-    if (fs.existsSync(linkPath)) continue;
+    // Only keep an existing link when it resolves cleanly to the exact active package target.
+    // A dangling symlink (e.g. after pnpm upgrades pg@8.22 -> pg@8.23) fails existsSync()
+    // yet still causes symlinkSync() to throw EEXIST unless explicitly unlinked first.
+    try {
+      const existingStat = fs.lstatSync(linkPath);
+      if (
+        fs.existsSync(path.join(linkPath, 'package.json')) &&
+        fs.realpathSync(linkPath) === resolvedTarget
+      ) {
+        continue;
+      }
+      if (existingStat.isSymbolicLink() || existingStat.isFile()) {
+        fs.unlinkSync(linkPath);
+      } else {
+        fs.rmSync(linkPath, { recursive: true, force: true });
+      }
+    } catch {}
 
     try {
       fs.mkdirSync(path.dirname(linkPath), { recursive: true });
-      fs.symlinkSync(targetDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
-    } catch {
+      fs.symlinkSync(resolvedTarget, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (linkErr) {
       try {
-        fs.cpSync(targetDir, linkPath, { recursive: true });
-      } catch {}
+        fs.rmSync(linkPath, { recursive: true, force: true });
+        fs.cpSync(resolvedTarget, linkPath, { recursive: true });
+      } catch (cpErr) {
+        console.warn(
+          `[MovieFlix] Failed to link Turbopack external ${hashedName}:`,
+          (cpErr && cpErr.message) || (linkErr && linkErr.message) || linkErr,
+        );
+      }
     }
   }
 }
 
-ensureTurbopackExternalLinks();
+// 2b. Zero-disk in-memory ESM + CJS resolver hook (Node 22.15+ / 24+)
+// Intercepts Turbopack hashed externals (e.g. `await import('pg-4c0d8067d674414d')`)
+// directly in RAM without writing symlinks to `.next/node_modules/`, so the server
+// still boots and resolves `pg`, `@prisma/client`, `pino`, and `sharp` even if the
+// host filesystem is temporarily read-only or reports ENOSPC.
+const rootPackageJsonUrl = pathToFileURL(path.join(dir, 'package.json')).href;
+
+function installInMemoryTurbopackResolverHook() {
+  if (typeof Module.registerHooks !== 'function') return false;
+  Module.registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (typeof specifier === 'string') {
+        const hashMatch = TURBOPACK_HASH_RE.exec(specifier);
+        if (hashMatch) {
+          const basePkg = hashMatch[1];
+          const subPath = hashMatch[2] || '';
+          const stripped = basePkg + subPath;
+          try {
+            return nextResolve(stripped, { ...context, parentURL: rootPackageJsonUrl });
+          } catch {}
+
+          const mappedPkg = pnpmPackageMap.get(basePkg);
+          if (mappedPkg) {
+            const parentDir = basePkg.startsWith('@')
+              ? path.dirname(path.dirname(mappedPkg))
+              : path.dirname(mappedPkg);
+            const mappedParentUrl = pathToFileURL(path.join(parentDir, 'package.json')).href;
+            try {
+              return nextResolve(stripped, { ...context, parentURL: mappedParentUrl });
+            } catch {}
+            if (subPath) {
+              try {
+                const candidate = path.join(mappedPkg, subPath.replace(/^\/+/, ''));
+                return nextResolve(pathToFileURL(candidate).href, context);
+              } catch {}
+            }
+          }
+        }
+      }
+
+      try {
+        return nextResolve(specifier, context);
+      } catch (err) {
+        if (
+          typeof specifier === 'string' &&
+          !specifier.startsWith('.') &&
+          !specifier.startsWith('/') &&
+          !specifier.startsWith('file:') &&
+          !specifier.startsWith('node:')
+        ) {
+          const parts = specifier.split('/');
+          const pkgName = specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+          const mappedPkg = pnpmPackageMap.get(pkgName);
+          if (mappedPkg) {
+            const parentDir = pkgName.startsWith('@')
+              ? path.dirname(path.dirname(mappedPkg))
+              : path.dirname(mappedPkg);
+            const mappedParentUrl = pathToFileURL(path.join(parentDir, 'package.json')).href;
+            try {
+              return nextResolve(specifier, { ...context, parentURL: mappedParentUrl });
+            } catch {}
+          }
+        }
+        throw err;
+      }
+    },
+  });
+  return true;
+}
+
+const hasInMemoryResolverHook = installInMemoryTurbopackResolverHook();
+
+// Fallback for legacy Node < 22.15 without Module.registerHooks: create disk symlinks
+if (!hasInMemoryResolverHook) {
+  ensureTurbopackExternalLinks();
+}
 
 const origResolve = Module._resolveFilename;
 Module._resolveFilename = function (request, parent, isMain, options) {
@@ -329,8 +501,13 @@ function installPublicCacheHeaderHook() {
             this.setHeader(name, value);
           };
           this.statusCode = 503;
-          setOverloadHdr('Retry-After', '10');
+          const retryAfter = String(
+            overloadCtx.retryAfterSec || (isDatabaseCircuitOpen() ? 15 : 10),
+          );
+          setOverloadHdr('Retry-After', retryAfter);
           setOverloadHdr('Cache-Control', 'no-store');
+          setOverloadHdr('CDN-Cache-Control', 'no-store');
+          setOverloadHdr('Cloudflare-CDN-Cache-Control', 'no-store');
           nextArgs = Array.from(arguments);
           if (typeof nextArgs[0] === 'number') {
             nextArgs[0] = 503;
@@ -344,7 +521,7 @@ function installPublicCacheHeaderHook() {
           return origWriteHead.apply(this, nextArgs);
         }
       }
-      if (req && code === 200 && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (req && (req.method === 'GET' || req.method === 'HEAD')) {
         const rawUrl = req.url || '/';
         const qIndex = rawUrl.indexOf('?');
         const pathname = (qIndex >= 0 ? rawUrl.slice(0, qIndex) : rawUrl).replace(/\/{2,}/g, '/');
@@ -354,13 +531,47 @@ function installPublicCacheHeaderHook() {
           Boolean(req.headers['next-router-prefetch']) ||
           Boolean(req.headers['next-router-segment-prefetch']) ||
           /(?:^|&)_rsc=/.test(search);
-        const cookieHeader = req.headers['cookie'] || '';
-        const hasAuthCookie =
-          cookieHeader.includes('trailer-movie.session_token') ||
-          cookieHeader.includes('better-auth.session_token');
-        const hasAuthHeader = Boolean(req.headers['authorization']);
 
-        if (!isRsc && !hasAuthCookie && !hasAuthHeader) {
+        if (isRsc) {
+          // Never allow Cloudflare or intermediary proxies to cache ANY RSC Flight response
+          // (200 text/x-component OR 307 ?_rsc redirect) under a public HTML URL
+          // (Cloudflare ignores `Vary: RSC`).
+          const hdrArgIndex =
+            typeof statusMessage === 'object' && statusMessage !== null
+              ? 1
+              : typeof headers === 'object' && headers !== null
+                ? 2
+                : -1;
+          const rawHdrArg = hdrArgIndex === 1 ? statusMessage : hdrArgIndex === 2 ? headers : null;
+          if (!Array.isArray(rawHdrArg)) {
+            const hdrObj = rawHdrArg ? { ...rawHdrArg } : null;
+            const setRscHdr = (name, value) => {
+              if (hdrObj) {
+                for (const k of Object.keys(hdrObj)) {
+                  if (k.toLowerCase() === name.toLowerCase()) delete hdrObj[k];
+                }
+              }
+              this.setHeader(name, value);
+            };
+            setRscHdr('Cache-Control', 'private, no-store');
+            setRscHdr('CDN-Cache-Control', 'no-store');
+            setRscHdr('Cloudflare-CDN-Cache-Control', 'no-store');
+            if (hdrObj && hdrArgIndex >= 0) {
+              nextArgs = Array.from(arguments);
+              nextArgs[hdrArgIndex] = hdrObj;
+            }
+          }
+          return origWriteHead.apply(this, nextArgs);
+        }
+
+        if (code === 200) {
+          const cookieHeader = req.headers['cookie'] || '';
+          const hasAuthCookie =
+            cookieHeader.includes('trailer-movie.session_token') ||
+            cookieHeader.includes('better-auth.session_token');
+          const hasAuthHeader = Boolean(req.headers['authorization']);
+
+          if (!hasAuthCookie && !hasAuthHeader) {
           const policy = getPublicCachePolicy(pathname);
           if (policy) {
             const hdrArgIndex =
@@ -430,6 +641,7 @@ function installPublicCacheHeaderHook() {
               }
             }
           }
+        }
         }
       }
     } catch {}
@@ -514,6 +726,19 @@ function scheduleSitemapWarmup(port) {
   };
 
   const runWarmup = async (forceRefresh = false) => {
+    if (isDatabaseCircuitOpen()) {
+      console.warn('[MovieFlix] Background sitemap warmup deferred: PostgreSQL circuit breaker open');
+      if (forceRefresh) {
+        scheduleDeferredForce(60_000);
+      } else if (!bootRetryScheduled) {
+        bootRetryScheduled = true;
+        setTimeout(() => {
+          bootRetryScheduled = false;
+          void runWarmup(false);
+        }, 60_000).unref();
+      }
+      return;
+    }
     if (warmupRunning) {
       if (forceRefresh) pendingForceRefresh = true;
       return;
@@ -543,7 +768,7 @@ function scheduleSitemapWarmup(port) {
           return false;
         }
       });
-      const newestMovieShard = movieShards[movieShards.length - 1]?.loc || '';
+      const hottestMovieShard = movieShards[0]?.loc || '';
       const recentCutoffMs = Date.now() - 6 * 3600 * 1000;
 
       let hotShardsAttempted = 0;
@@ -558,13 +783,13 @@ function scheduleSitemapWarmup(port) {
             MOVIE_SHARD_PATH_RE.test(parsed.pathname) &&
             Number.isFinite(lastModMs) &&
             lastModMs >= recentCutoffMs;
-          // Force-refresh /sitemaps/core, the newest movie shard, and any movie shard
-          // whose <lastmod> shows newly published/updated films within the last 6 hours.
-          // Unchanged movie shards and people-* shards keep their 6-hour disk snapshot.
+          // Force-refresh /sitemaps/fresh, /sitemaps/core, /sitemaps/guides, /sitemaps/movies-0
+          // (popularity-ordered hottest shard), and any movie shard modified in the last 6h.
           isHotShard =
+            parsed.pathname === '/sitemaps/fresh' ||
             parsed.pathname === '/sitemaps/core' ||
             parsed.pathname === '/sitemaps/guides' ||
-            entry.loc === newestMovieShard ||
+            entry.loc === hottestMovieShard ||
             modifiedRecently;
           if (isHotShard) hotShardsAttempted += 1;
           await fetchLocalText(
@@ -631,6 +856,7 @@ function scheduleSitemapWarmup(port) {
       '/feed.xml',
     ];
     for (const p of corePaths) {
+      if (isDatabaseCircuitOpen()) break;
       try {
         await fetchLocalText(port, p, hostHeader, originToken, '', true);
         await new Promise((r) => setTimeout(r, 800));
@@ -730,6 +956,7 @@ function scheduleSitemapWarmup(port) {
 
   const runAutoImportSchedulerTick = async () => {
     if (process.env.ENABLE_AUTO_DAILY_IMPORT !== 'true' || !revalidationSecret) return;
+    if (isDatabaseCircuitOpen()) return;
     if (autoImportTickBusy) return;
     autoImportTickBusy = true;
     try {

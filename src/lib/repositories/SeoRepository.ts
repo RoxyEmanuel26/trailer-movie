@@ -256,6 +256,7 @@ export class SeoRepository {
         backdropUrl: string | null;
         releaseDate: Date | null;
         updatedAt: Date;
+        adult: boolean;
         youtubeTrailerId: string | null;
         images: Array<{ imageUrl: string }>;
         trailers: Array<{
@@ -263,6 +264,7 @@ export class SeoRepository {
           title: string | null;
           thumbnailUrl: string | null;
           publishedDate: Date | null;
+          durationSeconds: number | null;
         }>;
       }
     >();
@@ -280,6 +282,7 @@ export class SeoRepository {
           backdropUrl: true,
           releaseDate: true,
           updatedAt: true,
+          adult: true,
           youtubeTrailerId: true,
           images: {
             where: { imageType: 'BACKDROP' },
@@ -291,7 +294,13 @@ export class SeoRepository {
             where: { status: 'ACTIVE', sourceType: 'YOUTUBE' },
             orderBy: [{ isPrimary: 'desc' }, { publishedDate: 'desc' }],
             take: 1,
-            select: { sourceId: true, title: true, thumbnailUrl: true, publishedDate: true },
+            select: {
+              sourceId: true,
+              title: true,
+              thumbnailUrl: true,
+              publishedDate: true,
+              durationSeconds: true,
+            },
           },
         },
       });
@@ -301,6 +310,105 @@ export class SeoRepository {
     }
 
     return orderedIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+  }
+
+  /**
+   * High-velocity fresh movie list for `/sitemaps/fresh` (<= 220 URLs).
+   * Combines live TMDB trending, next-120-day upcoming trailers (even with voteCount=0),
+   * and newest updated quality-ready releases so Googlebot discovers breaking trailers in hours.
+   */
+  static async listFreshMoviesForSitemap(limit = 220, db: DbClient = prisma) {
+    const safeLimit = Math.min(250, Math.max(20, Math.floor(limit)));
+    const [excluded, trendingMap] = await Promise.all([
+      this.sitemapExcludedIds('Movie', db),
+      getTmdbTrendingRankMap().catch(() => new Map<number, number>()),
+    ]);
+    const trendingTmdbIds = [...trendingMap.keys()].slice(0, 60);
+    const now = new Date();
+    const horizon120d = new Date(now.getTime() + 120 * 24 * 3_600_000);
+
+    const movieSelect = {
+      id: true,
+      tmdbId: true,
+      slug: true,
+      title: true,
+      synopsis: true,
+      posterUrl: true,
+      backdropUrl: true,
+      releaseDate: true,
+      updatedAt: true,
+      adult: true,
+      youtubeTrailerId: true,
+      images: {
+        where: { imageType: 'BACKDROP' as const },
+        orderBy: [{ voteAverage: 'desc' as const }, { sortOrder: 'asc' as const }],
+        take: 2,
+        select: { imageUrl: true },
+      },
+      trailers: {
+        where: { status: 'ACTIVE' as const, sourceType: 'YOUTUBE' as const },
+        orderBy: [{ isPrimary: 'desc' as const }, { publishedDate: 'desc' as const }],
+        take: 1,
+        select: {
+          sourceId: true,
+          title: true,
+          thumbnailUrl: true,
+          publishedDate: true,
+          durationSeconds: true,
+        },
+      },
+    } satisfies Prisma.MovieSelect;
+
+    const baseWhere: Prisma.MovieWhereInput = {
+      status: 'PUBLISHED',
+      deletedAt: null,
+      importQualityStatus: 'READY',
+      ...(excluded.length ? { id: { notIn: excluded } } : {}),
+    };
+
+    const [trendingMovies, upcomingMovies, recentReleases] = await Promise.all([
+      trendingTmdbIds.length > 0
+        ? db.movie.findMany({
+            where: { ...baseWhere, tmdbId: { in: trendingTmdbIds } },
+            select: movieSelect,
+          })
+        : Promise.resolve([]),
+      db.movie.findMany({
+        where: {
+          ...baseWhere,
+          releaseDate: { gt: now, lte: horizon120d },
+          youtubeTrailerId: { not: null },
+        },
+        select: movieSelect,
+        orderBy: [{ popularity: 'desc' }, { releaseDate: 'asc' }],
+        take: 150,
+      }),
+      db.movie.findMany({
+        where: {
+          ...baseWhere,
+          releaseDate: { not: null, lte: now },
+          youtubeTrailerId: { not: null },
+          OR: [{ voteCount: { gte: 10 } }, { popularity: { gte: 10 } }],
+        },
+        select: movieSelect,
+        orderBy: [{ releaseDate: 'desc' }, { popularity: 'desc' }],
+        take: 60,
+      }),
+    ]);
+
+    const sortedTrending = [...trendingMovies].sort(
+      (a, b) =>
+        (trendingMap.get(a.tmdbId ?? -1) ?? 999) - (trendingMap.get(b.tmdbId ?? -1) ?? 999),
+    );
+    const seen = new Set<string>();
+    const merged: typeof upcomingMovies = [];
+    for (const movie of [...sortedTrending, ...upcomingMovies, ...recentReleases]) {
+      if (seen.has(movie.id)) continue;
+      seen.add(movie.id);
+      merged.push(movie);
+      if (merged.length >= safeLimit) break;
+    }
+    return merged;
   }
 
   static async getCoreSitemapData(db: DbClient = prisma) {

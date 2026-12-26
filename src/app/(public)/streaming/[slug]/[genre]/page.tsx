@@ -140,11 +140,15 @@ export default async function StreamingGenrePage({ params, searchParams }: PageP
     ...siblingLinks,
   ];
 
+  const topNames = movies.slice(0, 3).map((m) => m.title).join(', ');
+  const quickAnswer = `MovieFlix tracks ${total.toLocaleString('en-US')} ${genre.name.toLowerCase()} movies on ${streaming.label}${topNames ? `, led by ${topNames}` : ''}. Open any title to preview its official YouTube trailer and verify regional availability.`;
+
   return (
     <CatalogPage
       eyebrow={`${streaming.label} · ${genre.name} guide`}
       title={guide.heading}
       description={guide.intro}
+      quickAnswer={quickAnswer}
       path={`/streaming/${streaming.slug}/${genre.slug}`}
       movies={movies}
       totalMovies={total}

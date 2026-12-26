@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { SeoService } from '@/lib/services/SeoService';
 import { serializeSitemap, sitemapUnavailableResponse, xmlResponse } from '@/lib/sitemap-xml';
 import {
+  FRESH_SITEMAP_SHARD_MAX_AGE_MS,
   generateSitemapWithFallback,
   readSitemapSnapshot,
   sitemapSnapshotKey,
@@ -30,11 +31,29 @@ function rethrowNotFound(error: unknown) {
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!/^(?:core|guides|(?:movies|movies-like|people)-(?:0|[1-9]\d*))$/.test(id)) notFound();
+  if (!/^(?:fresh|core|guides|(?:movies|movies-like|people)-(?:0|[1-9]\d*))$/.test(id)) notFound();
   // Version snapshots when eligibility or shard boundaries change, without
   // changing the public sitemap URLs or serving old overlapping shards.
   const snapshotKey = sitemapSnapshotKey(id);
   const forceRefresh = hasValidRevalidationSecret(request);
+
+  if (id === 'fresh') {
+    try {
+      const freshSnapshot = forceRefresh
+        ? null
+        : await readSitemapSnapshot(snapshotKey, FRESH_SITEMAP_SHARD_MAX_AGE_MS);
+      if (freshSnapshot) return xmlResponse(freshSnapshot);
+      const result = await generateSitemapWithFallback(
+        snapshotKey,
+        async () => serializeSitemap(await SeoService.generateFreshSitemapData()),
+        FRESH_SITEMAP_SHARD_MAX_AGE_MS,
+      );
+      return xmlResponse(result.xml, { stale: result.stale, noStore: forceRefresh });
+    } catch (error) {
+      console.error('Fresh sitemap generation failed and no snapshot is available', error);
+      return sitemapUnavailableResponse();
+    }
+  }
 
   if (id === 'core') {
     try {

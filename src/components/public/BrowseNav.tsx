@@ -389,8 +389,8 @@ export function BrowseNav({
                 { href: '/streaming/netflix/in/uk', label: 'Netflix UK' },
                 { href: '/streaming/prime-video/in/uk', label: 'Prime Video UK' },
                 { href: '/streaming/disney-plus/in/us', label: 'Disney+ US' },
-                { href: '/streaming/netflix/in/japan', label: 'Netflix Japan' },
-                { href: '/streaming/netflix/in/south-korea', label: 'Netflix Korea' },
+                { href: '/streaming/netflix/new', label: 'New on Netflix' },
+                { href: '/streaming/ad-supported', label: 'Ad-Supported Legal' },
               ].map((item) => (
                 <Link
                   key={item.href}
@@ -472,18 +472,18 @@ export function BrowseNav({
             </div>
             <div className="grid grid-cols-3 gap-0.5">
               {[
+                { href: '/trailers', label: 'Official Trailers' },
+                { href: '/directors', label: 'Top Directors' },
                 { href: '/collections', label: 'Franchises in Order' },
                 { href: '/stats', label: 'Cinema Data Report' },
                 { href: '/movies/under-90-minutes', label: 'Under 90 Minutes' },
                 { href: '/movies/under-2-hours', label: 'Under 2 Hours' },
+                { href: '/movies/over-150-minutes', label: 'Epics (2.5h+)' },
                 { href: '/movies/pg-13', label: 'Best PG-13 Movies' },
+                { href: '/movies/r-rated', label: 'Best R-Rated' },
                 { href: '/movies/family-friendly', label: 'Family (G & PG)' },
-                { href: '/theme/halloween', label: 'Halloween Movies' },
-                { href: '/theme/christmas', label: 'Christmas Movies' },
+                { href: '/theme/post-credits-scenes', label: 'Post-Credits Scenes' },
                 { href: '/theme/time-travel', label: 'Time Travel' },
-                { href: '/theme/based-on-true-story', label: 'True Stories' },
-                { href: '/theme/plot-twist', label: 'Plot Twist' },
-                { href: '/theme/anime', label: 'Anime Movies' },
               ].map((item) => (
                 <Link
                   key={item.href}

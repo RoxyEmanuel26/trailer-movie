@@ -1,4 +1,4 @@
-import { matchStreamingCatalogSlug } from './streaming-catalog';
+import { matchStreamingCatalogSlug, normalizeProviderName } from './streaming-catalog';
 import { getTier1CountryByCode } from './tier1-geo';
 
 export interface MovieFaqItem {
@@ -44,31 +44,7 @@ export interface MatchedStreamingPlatformLink {
 }
 
 function normalizeProviderLabel(rawName: string): string {
-  const norm = rawName.trim();
-  if (/^netflix/i.test(norm)) return 'Netflix';
-  if (/mx player/i.test(norm)) return 'Amazon MX Player';
-  if (/amazon|prime video/i.test(norm)) return 'Prime Video';
-  if (/apple/i.test(norm)) return 'Apple TV';
-  if (/disney/i.test(norm)) return 'Disney+';
-  if (/google/i.test(norm)) return 'Google Play';
-  if (/youtube/i.test(norm)) return 'YouTube';
-  if (/hbo|^max$/i.test(norm) && !/maxdome/i.test(norm)) return 'Max';
-  if (/hulu/i.test(norm)) return 'Hulu';
-  if (/paramount/i.test(norm)) return 'Paramount+';
-  if (/peacock/i.test(norm)) return 'Peacock';
-  if (/fandango|vudu/i.test(norm)) return 'Fandango at Home';
-  if (/rakuten/i.test(norm)) return 'Rakuten TV';
-  if (/^sky/i.test(norm)) return 'Sky';
-  if (/canal/i.test(norm)) return 'CANAL+';
-  if (/hoopla/i.test(norm)) return 'Hoopla';
-  if (/vidio/i.test(norm)) return 'Vidio';
-  if (/catchplay/i.test(norm)) return 'Catchplay+';
-  if (/viu/i.test(norm)) return 'Viu';
-  if (/tubi/i.test(norm)) return 'Tubi';
-  if (/plex/i.test(norm)) return 'Plex';
-  if (/mubi/i.test(norm)) return 'MUBI';
-  if (/crunchyroll/i.test(norm)) return 'Crunchyroll';
-  return norm;
+  return normalizeProviderName(rawName);
 }
 
 export function extractUniqueProviders(
@@ -135,7 +111,7 @@ export function buildRegionalStreamingSummary(
     accessType?: string | null;
     provider?: { name?: string | null } | null;
   }> | null,
-  priorityCountries: readonly string[] = ['US', 'GB', 'CA', 'AU'],
+  priorityCountries: readonly string[] = ['US', 'GB', 'CA', 'AU', 'DE', 'JP'],
 ): RegionalStreamingSummaryRow[] {
   if (!Array.isArray(links) || links.length === 0) return [];
 

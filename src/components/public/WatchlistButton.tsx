@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import { Bookmark, BookmarkCheck } from 'lucide-react';
-import { toast } from 'sonner';
 import {
   readLocalWatchlist,
   toggleWatchlistEntry,
@@ -46,11 +45,15 @@ export function WatchlistButton({
   const handleToggle = () => {
     const result = toggleWatchlistEntry(movie);
     setSaved(result.saved);
-    if (result.saved) {
-      toast.success(`Saved "${movie.title}" to your Watchlist`);
-    } else {
-      toast.info(`Removed "${movie.title}" from your Watchlist`);
-    }
+    void import('sonner')
+      .then(({ toast }) => {
+        if (result.saved) {
+          toast.success(`Saved "${movie.title}" to your Watchlist`);
+        } else {
+          toast.info(`Removed "${movie.title}" from your Watchlist`);
+        }
+      })
+      .catch(() => {});
   };
 
   if (variant === 'compact') {

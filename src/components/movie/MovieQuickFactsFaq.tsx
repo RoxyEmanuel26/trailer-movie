@@ -67,10 +67,14 @@ export function MovieQuickAnswerBox({
           <h2 id="quick-facts-heading">{movieTitle}: Quick facts &amp; availability</h2>
         </div>
         {postCreditsLabel ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+          <Link
+            href="/theme/post-credits-scenes"
+            prefetch={false}
+            className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary transition hover:border-primary hover:bg-primary/18"
+          >
             <Film className="h-3 w-3" aria-hidden="true" />
             <span>{postCreditsLabel}</span>
-          </span>
+          </Link>
         ) : null}
       </div>
 

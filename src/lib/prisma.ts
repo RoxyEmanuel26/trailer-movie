@@ -4,6 +4,12 @@ import { PrismaNeon } from '@prisma/adapter-neon';
 import { PrismaPg } from '@prisma/adapter-pg';
 import WebSocket from 'ws';
 import { databaseConnectionTimeout } from './db-connection-settings';
+import { isDatabaseUnavailableError } from './database-errors';
+import {
+  logDatabaseErrorThrottled,
+  recordDatabaseUnavailableError,
+  wrapDriverAdapterWithCircuitBreaker,
+} from './db-circuit-breaker';
 
 // Neon needs a WebSocket implementation in bare Node.js processes such as tsx scripts.
 neonConfig.webSocketConstructor = WebSocket;
@@ -69,28 +75,60 @@ function postgresAdapter() {
       ? configuredStmtTimeout
       : 30_000;
 
-  return new PrismaPg({
-    connectionString,
-    max,
-    // Public reads can fall back to a catalog snapshot; do not hold a request
-    // for 30 seconds merely waiting for a pool slot under import load.
-    connectionTimeoutMillis: databaseConnectionTimeout(process.env.DB_CONNECTION_TIMEOUT_MS),
-    idleTimeoutMillis: 15_000,
-    ...(statementTimeout > 0 ? { statement_timeout: statementTimeout } : {}),
-    keepAlive: true,
-    keepAliveInitialDelayMillis: 10_000,
-  });
+  return wrapDriverAdapterWithCircuitBreaker(
+    new PrismaPg(
+      {
+        connectionString,
+        max,
+        // Public reads can fall back to a catalog snapshot; do not hold a request
+        // for 30 seconds merely waiting for a pool slot under import load.
+        connectionTimeoutMillis: databaseConnectionTimeout(process.env.DB_CONNECTION_TIMEOUT_MS),
+        idleTimeoutMillis: 15_000,
+        ...(statementTimeout > 0 ? { statement_timeout: statementTimeout } : {}),
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10_000,
+      },
+      {
+        onPoolError: (err: Error) => {
+          if (isDatabaseUnavailableError(err)) {
+            recordDatabaseUnavailableError(err, false);
+          } else {
+            logDatabaseErrorThrottled(err.message, err);
+          }
+        },
+        onConnectionError: (err: Error) => {
+          if (isDatabaseUnavailableError(err)) {
+            recordDatabaseUnavailableError(err, false);
+          } else {
+            logDatabaseErrorThrottled(err.message, err);
+          }
+        },
+      },
+    ),
+  );
 }
 
-function createPrismaClient() {
+function createPrismaClient(): PrismaClient {
   const connectionString = getEffectiveDatabaseUrl();
   const adapter = driver === 'pg'
     ? postgresAdapter()
-    : new PrismaNeon({ connectionString });
-  return new PrismaClient({
+    : wrapDriverAdapterWithCircuitBreaker(new PrismaNeon({ connectionString }));
+  const client = new PrismaClient({
     adapter,
-    log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
+    log: [
+      { emit: 'event', level: 'error' },
+      { emit: 'event', level: 'warn' },
+    ],
   });
+  client.$on('error', (event) => {
+    logDatabaseErrorThrottled(event.message);
+  });
+  if (process.env.NODE_ENV === 'development') {
+    client.$on('warn', (event) => {
+      console.warn('[prisma:warn]', event.message);
+    });
+  }
+  return client as unknown as PrismaClient;
 }
 
 export const prisma = globalForPrisma.prisma ?? createPrismaClient();

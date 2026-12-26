@@ -19,6 +19,7 @@ import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-c
 import { moviePath } from '@/lib/public-routes';
 import { buildFranchiseWatchGuide, cleanFranchiseName } from '@/lib/franchise-guides';
 import { buildFaqJsonLd } from '@/lib/movie-aeo';
+import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
 
 type SortMode = 'order' | 'latest' | 'top-rated';
 
@@ -71,7 +72,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
       }),
       CollectionService.listChronologicalMovies(collection.id),
     ]);
-    if (isPageOutOfRange(page, total, 24)) notFound();
+    if (total === 0 || isPageOutOfRange(page, total, 24)) notFound();
     const guide = buildFranchiseWatchGuide({
       title: collection.title,
       description: collection.description,
@@ -122,7 +123,7 @@ export default async function CollectionPage({ params, searchParams }: PageProps
       CollectionService.listChronologicalMovies(collection.id),
       CollectionService.listActiveFranchiseGuides(1, 8).catch(() => ({ items: [], total: 0 })),
     ]);
-  if (isPageOutOfRange(currentPage, totalMovies, itemsPerPage)) notFound();
+  if (totalMovies === 0 || isPageOutOfRange(currentPage, totalMovies, itemsPerPage)) notFound();
   const siblingFranchises = siblingFranchisesResult.items
     .filter((entry) => entry.slug !== collection.slug)
     .slice(0, 6);
@@ -159,7 +160,10 @@ export default async function CollectionPage({ params, searchParams }: PageProps
   ];
   const pageTitle = currentPage > 1 ? `${guide.heading} — Page ${currentPage}` : guide.heading;
   const listId = `${canonicalFullUrl}#movies`;
-  const faqNode = currentPage === 1 && guide.faqs.length > 0 ? buildFaqJsonLd(canonicalFullUrl, guide.faqs) : null;
+  const faqNode =
+    currentPage === 1 && movies.length > 0 && guide.faqs.length > 0
+      ? buildFaqJsonLd(canonicalFullUrl, guide.faqs)
+      : null;
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -176,7 +180,7 @@ export default async function CollectionPage({ params, searchParams }: PageProps
         publisher: { '@id': organizationSchemaId() },
         breadcrumb: { '@id': breadcrumbId },
         mainEntity: { '@id': listId },
-        speakable: buildSpeakableJsonLd(),
+        ...(currentPage === 1 ? { speakable: buildSpeakableJsonLd() } : {}),
       },
       {
         '@type': 'BreadcrumbList',
@@ -204,15 +208,13 @@ export default async function CollectionPage({ params, searchParams }: PageProps
             : undefined;
           return {
             '@type': 'ListItem',
-            position: (currentPage - 1) * itemsPerPage + index + 1,
-            url: movieUrl,
-            name: movie.title,
+            position: index + 1,
             item: {
               '@type': 'Movie',
               name: movie.title,
               url: movieUrl,
               ...(datePublished ? { datePublished } : {}),
-              ...(movie.posterUrl ? { image: movie.posterUrl } : {}),
+              ...(movie.posterUrl ? { image: getTmdbImageUrl(movie.posterUrl, 780) } : {}),
             },
           };
         }),
@@ -232,7 +234,8 @@ export default async function CollectionPage({ params, searchParams }: PageProps
             src={heroImage}
             alt={`${guide.franchiseName} movies watch order`}
             fill
-            priority
+            preload
+            fetchPriority="high"
             sizes="100vw"
             className="object-cover opacity-50"
           />
@@ -362,6 +365,7 @@ export default async function CollectionPage({ params, searchParams }: PageProps
 
         {movies.length > 0 ? (
           <>
+            <h2 className="sr-only">{guide.franchiseName} movies list</h2>
             <div className="mb-10 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:mb-12 lg:grid-cols-6 lg:gap-y-8">
               {movies.map((movie, index) => {
                 const position = (currentPage - 1) * itemsPerPage + index + 1;
@@ -369,7 +373,7 @@ export default async function CollectionPage({ params, searchParams }: PageProps
                   <MovieCard
                     key={movie.id}
                     movie={movie}
-                    headingLevel="h2"
+                    headingLevel="h3"
                     badge={`#${position}`}
                   />
                 );
@@ -377,6 +381,9 @@ export default async function CollectionPage({ params, searchParams }: PageProps
             </div>
 
             <Pagination
+              basePath={basePath}
+              query={sortMode !== 'order' ? { sort: sortMode } : undefined}
+              nofollowDeepPages
               currentPage={currentPage}
               itemsPerPage={itemsPerPage}
               totalItems={totalMovies}

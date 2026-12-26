@@ -90,15 +90,20 @@ export default async function MoviesPage({ searchParams }: Props) {
     />
   );
 
+  const topSample = data.slice(0, 3).map((m) => m.title).join(', ');
+  const quickAnswer = `MovieFlix indexes ${total.toLocaleString('en-US')} published films${topSample ? `, including ${topSample}` : ''}. Filter by newest releases, global popularity, or Bayesian top-rated scores, with official YouTube trailers and licensed regional streaming data on every movie page.`;
+
   return (
     <CatalogPage
       eyebrow="Movie archive"
       title="All movies"
       description="Browse the newest movie releases first, or switch to the most popular and top-rated titles in the catalog. Open any film for its official trailer, story, cast, audience score, and licensed streaming providers."
+      quickAnswer={quickAnswer}
       path="/movies"
       movies={data}
       totalMovies={total}
       currentPage={page}
+      paginationQuery={sort !== 'newest' ? { sort } : undefined}
       dateModified={dbLastModified ? dbLastModified.toISOString() : null}
       headerControls={headerControls}
       showSummaryTable

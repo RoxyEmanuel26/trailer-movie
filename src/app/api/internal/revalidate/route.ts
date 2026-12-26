@@ -57,6 +57,12 @@ export async function POST(request: NextRequest) {
     // have a one-hour ISR TTL; requested detail paths may still be targeted.
     invalidate('/movies', 'layout');
     invalidate('/upcoming', 'layout');
+    invalidate('/in-theaters');
+    invalidate('/stats');
+    invalidate('/trailers', 'layout');
+    invalidate('/directors');
+    invalidate('/box-office', 'layout');
+    invalidate('/best-movies', 'layout');
     invalidate('/collections');
     invalidate('/studios');
     invalidate('/themes');

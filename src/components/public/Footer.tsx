@@ -45,6 +45,15 @@ export async function Footer() {
             </li>
             <li>
               <Link
+                href="/trailers"
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                Official Movie Trailers
+              </Link>
+            </li>
+            <li>
+              <Link
                 href="/in-theaters"
                 prefetch={false}
                 className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
@@ -145,11 +154,56 @@ export async function Footer() {
             </li>
             <li>
               <Link
+                href="/movies/under-2-hours"
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                Movies Under 2 Hours
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/movies/over-150-minutes"
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                Epic Movies (2.5h+)
+              </Link>
+            </li>
+            <li>
+              <Link
                 href="/movies/pg-13"
                 prefetch={false}
                 className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
-                PG-13 &amp; Family Guides
+                PG-13 Movies
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/movies/r-rated"
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                R-Rated Movies
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/movies/family-friendly"
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                Family Movies (G &amp; PG)
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/directors"
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                Top Film Directors
               </Link>
             </li>
             <li>
@@ -273,6 +327,33 @@ export async function Footer() {
                 className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
               >
                 Korean thriller movies
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/streaming/ad-supported"
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                Ad-Supported Legal Streaming
+              </Link>
+            </li>
+            <li>
+              <Link
+                href={`/box-office/${currentYear}`}
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                {currentYear} Worldwide Box Office
+              </Link>
+            </li>
+            <li>
+              <Link
+                href={`/best-movies/${currentYear}`}
+                prefetch={false}
+                className="flex min-h-9 items-center hover:text-foreground md:min-h-10"
+              >
+                Best Movies of {currentYear}
               </Link>
             </li>
             <li>

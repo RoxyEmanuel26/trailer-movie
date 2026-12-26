@@ -20,6 +20,23 @@ type PublicPersonLookupResult =
 const publicPersonCache = createMemoryCache<PublicPersonLookupResult>({
   maxEntries: 1500,
   ttlMs: 30 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
+});
+
+const collaboratorCache = createMemoryCache<
+  Awaited<ReturnType<typeof PersonRepository.findFrequentCollaborators>>
+>({
+  maxEntries: 1000,
+  ttlMs: 6 * 3_600_000,
+  staleOnErrorMs: 24 * 3_600_000,
+});
+
+const notableDirectorsCache = createMemoryCache<
+  Awaited<ReturnType<typeof PersonRepository.listNotableDirectors>>
+>({
+  maxEntries: 10,
+  ttlMs: 6 * 3_600_000,
+  staleOnErrorMs: 24 * 3_600_000,
 });
 
 export class PersonService {
@@ -45,5 +62,19 @@ export class PersonService {
         shouldRedirect: true as const,
       };
     })
+  );
+
+  static getFrequentCollaborators = cache(async (personId: string, limit = 6) =>
+    collaboratorCache
+      .getOrLoad(`${personId}:${limit}`, () =>
+        PersonRepository.findFrequentCollaborators(personId, limit),
+      )
+      .catch(() => []),
+  );
+
+  static listNotableDirectors = cache(async (limit = 48) =>
+    notableDirectorsCache.getOrLoad(`directors:${limit}`, () =>
+      PersonRepository.listNotableDirectors({ skip: 0, take: limit }),
+    ),
   );
 }

@@ -586,6 +586,72 @@ const NORMALIZED_NAME_TO_SLUG: Record<string, string> = {
   'mx player': 'mx-player',
 };
 
+/**
+ * Canonical provider-name normalizer shared across SSR AEO summaries (`movie-aeo.ts`)
+ * and client interactive widgets (`WatchProviders.tsx`), eliminating duplicate variants
+ * such as "Netflix Standard with Ads" or "Prime Video with ads".
+ */
+export function normalizeProviderName(rawName: string): string {
+  const norm = rawName.trim();
+  if (!norm) return '';
+  if (/^netflix/i.test(norm)) return 'Netflix';
+  if (/mx player/i.test(norm)) return 'Amazon MX Player';
+  if (/amazon|prime video/i.test(norm)) return 'Prime Video';
+  if (/apple/i.test(norm)) return 'Apple TV';
+  if (/disney/i.test(norm)) return 'Disney+';
+  if (/google/i.test(norm)) return 'Google Play';
+  if (/youtube/i.test(norm)) return 'YouTube';
+  if (/hbo|^max\b/i.test(norm) && !/maxdome/i.test(norm)) return 'Max';
+  if (/^hulu/i.test(norm)) return 'Hulu';
+  if (/sky|now tv/i.test(norm)) return 'Sky';
+  if (/canal/i.test(norm)) return 'CANAL+';
+  if (/^wow/i.test(norm)) return 'WOW';
+  if (/paramount/i.test(norm)) return 'Paramount+';
+  if (/peacock/i.test(norm)) return 'Peacock';
+  if (/shudder/i.test(norm)) return 'Shudder';
+  if (/bbc iplayer/i.test(norm)) return 'BBC iPlayer';
+  if (/^itvx|^itv\b/i.test(norm)) return 'ITVX';
+  if (/channel 4|all 4/i.test(norm)) return 'Channel 4';
+  if (/criterion/i.test(norm)) return 'Criterion Channel';
+  if (/amc\+|amc plus/i.test(norm)) return 'AMC+';
+  if (/mgm\+|mgm plus/i.test(norm)) return 'MGM+';
+  if (/roku channel/i.test(norm)) return 'The Roku Channel';
+  if (/kanopy/i.test(norm)) return 'Kanopy';
+  if (/hoopla/i.test(norm)) return 'Hoopla';
+  if (/fubo/i.test(norm)) return 'fuboTV';
+  if (/filmin/i.test(norm)) return 'Filmin';
+  if (/movistar/i.test(norm)) return 'Movistar Plus+';
+  if (/molotov/i.test(norm)) return 'Molotov TV';
+  if (/maxdome/i.test(norm)) return 'maxdome';
+  if (/viaplay/i.test(norm)) return 'Viaplay';
+  if (/u-next/i.test(norm)) return 'U-NEXT';
+  if (/^fod/i.test(norm)) return 'FOD';
+  if (/watcha/i.test(norm)) return 'Watcha';
+  if (/wavve/i.test(norm)) return 'wavve';
+  if (/tving/i.test(norm)) return 'TVING';
+  if (/^stan\b/i.test(norm)) return 'Stan';
+  if (/sbs on demand/i.test(norm)) return 'SBS On Demand';
+  if (/vidio/i.test(norm)) return 'Vidio';
+  if (/catchplay/i.test(norm)) return 'Catchplay+';
+  if (/viu/i.test(norm)) return 'Viu';
+  if (/bioskop/i.test(norm)) return 'Bioskop Online';
+  if (/plex/i.test(norm)) return 'Plex';
+  if (/mubi/i.test(norm)) return 'MUBI';
+  if (/rakuten/i.test(norm)) return 'Rakuten TV';
+  if (/vudu|fandango/i.test(norm)) return 'Fandango at Home';
+  if (/tubi/i.test(norm)) return 'Tubi';
+  if (/pluto/i.test(norm)) return 'Pluto TV';
+  if (/crunchyroll/i.test(norm)) return 'Crunchyroll';
+  if (/crave/i.test(norm)) return 'Crave';
+  if (/starz/i.test(norm)) return 'Starz';
+  return norm;
+}
+
 export function matchStreamingCatalogSlug(providerName: string): string | null {
-  return NORMALIZED_NAME_TO_SLUG[providerName.trim().toLowerCase()] || null;
+  const canonical = normalizeProviderName(providerName).toLowerCase();
+  return (
+    NORMALIZED_NAME_TO_SLUG[providerName.trim().toLowerCase()] ||
+    NORMALIZED_NAME_TO_SLUG[canonical] ||
+    null
+  );
 }

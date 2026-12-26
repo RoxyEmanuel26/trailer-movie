@@ -5,6 +5,7 @@ import { ArrowRight, CalendarClock, ChevronRight, Clapperboard, Flame, Play, Spa
 import { HomepageService } from '@/lib/services/HomepageService';
 import { HubVisualService } from '@/lib/services/HubVisualService';
 import { MovieService } from '@/lib/services/MovieService';
+import { CollectionService } from '@/lib/services/CollectionService';
 import { SeoService } from '@/lib/services/SeoService';
 import { SectionRenderer } from '@/components/public/SectionRenderer';
 import { MovieCard } from '@/components/public/MovieCard';
@@ -13,22 +14,32 @@ import { HomeBottomShowcase } from '@/components/public/HomeBottomShowcase';
 import { AdSlot } from '@/components/monetization/AdSlot';
 import { Button } from '@/components/ui/button';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { buildOrganizationJsonLd, buildSpeakableJsonLd } from '@/lib/seo-metadata';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { absoluteUrl, normalizeMetaDescription, organizationSchemaId, siteConfig, websiteSchemaId } from '@/lib/site-config';
-import { moviePath } from '@/lib/public-routes';
+import { moviePath, moviesLikePath } from '@/lib/public-routes';
 import { getTmdbImageUrl } from '@/lib/tmdb-image-loader';
-import { formatReleaseCountdown, formatUpcomingDateShort } from '@/lib/upcoming-guides';
+import {
+  formatReleaseCountdown,
+  formatUpcomingDateShort,
+  formatUpcomingMonthName,
+  upcomingMonthPath,
+} from '@/lib/upcoming-guides';
+import { cleanFranchiseName } from '@/lib/franchise-guides';
 import { STUDIO_CATALOG } from '@/lib/studio-catalog';
-import { THEME_CATALOG } from '@/lib/theme-catalog';
+import { getSeasonalSpotlightTheme, THEME_CATALOG } from '@/lib/theme-catalog';
 import { isTransientDatabaseError } from '@/lib/database-errors';
+import { markCurrentRequestTransientOverload } from '@/lib/db-circuit-breaker';
 import { logger } from '@/lib/logger';
 
-const homepageTitle = 'MovieFlix: 80,000+ Official Trailers & Streaming Guides';
+function getHomepageTitle() {
+  return `MovieFlix — Official Movie Trailers & Streaming (${new Date().getUTCFullYear()})`;
+}
 const homepageDescription =
   'Preview official YouTube trailers, verified cast, and ratings for 80,000+ films. Compare licensed streaming across the US, UK, Canada, Europe & Asia.';
 
 export async function generateMetadata(): Promise<Metadata> {
+  const homepageTitle = getHomepageTitle();
   const homepage = await HomepageService.getSmartHomepageData();
   const image = absoluteUrl('/opengraph-image');
   let metadata: Metadata;
@@ -44,10 +55,16 @@ export async function generateMetadata(): Promise<Metadata> {
     logger.warn('Homepage SEO settings unavailable; using safe temporary metadata');
     metadata = {
       alternates: { canonical: absoluteUrl('/') },
-      robots: { index: false, follow: true },
+      robots:
+        homepage.availability === 'unavailable'
+          ? { index: false, follow: true }
+          : { index: siteConfig.indexingEnabled, follow: siteConfig.indexingEnabled },
       openGraph: { type: 'website', url: absoluteUrl('/'), siteName: siteConfig.name },
       twitter: { card: 'summary_large_image' },
     };
+  }
+  if (homepage.availability === 'unavailable') {
+    markCurrentRequestTransientOverload(15);
   }
   const resolvedTitle =
     typeof metadata.title === 'string' && metadata.title.trim()
@@ -94,23 +111,29 @@ export async function generateMetadata(): Promise<Metadata> {
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const [discovery, upcomingSpotlight, dbLastModified, bottomVisuals] = await Promise.all([
-    HomepageService.getSmartHomepageData(),
-    MovieService.getPublicCatalogPage({
-      page: 1,
-      itemsPerPage: 6,
-      upcomingOnly: true,
-      orderBy: [{ popularity: 'desc' }, { releaseDate: 'asc' }, { id: 'asc' }],
-    }).catch(() => ({ data: [], total: 0 })),
-    SeoRepository.getHomepageLastModified().catch(() => null),
-    HubVisualService.getHomepageBottomVisuals().catch(() => null),
-  ]);
+  const [discovery, upcomingSpotlight, upcomingMonths, topFranchises, dbLastModified, bottomVisuals] =
+    await Promise.all([
+      HomepageService.getSmartHomepageData(),
+      MovieService.getPublicCatalogPage({
+        page: 1,
+        itemsPerPage: 6,
+        upcomingOnly: true,
+        orderBy: [{ popularity: 'desc' }, { releaseDate: 'asc' }, { id: 'asc' }],
+      }).catch(() => ({ data: [], total: 0 })),
+      MovieService.listUpcomingReleaseMonths().catch(() => []),
+      CollectionService.listActiveFranchiseGuides(1, 8).catch(() => ({ items: [], total: 0 })),
+      SeoRepository.getHomepageLastModified().catch(() => null),
+      HubVisualService.getHomepageBottomVisuals().catch(() => null),
+    ]);
+  const currentYear = new Date().getUTCFullYear();
+  const seasonalTheme = getSeasonalSpotlightTheme();
   if (discovery.availability === 'unavailable') {
     const err = new Error('The movie catalog is temporarily unavailable.');
     (err as Error & { code?: string }).code = 'P1008';
     throw err;
   }
   const { hero, heroBackdrop, heroHeadline: headline, heroTrendingRank, trendingUpdatedAt, sections } = discovery;
+  const homepageTitle = getHomepageTitle();
   const primaryImage = heroBackdrop ? getTmdbImageUrl(heroBackdrop, 1280) : absoluteUrl('/opengraph-image');
   const homepageModifiedIso = trendingUpdatedAt || dbLastModified?.toISOString() || undefined;
 
@@ -126,20 +149,6 @@ export default async function HomePage() {
       <JsonLd data={{
         '@context': 'https://schema.org',
         '@graph': [
-          buildOrganizationJsonLd(),
-          {
-            '@type': 'WebSite',
-            '@id': websiteSchemaId(),
-            name: siteConfig.name,
-            url: siteConfig.url,
-            inLanguage: 'en',
-            publisher: { '@id': organizationSchemaId() },
-            potentialAction: {
-              '@type': 'SearchAction',
-              target: absoluteUrl('/search?q={search_term_string}'),
-              'query-input': 'required name=search_term_string',
-            },
-          },
           {
             '@type': 'WebPage',
             '@id': `${siteConfig.url}#webpage`,
@@ -186,8 +195,9 @@ export default async function HomePage() {
             src={heroBackdrop}
             alt={hero ? `${hero.title} movie backdrop` : 'MovieFlix featured movie'}
             fill
-            priority
-            sizes="100vw"
+            preload
+            fetchPriority="high"
+            sizes="(max-width: 768px) 100vw, 1440px"
             className="object-cover object-center opacity-75 sm:opacity-70"
           />
         ) : null}
@@ -225,21 +235,18 @@ export default async function HomePage() {
               </h2>
             ) : null}
 
+            <p
+              data-speakable="summary"
+              className="mt-2.5 max-w-[60ch] text-xs leading-relaxed text-white/75 sm:mt-3 sm:text-sm"
+            >
+              MovieFlix indexes 80,000+ films with official YouTube trailers, verified cast credits, Bayesian ratings, and licensed regional streaming guides across 26 markets.
+            </p>
+
             {hero?.synopsis ? (
-              <p
-                data-speakable="summary"
-                className="mt-3 line-clamp-3 max-w-[58ch] text-pretty text-sm leading-relaxed text-white/76 sm:mt-4 sm:line-clamp-4 sm:text-base sm:leading-7 lg:text-[1.05rem]"
-              >
+              <p className="mt-2.5 line-clamp-3 max-w-[58ch] text-pretty text-sm leading-relaxed text-white/76 sm:mt-3 sm:line-clamp-3 sm:text-base sm:leading-7">
                 {hero.synopsis}
               </p>
-            ) : (
-              <p
-                data-speakable="summary"
-                className="mt-3 line-clamp-3 max-w-xl text-sm leading-relaxed text-white/76 sm:mt-4 sm:text-base sm:leading-7 lg:text-[1.05rem]"
-              >
-                Preview verified YouTube trailers, audience ratings, cast credits, and licensed streaming availability across 26 markets.
-              </p>
-            )}
+            ) : null}
 
             <div className="mt-5 flex flex-wrap items-center gap-2.5 sm:mt-7 sm:gap-3">
               {hero ? (
@@ -313,16 +320,18 @@ export default async function HomePage() {
           >
             {[
               { href: '/popular/trending', label: 'Trending Today', highlight: true },
+              { href: '/trailers', label: 'New Trailers' },
               { href: '/in-theaters', label: 'In Theaters' },
               { href: '/upcoming', label: 'Upcoming' },
+              { href: `/theme/${seasonalTheme.slug}`, label: seasonalTheme.label },
               { href: '/tonight', label: 'Movie Picker' },
               { href: '/streaming/netflix/in/us', label: 'Netflix US' },
               { href: '/streaming/netflix/in/uk', label: 'Netflix UK' },
+              { href: '/streaming/ad-supported', label: 'Ad-Supported Streaming' },
+              { href: `/box-office/${currentYear}`, label: `${currentYear} Box Office` },
               { href: '/movies/under-90-minutes', label: 'Under 90 min' },
-              { href: '/popular/highest-grossing', label: 'Box Office' },
-              { href: '/popular/top-rated', label: 'Top Rated' },
+              { href: '/directors', label: 'Top Directors' },
               { href: '/collections', label: 'Franchises' },
-              { href: '/studio/studio-ghibli', label: 'Studio Ghibli' },
               { href: '/stats', label: 'Cinema Stats' },
             ].map((chip) => (
               <Link
@@ -378,6 +387,21 @@ export default async function HomePage() {
               <ChevronRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
             </Link>
           </div>
+          {upcomingMonths.length > 0 ? (
+            <div className="mb-4 flex flex-wrap items-center gap-1.5 sm:mb-5">
+              {upcomingMonths.slice(0, 4).map((entry) => (
+                <Link
+                  key={`home-month-${entry.year}-${entry.month}`}
+                  href={upcomingMonthPath(entry.year, entry.month)}
+                  prefetch={false}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border/80 bg-card/70 px-3 py-1 text-xs font-medium text-foreground transition hover:border-primary/45 hover:text-primary"
+                >
+                  <span>{formatUpcomingMonthName(entry.month)} {entry.year}</span>
+                  <span className="tabular-nums text-muted-foreground">{entry.count}</span>
+                </Link>
+              ))}
+            </div>
+          ) : null}
           <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 no-scrollbar sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-6">
             {upcomingSpotlight.data.map((movie) => (
               <MovieCard
@@ -419,6 +443,66 @@ export default async function HomePage() {
       <div className="mx-auto w-full max-w-[90rem] px-4 sm:px-6 lg:px-8">
         <AdSlot slot="home_mid" />
       </div>
+
+      {/* PageRank Internal Link Strip: Popular Franchise Watch Orders & "Movies Like..." Guides */}
+      {(topFranchises.items.length > 0 || discovery.trending.length > 0) ? (
+        <section
+          aria-labelledby="home-watch-orders-heading"
+          className="mx-auto w-full max-w-[90rem] px-4 py-4 sm:px-6 sm:py-6 lg:px-8"
+        >
+          <div className="grid gap-4 lg:grid-cols-2">
+            {topFranchises.items.length > 0 ? (
+              <div className="rounded-xl border border-border/80 bg-card/60 p-4 sm:p-5">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h2 id="home-watch-orders-heading" className="text-sm font-semibold tracking-tight sm:text-base">
+                    Popular Franchise Watch Orders
+                  </h2>
+                  <Link href="/collections" prefetch={false} className="text-xs font-semibold text-primary hover:underline">
+                    All franchises →
+                  </Link>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {topFranchises.items.slice(0, 8).map((item) => (
+                    <Link
+                      key={item.slug}
+                      href={`/collection/${item.slug}`}
+                      prefetch={false}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border bg-background/85 px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary/45 hover:text-primary"
+                    >
+                      <span>{cleanFranchiseName(item.title)}</span>
+                      <span className="tabular-nums text-muted-foreground">{item.movieCount}</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {discovery.trending.length > 0 ? (
+              <div className="rounded-xl border border-border/80 bg-card/60 p-4 sm:p-5">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold tracking-tight sm:text-base">
+                    Popular &ldquo;Movies Like…&rdquo; Guides
+                  </h2>
+                  <Link href="/popular/top-rated" prefetch={false} className="text-xs font-semibold text-primary hover:underline">
+                    Top rated →
+                  </Link>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {discovery.trending.slice(0, 8).map((movie) => (
+                    <Link
+                      key={`like-${movie.id}`}
+                      href={moviesLikePath(movie.slug)}
+                      prefetch={false}
+                      className="inline-flex min-h-9 items-center rounded-lg border bg-background/85 px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary/45 hover:text-primary"
+                    >
+                      Movies like {movie.title}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       <HomeBottomShowcase
         visuals={bottomVisuals}

@@ -1,4 +1,5 @@
 import {
+  markTransientOverloadIfDatabaseError,
   MovieRepository,
   PUBLIC_MOVIE_CARD_SELECT,
   type PublicMovieCardRecord,
@@ -188,6 +189,7 @@ const publicTopRatedPageCache = createMemoryCache<{ total: number; data: PublicM
 const publicRelatedMoviesCache = createMemoryCache<PublicMovieCardRecord[]>({
   maxEntries: 1000,
   ttlMs: 30 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 const publicCatalogStatsCache = createMemoryCache<Awaited<ReturnType<typeof MovieRepository.getCatalogStats>>>({
@@ -289,6 +291,7 @@ type PublicMovieLookupResult =
 const publicMovieCache = createMemoryCache<PublicMovieLookupResult>({
   maxEntries: 1500,
   ttlMs: 30 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 const tonightDeckPoolCache = createMemoryCache<TonightMovieCard[]>({
@@ -306,6 +309,7 @@ type SimilarMoviesGuideLookupResult = {
 const similarMoviesGuideCache = createMemoryCache<SimilarMoviesGuideLookupResult>({
   maxEntries: 500,
   ttlMs: 30 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 const directRecCountCache = createMemoryCache<number>({
@@ -603,7 +607,8 @@ function triggerStreamingTerritoryRefresh(
 }
 
 function notifyPublicCatalogMutation(slug?: string, submitToIndexNow = false) {
-  clearAllPublicMemoryCaches();
+  clearAllPublicMemoryCaches({ softExpire: true });
+  void MovieRepository.refreshPublicProviderViews();
   const detailPath = slug ? moviePath(slug) : undefined;
   try {
     revalidateTag(HOMEPAGE_CATALOG_TAG, { expire: 0 });
@@ -1035,6 +1040,9 @@ export class MovieService {
         if (error instanceof NotFoundError) return null;
         throw error;
       }
+    }).catch((err) => {
+      markTransientOverloadIfDatabaseError(err);
+      throw err;
     })
   );
 
@@ -1044,11 +1052,17 @@ export class MovieService {
   }
 
   static async getPublicCatalogPage(query: PublicCatalogPageQuery) {
-    return dedupeCatalogPageInRequest(stableCacheKey(query));
+    return dedupeCatalogPageInRequest(stableCacheKey(query)).catch((err) => {
+      markTransientOverloadIfDatabaseError(err);
+      throw err;
+    });
   }
 
   static async getPublicTopRatedPage(page: number, itemsPerPage = 24) {
-    return dedupeTopRatedPageInRequest(page, itemsPerPage);
+    return dedupeTopRatedPageInRequest(page, itemsPerPage).catch((err) => {
+      markTransientOverloadIfDatabaseError(err);
+      throw err;
+    });
   }
 
   static async publishMovie(id: string) {
@@ -1250,7 +1264,10 @@ export class MovieService {
         skip,
         take,
       }),
-    );
+    ).catch((err) => {
+      markTransientOverloadIfDatabaseError(err);
+      throw err;
+    });
   }
 
   static async searchTopRatedMovies(params: { skip?: number; take?: number }) {
@@ -1304,6 +1321,9 @@ export class MovieService {
         canonicalPath,
         shouldRedirect: publicMovieSlug(resolved.movie.slug) !== routeParam,
       };
+    }).catch((err) => {
+      markTransientOverloadIfDatabaseError(err);
+      throw err;
     })
   );
 }

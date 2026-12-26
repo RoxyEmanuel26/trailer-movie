@@ -37,6 +37,9 @@ interface CatalogPageProps {
   summaryTableTitle?: string;
   cardBadges?: Array<string | null>;
   getCardBadge?: (movie: CatalogMovie, index: number) => string | null;
+  paginationQuery?: Record<string, string | undefined>;
+  hidePagination?: boolean;
+  nofollowDeepPages?: boolean;
   headerSlot?: ReactNode;
   headerControls?: ReactNode;
 }
@@ -63,6 +66,9 @@ export function CatalogPage({
   summaryTableTitle,
   cardBadges,
   getCardBadge,
+  paginationQuery,
+  hidePagination = false,
+  nofollowDeepPages = false,
   headerSlot,
   headerControls,
 }: CatalogPageProps) {
@@ -143,7 +149,7 @@ export function CatalogPage({
             : undefined;
           return {
             '@type': 'ListItem',
-            position: (currentPage - 1) * itemsPerPage + index + 1,
+            position: index + 1,
             item: {
               '@type': 'Movie',
               name: movie.title,
@@ -188,7 +194,7 @@ export function CatalogPage({
           {title}
         </h1>
         <p
-          data-speakable={quickAnswer ? undefined : 'summary'}
+          data-speakable={quickAnswer && currentPage === 1 ? undefined : 'summary'}
           className="mt-3.5 max-w-[65ch] text-sm leading-6 text-muted-foreground sm:mt-4 sm:text-lg sm:leading-7"
         >
           {description}
@@ -234,14 +240,17 @@ export function CatalogPage({
       ) : null}
 
       {movies.length ? (
-        <section aria-label={title}>
+        <section aria-labelledby="catalog-grid-heading">
+          <h2 id="catalog-grid-heading" className="sr-only">
+            {title} catalog
+          </h2>
           <div className="mb-10 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:mb-12 lg:grid-cols-6 lg:gap-y-8">
             {movies.slice(0, 12).map((movie, index) => (
               <MovieCard
                 key={movie.id}
                 movie={movie}
-                priority={index < 2}
-                headingLevel="h2"
+                priority={index === 0}
+                headingLevel="h3"
                 badge={getCardBadge ? getCardBadge(movie, index) : cardBadges ? (cardBadges[index] ?? null) : null}
               />
             ))}
@@ -255,14 +264,17 @@ export function CatalogPage({
                   key={movie.id}
                   movie={movie}
                   priority={false}
-                  headingLevel="h2"
+                  headingLevel="h3"
                   badge={getCardBadge ? getCardBadge(movie, index) : cardBadges ? (cardBadges[index] ?? null) : null}
                 />
               );
             })}
           </div>
-          {totalMovies > itemsPerPage ? (
+          {!hidePagination && totalMovies > itemsPerPage ? (
             <Pagination
+              basePath={path}
+              query={paginationQuery}
+              nofollowDeepPages={nofollowDeepPages}
               currentPage={currentPage}
               itemsPerPage={itemsPerPage}
               totalItems={totalMovies}
@@ -296,13 +308,14 @@ export function CatalogPage({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">
-                Quick comparison table of top titles in {title}, including release year, runtime, and audience score
+                Quick comparison table of top titles in {title}, including release year, age rating, runtime, and audience score
               </caption>
               <thead className="border-b bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
                 <tr>
                   <th scope="col" className="px-4 py-3 font-semibold">#</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Title</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Year</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Age Rating</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Runtime</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Audience Score</th>
                 </tr>
@@ -330,6 +343,9 @@ export function CatalogPage({
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
                         {year || 'TBA'}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-muted-foreground">
+                        {movie.mpaaRating || 'NR'}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
                         {movie.runtimeMinutes ? `${movie.runtimeMinutes} min` : 'TBA'}

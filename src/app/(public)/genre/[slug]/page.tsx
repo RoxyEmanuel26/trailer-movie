@@ -36,10 +36,15 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
       genreSlug: genre.slug,
       orderBy: getCatalogSortOrderBy(sort),
     });
-    if (isPageOutOfRange(page, total, 24)) notFound();
+    if (total === 0 || isPageOutOfRange(page, total, 24)) notFound();
+    const year = new Date().getUTCFullYear();
+    const withTrailers = `Best ${genre.name} Movies (${year}) & Trailers`;
+    const metaTitle =
+      withTrailers.length <= 48 ? withTrailers : `Best ${genre.name} Movies (${year})`;
+    const metaDesc = `Browse ${total.toLocaleString('en-US')} ${genre.name.toLowerCase()} movies (${year}) with official YouTube trailers, cast credits, audience ratings & licensed streaming guides.`;
     return SeoService.generateMetadata('Genre', genre.id, {
-      title: `${genre.name} Movies & Official Trailers`,
-      description: genre.description || `Browse the best ${genre.name} movies and official trailers on MovieFlix.`,
+      title: metaTitle,
+      description: metaDesc,
       path: pagePath(`/genre/${genre.slug}`, page),
       indexable: sort === 'newest' && total >= 3 && Boolean(genre.description?.trim()),
     });
@@ -80,7 +85,7 @@ export default async function GenrePage({ params, searchParams }: PageProps) {
       MovieService.getCachedIndexableFacetGuides().catch(() => null),
       SeoRepository.getHomepageLastModified().catch(() => null),
     ]);
-  if (isPageOutOfRange(currentPage, totalMovies, itemsPerPage)) notFound();
+  if (totalMovies === 0 || isPageOutOfRange(currentPage, totalMovies, itemsPerPage)) notFound();
 
   const description =
     genre.description ||
@@ -98,6 +103,7 @@ export default async function GenrePage({ params, searchParams }: PageProps) {
     .map((m) => m.title)
     .slice(0, 4)
     .join(', ');
+  const quickAnswer = `MovieFlix catalogs ${totalMovies.toLocaleString('en-US')} verified ${genre.name.toLowerCase()} movies${highlights ? `, led by ${highlights}` : ''}. Open any film for its official YouTube trailer, runtime, age rating, cast credits, and licensed regional streaming options.`;
   const genreFaqs = [
     {
       question: `How many ${genre.name.toLowerCase()} movies are on MovieFlix?`,
@@ -150,11 +156,13 @@ export default async function GenrePage({ params, searchParams }: PageProps) {
       eyebrow="Genre collection"
       title={`${genre.name} movies`}
       description={description}
+      quickAnswer={quickAnswer}
       path={`/genre/${genre.slug}`}
       movies={movies}
       totalMovies={totalMovies}
       currentPage={currentPage}
       itemsPerPage={itemsPerPage}
+      paginationQuery={sort !== 'newest' ? { sort } : undefined}
       dateModified={effectiveModified}
       headerControls={headerControls}
       emptyMessage="No movies are listed in this genre yet."

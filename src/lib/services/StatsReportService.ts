@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { createMemoryCache } from '../memory-cache';
+import { readPublicSnapshotWithAge, writePublicSnapshot } from '../public-catalog-snapshot';
 import { runReadOnlyCatalogTransaction, MovieRepository } from '../repositories/MovieRepository';
 import { SeoRepository } from '../repositories/SeoRepository';
 import { MovieService } from './MovieService';
@@ -234,9 +235,76 @@ async function computeGlobalCinemaStatsReport(): Promise<GlobalCinemaStatsReport
   };
 }
 
+const STATS_REPORT_SNAPSHOT_KEY = 'global-cinema-stats-v1';
+const STATS_REPORT_FRESH_TTL_MS = 6 * 3_600_000;
+const STATS_REPORT_DISK_MAX_AGE_MS = 7 * 24 * 3_600_000;
+
+function isValidStatsReport(value: unknown): value is GlobalCinemaStatsReport {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const c = value as Record<string, unknown>;
+  return (
+    typeof c.generatedAt === 'string' &&
+    typeof c.totalCatalogMovies === 'number' &&
+    Array.isArray(c.territoryMatrix) &&
+    Array.isArray(c.decadeRuntimes) &&
+    Array.isArray(c.topBoxOffice)
+  );
+}
+
+const STATS_SWR_KEY = '__movieflixGlobalCinemaStatsSwr';
+function getStatsSwrState(): { inFlight: Promise<GlobalCinemaStatsReport | null> | null } {
+  const g = globalThis as typeof globalThis & {
+    [STATS_SWR_KEY]?: { inFlight: Promise<GlobalCinemaStatsReport | null> | null };
+  };
+  if (!g[STATS_SWR_KEY]) g[STATS_SWR_KEY] = { inFlight: null };
+  return g[STATS_SWR_KEY]!;
+}
+
+function triggerStatsReportRefresh(): Promise<GlobalCinemaStatsReport | null> {
+  const swr = getStatsSwrState();
+  if (swr.inFlight) return swr.inFlight;
+  const task = computeGlobalCinemaStatsReport()
+    .then(async (fresh) => {
+      statsReportCache.set(STATS_REPORT_SNAPSHOT_KEY, fresh, STATS_REPORT_FRESH_TTL_MS);
+      if (fresh.totalCatalogMovies > 0) {
+        await writePublicSnapshot(STATS_REPORT_SNAPSHOT_KEY, fresh).catch(() => undefined);
+      }
+      return fresh;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (swr.inFlight === task) swr.inFlight = null;
+    });
+  swr.inFlight = task;
+  return task;
+}
+
 export class StatsReportService {
   static async getGlobalCinemaStatsReport(): Promise<GlobalCinemaStatsReport> {
-    return statsReportCache.getOrLoad('global-cinema-stats-v1', computeGlobalCinemaStatsReport);
+    const cached = statsReportCache.get(STATS_REPORT_SNAPSHOT_KEY);
+    if (cached) return cached;
+
+    const disk = await readPublicSnapshotWithAge(
+      STATS_REPORT_SNAPSHOT_KEY,
+      isValidStatsReport,
+      STATS_REPORT_DISK_MAX_AGE_MS,
+    );
+    if (disk) {
+      const remainingMs = Math.max(60_000, STATS_REPORT_FRESH_TTL_MS - disk.ageMs);
+      statsReportCache.set(STATS_REPORT_SNAPSHOT_KEY, disk.data, remainingMs);
+      if (disk.ageMs > STATS_REPORT_FRESH_TTL_MS) {
+        void triggerStatsReportRefresh();
+      }
+      return disk.data;
+    }
+
+    return statsReportCache.getOrLoad(STATS_REPORT_SNAPSHOT_KEY, async () => {
+      const fresh = await computeGlobalCinemaStatsReport();
+      if (fresh.totalCatalogMovies > 0) {
+        await writePublicSnapshot(STATS_REPORT_SNAPSHOT_KEY, fresh).catch(() => undefined);
+      }
+      return fresh;
+    });
   }
 }
 

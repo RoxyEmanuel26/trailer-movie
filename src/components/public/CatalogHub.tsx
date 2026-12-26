@@ -158,7 +158,7 @@ export function CatalogHub({
                 watermarkText={item.watermarkText}
                 tag={item.tag}
                 featuredTitle={item.featuredTitle}
-                priority={index < 3}
+                priority={index === 0}
                 featuredSpan={isBento5 && index < 2}
                 className={bentoSpanClass}
               />

@@ -188,6 +188,7 @@ export default async function UpcomingMonthPage({ params }: Props) {
       totalMovies={total}
       currentPage={1}
       itemsPerPage={48}
+      hidePagination
       breadcrumbs={[
         { name: 'Upcoming', path: '/upcoming' },
         { name: String(win.year), path: `/upcoming/${win.year}` },

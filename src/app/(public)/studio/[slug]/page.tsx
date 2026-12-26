@@ -7,6 +7,7 @@ import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import {
   buildStudioFaqs,
   getStudioBySlug,
+  getStudioCrossLinks,
   STUDIO_CATALOG,
 } from '@/lib/studio-catalog';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
@@ -34,16 +35,20 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     companyTmdbIds: studio.tmdbIds,
     orderBy: [{ popularity: 'desc' }, { releaseDate: 'desc' }, { id: 'asc' }],
   });
-  if (isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
+  if (total === 0 || isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
 
+  const year = new Date().getUTCFullYear();
+  const datedTitle = `Best ${studio.name} Movies (${year})`;
   const withTrailers = `Best ${studio.name} Movies & Trailers`;
   const plainStudio = `Best ${studio.name} Movies`;
   const metaTitle =
-    withTrailers.length <= 48
-      ? withTrailers
-      : plainStudio.length <= 48
-        ? plainStudio
-        : `${studio.name} Movies`;
+    datedTitle.length <= 48
+      ? datedTitle
+      : withTrailers.length <= 48
+        ? withTrailers
+        : plainStudio.length <= 48
+          ? plainStudio
+          : `${studio.name} Movies`;
 
   return SeoService.generateMetadata('StudioCatalog', studio.slug, {
     title: metaTitle,
@@ -72,7 +77,7 @@ export default async function StudioDetailPage({ params, searchParams }: PagePro
     MovieService.countStudioGroups(STUDIO_CATALOG),
     SeoRepository.getHomepageLastModified().catch(() => null),
   ]);
-  if (isPageOutOfRange(currentPage, total, ITEMS_PER_PAGE)) notFound();
+  if (total === 0 || isPageOutOfRange(currentPage, total, ITEMS_PER_PAGE)) notFound();
 
   const highlights = stats.highlights.length
     ? stats.highlights.map((h) => h.title)
@@ -89,17 +94,20 @@ export default async function StudioDetailPage({ params, searchParams }: PagePro
     }));
 
   const dynamicDescription = `${studio.description} Browse ${total.toLocaleString('en-US')} ${studio.name} titles${highlights.length > 0 ? `, led by ${highlights.slice(0, 3).join(', ')}` : ''}.`;
+  const quickAnswer = `MovieFlix indexes ${total.toLocaleString('en-US')} verified ${studio.name} (${studio.countryLabel}) movies${highlights.length > 0 ? `, led by ${highlights.slice(0, 3).join(', ')}` : ''}. Every listing includes an official YouTube trailer, cast credits, age rating, and licensed regional streaming links.`;
 
   return (
     <CatalogPage
       eyebrow={`Film studio · ${studio.countryLabel}`}
       title={`${studio.name} Movies`}
       description={dynamicDescription}
+      quickAnswer={quickAnswer}
       path={`/studio/${studio.slug}`}
       movies={movies}
       totalMovies={total}
       currentPage={currentPage}
       itemsPerPage={ITEMS_PER_PAGE}
+      nofollowDeepPages
       dateModified={dbLastModified ? dbLastModified.toISOString() : null}
       breadcrumbs={[{ name: 'Film Studios', path: '/studios' }]}
       facts={[
@@ -109,10 +117,11 @@ export default async function StudioDetailPage({ params, searchParams }: PagePro
       ]}
       showSummaryTable
       summaryTableTitle={`Top ${Math.min(10, movies.length)} ${studio.name} Movies`}
-      relatedHeading="Explore more film studios"
+      relatedHeading="Explore more film studios & streaming guides"
       relatedLinks={[
         { href: '/studios', label: 'All film studios' },
         ...peerStudios,
+        ...getStudioCrossLinks(studio),
         { href: '/themes', label: 'Browse by movie theme' },
         { href: '/tonight', label: 'Movie Night Picker' },
       ]}

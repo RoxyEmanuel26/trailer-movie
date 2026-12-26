@@ -22,6 +22,7 @@ function invalidateTagCaches(slug?: string | null) {
 const tagBySlugCache = createMemoryCache<Awaited<ReturnType<typeof TagRepository.findBySlug>>>({
   maxEntries: 200,
   ttlMs: 15 * 60_000,
+  staleOnErrorMs: 4 * 3_600_000,
 });
 
 export class TagService {

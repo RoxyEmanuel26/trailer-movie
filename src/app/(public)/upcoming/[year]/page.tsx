@@ -50,8 +50,8 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
 
   return SeoService.generateMetadata('UpcomingCatalog', rawYear, {
-    title: `Upcoming ${year} Movies: Release Dates & Trailers`,
-    description: `Track ${total.toLocaleString('en-US')} upcoming ${year} theatrical releases with official YouTube trailers, confirmed dates, countdowns, and cast across the US, Europe & Asia.`,
+    title: `Upcoming ${year} Movies: Dates & Trailers`,
+    description: `Track ${total.toLocaleString('en-US')} upcoming ${year} theatrical releases with official YouTube trailers, confirmed dates, countdowns & cast across US, EU & Asia.`,
     path: pagePath(`/upcoming/${year}`, page),
     indexable: total >= 3,
   });
@@ -148,12 +148,14 @@ export default async function UpcomingYearPage({ params, searchParams }: PagePro
   ];
 
   const yearEntry = upcomingYears.find((entry) => entry.year === year);
+  const quickAnswer = `${total.toLocaleString('en-US')} upcoming movies are currently scheduled for ${year}${highlights.length > 0 ? `, led by ${highlights.slice(0, 3).join(', ')}` : ''}. Ordered chronologically by theatrical release date with verified YouTube trailers and countdowns.`;
 
   return (
     <CatalogPage
       eyebrow="Upcoming release calendar"
       title={`Upcoming ${year} Movies & Official Trailers`}
       description={`Track ${total.toLocaleString('en-US')} upcoming ${year} theatrical releases ordered chronologically, with official YouTube trailers, release dates, countdowns, and confirmed cast.`}
+      quickAnswer={quickAnswer}
       path={`/upcoming/${year}`}
       movies={movies}
       totalMovies={total}

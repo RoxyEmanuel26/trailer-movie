@@ -6,6 +6,7 @@ export const dynamic = 'force-dynamic';
 const DISALLOWED_PATHS = [
   '/admin/',
   '/api/',
+  '/embed/',
   '/login',
   '/monitoring',
   '/person-not-found',

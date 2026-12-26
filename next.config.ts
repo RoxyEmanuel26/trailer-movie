@@ -42,6 +42,8 @@ const nextConfig: NextConfig = {
     loader: 'custom',
     loaderFile: './src/lib/tmdb-image-loader.ts',
     maximumDiskCacheSize: 0,
+    imageSizes: [92, 154, 185, 300, 342],
+    deviceSizes: [500, 780, 1280],
     remotePatterns: [
       {
         protocol: 'https',
@@ -116,7 +118,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: '/((?!embed(?:/|$)|api(?:/|$)|admin(?:/|$)|_next(?:/|$)).*)',
+        source: '/((?!embed(?:/|$)|api(?:/|$)|admin(?:/|$)|_next(?:/|$)|sitemap\\.xml$|sitemaps(?:/|$)|feed\\.xml$|robots\\.txt$|llms(?:-full)?\\.txt$|favicon\\.ico$|manifest\\.webmanifest$|brand(?:/|$)|.*opengraph-image).*)',
         headers: [
           {
             key: 'Link',

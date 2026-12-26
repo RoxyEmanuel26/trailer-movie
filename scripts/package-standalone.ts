@@ -47,7 +47,7 @@ async function main() {
 
   log('Step 2/4: Preparing clean staging folder (EXCLUDING node_modules)...');
   if (fs.existsSync(STAGING_DIR)) {
-    fs.rmSync(STAGING_DIR, { recursive: true, force: true });
+    fs.rmSync(STAGING_DIR, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
   }
   fs.mkdirSync(STAGING_DIR, { recursive: true });
 
@@ -164,7 +164,7 @@ async function main() {
       rawEnv = stripEnvVar(rawEnv, nonRuntimeKey);
     }
 
-    rawEnv = upsertEnvVar(rawEnv, 'DB_POOL_MAX', '20', true);
+    rawEnv = upsertEnvVar(rawEnv, 'DB_POOL_MAX', '10', true);
     rawEnv = upsertEnvVar(rawEnv, 'DB_CONNECTION_TIMEOUT_MS', '20000', true);
     rawEnv = upsertEnvVar(rawEnv, 'DB_STATEMENT_TIMEOUT_MS', '30000', true);
     rawEnv = upsertEnvVar(rawEnv, 'SEO_INDEXING_ENABLED', 'true', false);
@@ -448,9 +448,17 @@ else
   echo "[MovieFlix] Pre-built .next found. Skipping build!"
 fi
 
+# Always clear stale .next/node_modules symlinks (e.g. after pnpm upgrades pg/prisma/sharp)
+# so server.js recreates valid Turbopack external links pointing at the active node_modules.
+rm -rf "$ROOT/.next/node_modules" 2>/dev/null || true
+
 if command -v du >/dev/null 2>&1; then
   echo "[MovieFlix] Disk usage after cleanup: $(du -sh "$ROOT" 2>/dev/null | awk '{print $1}')"
   echo "[MovieFlix] Top disk folders: $(du -sh "$ROOT"/* "$ROOT/.next" "$ROOT/.cache" "$ROOT/.local" 2>/dev/null | sort -hr | head -n 6 | awk '{sub("^.*/", "", $2); printf "%s=%s ", $2, $1}')"
+fi
+if command -v df >/dev/null 2>&1; then
+  echo "[MovieFlix] Filesystem space: $(df -h "$ROOT" 2>/dev/null | awk 'NR==2 {printf "used=%s/%s (%s) avail=%s", $3, $2, $5, $4}')"
+  echo "[MovieFlix] Filesystem inodes: $(df -i "$ROOT" 2>/dev/null | awk 'NR==2 {printf "used=%s/%s (%s) avail=%s", $3, $2, $5, $4}')"
 fi
 
 echo "============================================================"
@@ -487,8 +495,8 @@ fi
 
   execSync(`tar.exe -czf "${OUTPUT_ARCHIVE}" -C "${STAGING_DIR}" .`, { stdio: 'inherit' });
 
-  // Cleanup staging dir
-  fs.rmSync(STAGING_DIR, { recursive: true, force: true });
+  // Cleanup staging dir (retry on transient Windows Defender locks after tar.exe)
+  fs.rmSync(STAGING_DIR, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
 
   if (fs.existsSync(OUTPUT_ARCHIVE)) {
     const stats = fs.statSync(OUTPUT_ARCHIVE);

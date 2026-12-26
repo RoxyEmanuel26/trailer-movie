@@ -70,7 +70,8 @@ export function YouTubePlayer({
               src={previewSrc}
               alt={previewAlt}
               fill
-              priority
+              preload={!compact}
+              fetchPriority={!compact ? 'high' : undefined}
               sizes={compact ? '(max-width: 640px) 100vw, 380px' : '(max-width: 1280px) 100vw, 1280px'}
               className="object-cover"
               onError={() => {

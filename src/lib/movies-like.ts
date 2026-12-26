@@ -1,4 +1,5 @@
 import { extractUniqueProviders, type MovieFaqItem } from './movie-aeo';
+import { truncateTitleWordBoundary } from './seo-metadata';
 
 export const MOVIES_LIKE_MIN_VOTES = 100;
 export const MOVIES_LIKE_MIN_RECOMMENDATIONS = 6;
@@ -162,7 +163,7 @@ export function buildMoviesLikeGuideContent(
         ? numberedShortTitle
         : shortTitle.length <= 48
           ? shortTitle
-          : `Movies Like ${source.title.slice(0, 34).trimEnd()}…`;
+          : `Movies Like ${truncateTitleWordBoundary(source.title, 34)}`;
 
   const ratedPicks = analyzed.filter((item) => (item.movie.voteAverage ?? 0) > 0);
   const highestRated = [...ratedPicks].sort(

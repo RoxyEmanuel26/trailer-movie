@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { CatalogHub } from '@/components/public/CatalogHub';
+import { HorizontalScrollRail } from '@/components/public/HorizontalScrollRail';
 import { MovieService } from '@/lib/services/MovieService';
 import { HubVisualService } from '@/lib/services/HubVisualService';
 import { ORIGIN_CATALOG, type OriginCatalogItem } from '@/lib/public-catalog';
@@ -55,12 +57,57 @@ export default async function CountriesPage() {
     };
   }).filter((entry) => entry.count >= 3);
 
+  const beforeGridSlot = (
+    <section
+      aria-labelledby="countries-streaming-bridges-heading"
+      className="rounded-xl border border-border/80 bg-card/70 p-4 sm:p-5"
+    >
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2
+          id="countries-streaming-bridges-heading"
+          className="text-xs font-semibold uppercase tracking-[0.16em] text-primary"
+        >
+          Tier-1 Regional Streaming &amp; Studio Shortcuts
+        </h2>
+        <Link href="/streaming" prefetch={false} className="text-xs font-semibold text-primary hover:underline">
+          All streaming catalogs →
+        </Link>
+      </div>
+      <HorizontalScrollRail ariaLabel="Regional streaming and studio shortcuts" trackClassName="gap-2 pb-1">
+        {[
+          { href: '/streaming/netflix/in/us', label: 'Netflix US' },
+          { href: '/streaming/netflix/in/uk', label: 'Netflix UK' },
+          { href: '/streaming/bbc-iplayer', label: 'BBC iPlayer (UK)' },
+          { href: '/streaming/netflix/in/canada', label: 'Netflix Canada' },
+          { href: '/streaming/netflix/in/australia', label: 'Netflix Australia' },
+          { href: '/streaming/netflix/in/germany', label: 'Netflix Germany' },
+          { href: '/streaming/netflix/in/france', label: 'Netflix France' },
+          { href: '/streaming/netflix/in/japan', label: 'Netflix Japan' },
+          { href: '/streaming/u-next', label: 'U-NEXT Japan' },
+          { href: '/streaming/netflix/in/south-korea', label: 'Netflix South Korea' },
+          { href: '/studio/studio-ghibli', label: 'Studio Ghibli' },
+          { href: '/studio/cj-enm', label: 'CJ ENM Korea' },
+        ].map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            prefetch={false}
+            className="inline-flex min-h-9 shrink-0 items-center rounded-lg border bg-background/85 px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary/45 hover:text-primary"
+          >
+            {item.label}
+          </Link>
+        ))}
+      </HorizontalScrollRail>
+    </section>
+  );
+
   return (
     <CatalogHub
       eyebrow="Explore global cinema"
       title="Movies by country and language"
       description="Browse MovieFlix by production origin and spoken language. A film can appear in both relevant groups when its production country and language differ."
       path="/countries"
+      beforeGridSlot={beforeGridSlot}
       items={items}
     />
   );

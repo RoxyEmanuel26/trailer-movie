@@ -65,7 +65,7 @@ type SortMode = 'newest' | 'popular' | 'rating';
 
 export function PersonFilmographyGrid({ items }: { items: PersonCreditItem[] }) {
   const [roleFilter, setRoleFilter] = React.useState<RoleFilter>('all');
-  const [sortMode, setSortMode] = React.useState<SortMode>('newest');
+  const [sortMode, setSortMode] = React.useState<SortMode>(items.length > 8 ? 'popular' : 'newest');
 
   const categoryCounts = React.useMemo(() => {
     const counts = { acting: 0, directing: 0, crew: 0 };

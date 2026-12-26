@@ -5,6 +5,7 @@ import { serializeSitemap, serializeSitemapIndex, type SitemapEntry, type Sitema
 
 const DEFAULT_CACHE_DIR = path.join(process.cwd(), '.cache', 'sitemaps');
 export const SITEMAP_SNAPSHOT_VERSION = 'v8';
+export const FRESH_SITEMAP_SHARD_MAX_AGE_MS = 30 * 60_000;
 export const STABLE_SITEMAP_SHARD_MAX_AGE_MS = 6 * 3_600_000;
 const inFlightSitemapGenerators = new Map<string, Promise<{ xml: string; stale: boolean }>>();
 
@@ -98,6 +99,7 @@ export interface WarmSitemapSnapshotsInput {
   siteUrl: string;
   getMoviePageCount: () => Promise<number>;
   getPersonPageCount: () => Promise<number>;
+  getFreshEntries?: () => Promise<SitemapEntry[]>;
   getCoreEntries: () => Promise<SitemapEntry[]>;
   getGuidesEntries?: () => Promise<SitemapEntry[]>;
   getMovieEntries: (page: number) => Promise<SitemapEntry[]>;
@@ -111,10 +113,14 @@ export async function warmSitemapSnapshots(input: WarmSitemapSnapshotsInput) {
   const moviePageCount = await input.getMoviePageCount();
   const personPageCount = await input.getPersonPageCount();
   const moviesLikePageCount = input.getMoviesLikePageCount ? await input.getMoviesLikePageCount() : 0;
+  const freshEntries = input.getFreshEntries ? await input.getFreshEntries() : [];
   const coreEntries = await input.getCoreEntries();
   const guidesEntries = input.getGuidesEntries ? await input.getGuidesEntries() : [];
   const coreLastMod = coreEntries[0]?.lastModified;
   const items: SitemapIndexItem[] = [
+    ...(freshEntries.length > 0
+      ? [{ url: `${baseUrl}/sitemaps/fresh`, ...(coreLastMod ? { lastModified: coreLastMod } : {}) }]
+      : []),
     { url: `${baseUrl}/sitemaps/core`, ...(coreLastMod ? { lastModified: coreLastMod } : {}) },
     ...(guidesEntries.length > 0
       ? [{ url: `${baseUrl}/sitemaps/guides`, ...(coreLastMod ? { lastModified: coreLastMod } : {}) }]
@@ -138,6 +144,9 @@ export async function warmSitemapSnapshots(input: WarmSitemapSnapshotsInput) {
   }
 
   await writeSitemapSnapshot(sitemapSnapshotKey('sitemap-index'), serializeSitemapIndex(items));
+  if (freshEntries.length > 0) {
+    await writeSitemapSnapshot(sitemapSnapshotKey('fresh'), serializeSitemap(freshEntries));
+  }
   await writeSitemapSnapshot(sitemapSnapshotKey('core'), serializeSitemap(coreEntries));
   if (guidesEntries.length > 0) {
     await writeSitemapSnapshot(sitemapSnapshotKey('guides'), serializeSitemap(guidesEntries));

@@ -3,6 +3,7 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { importQueueWorker, type ImportWorkerSummary } from '../jobs/ImportQueueWorker';
 import type { ImportThroughput } from '../jobs/throughput';
 import { ImportRepository } from '../repositories/ImportRepository';
+import { MovieRepository } from '../repositories/MovieRepository';
 import { ImportBatchService, computeDailyDiscoveryWindow } from './ImportBatchService';
 import { SeoGrowthService, type DailySeoMaintenanceResult } from './SeoGrowthService';
 import { readPublicSnapshotWithAge, writePublicSnapshot } from '../public-catalog-snapshot';
@@ -345,11 +346,15 @@ function postLoopbackRevalidate(payload: {
 }
 
 async function defaultRevalidateCatalog(paths: string[], refreshSitemaps: boolean) {
+  // Refresh the compact PUBLISHED-only streaming Materialized Views concurrently (zero read locks)
+  // before soft-expiring catalog caches so streaming hubs & sitemaps reflect newly published titles.
+  if (refreshSitemaps || paths.length > 0) {
+    await MovieRepository.refreshPublicProviderViews().catch(() => false);
+  }
   // Preserve 60-minute heavy site-wide aggregate caches (`preserveOnGlobalClear: true`)
-  // so post-import sitemap rebuilds + crawler bursts never trigger a cold-cache
-  // 53300 ("Catalog query wait queue is full") stampede. Heavy caches refresh naturally
-  // via TTL and fall back to stale values if the DB queue is momentarily saturated.
-  clearAllPublicMemoryCaches();
+  // and soft-expire SWR catalog caches (`softExpire: true`) so post-import crawlers trigger fresh
+  // refreshes while retaining 2-hour stale fallback protection against transient DB load.
+  clearAllPublicMemoryCaches({ softExpire: true });
   const revalidated = new Set<string>();
   let sitemapTriggered = false;
 
@@ -897,10 +902,15 @@ export class DailyAutoImportService {
           revalidatedPathCount = revalRes.revalidatedCount;
           sitemapRefreshTriggered = revalRes.sitemapTriggered || seoRes.sitemapRefreshTriggered;
 
+          const derivedMoviesLikeUrls = Array.from(revalidationPaths)
+            .filter((p) => p.startsWith('/movie/'))
+            .slice(0, 40)
+            .map((p) => absoluteUrl(p.replace(/^\/movie\//, '/movies-like/')));
           const indexNowUrls = Array.from(
             new Set([
               ...coreIndexNowPaths(),
               ...Array.from(revalidationPaths).slice(0, 400).map((p) => absoluteUrl(p)),
+              ...derivedMoviesLikeUrls,
             ]),
           );
           const pingRes = await deps.submitIndexNow(indexNowUrls);

@@ -6,7 +6,7 @@ import { notFound } from 'next/navigation';
 import { SeoService } from '@/lib/services/SeoService';
 import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { buildOrganizationJsonLd, buildSpeakableJsonLd } from '@/lib/seo-metadata';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { STUDIO_CATALOG } from '@/lib/studio-catalog';
 import { THEME_CATALOG } from '@/lib/theme-catalog';
 import { TIER1_COUNTRIES } from '@/lib/tier1-geo';
@@ -23,7 +23,7 @@ const POLICY_LAST_UPDATED_ISO = '2026-12-14';
 const pages = {
   about: {
     eyebrow: 'About MovieFlix',
-    title: 'A clearer way to discover movies',
+    title: 'About MovieFlix: Independent Movie & Official Trailer Database',
     metaTitle: 'About: Independent Movie & Trailer Guide',
     metaDescription:
       'How MovieFlix verifies 80,000+ official YouTube trailers, cast credits, Bayesian ratings, and licensed regional streaming data across 26 markets.',
@@ -172,15 +172,14 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { info } = await params;
   const page = resolveInfoPage(info);
+  if (!page) notFound();
   const requiresContact = info === 'contact' || info === 'dmca';
-  return page
-    ? SeoService.generateMetadata('Page', info, {
-        title: page.metaTitle,
-        description: page.metaDescription,
-        path: `/${info}`,
-        indexable: !requiresContact || isValidContactEmail(siteConfig.contactEmail),
-      })
-    : { title: 'Page not found', robots: { index: false, follow: false } };
+  return SeoService.generateMetadata('Page', info, {
+    title: page.metaTitle,
+    description: page.metaDescription,
+    path: `/${info}`,
+    indexable: !requiresContact || isValidContactEmail(siteConfig.contactEmail),
+  });
 }
 
 export default async function InfoPage({ params }: { params: Promise<{ info: string }> }) {
@@ -228,11 +227,11 @@ export default async function InfoPage({ params }: { params: Promise<{ info: str
         dateModified: lastUpdatedIso,
         isPartOf: { '@id': websiteSchemaId() },
         publisher: { '@id': organizationSchemaId() },
+        ...(info === 'methodology' ? { author: { '@id': organizationSchemaId() } } : {}),
         about: { '@id': organizationSchemaId() },
         breadcrumb: { '@id': breadcrumbId },
         speakable: buildSpeakableJsonLd(),
       },
-      buildOrganizationJsonLd(),
       {
         '@type': 'BreadcrumbList',
         '@id': breadcrumbId,

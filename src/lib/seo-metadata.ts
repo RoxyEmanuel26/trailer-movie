@@ -1,4 +1,4 @@
-import { absoluteUrl, canonicalUrl, normalizeMetaDescription, organizationSchemaId, siteConfig } from './site-config';
+import { absoluteUrl, canonicalUrl, normalizeMetaDescription, organizationSchemaId, siteConfig, websiteSchemaId } from './site-config';
 import { getTmdbImageUrl } from './tmdb-image-loader';
 
 export function extractCatalogPageNumber(path: string): number {
@@ -34,7 +34,14 @@ export function paginatedMetadataDescription(description: string, path: string) 
   return normalizeMetaDescription(`Page ${page}: ${description}`, description);
 }
 
-function truncateTitleWordBoundary(title: string, maxChars: number): string {
+export function stripBrandSuffix(value: string): string {
+  return value
+    .replace(/\s*(?:\||—|-)\s*MovieFlix\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function truncateTitleWordBoundary(title: string, maxChars: number): string {
   if (title.length <= maxChars) return title;
   const cut = title.slice(0, Math.max(8, maxChars));
   const lastSpace = cut.lastIndexOf(' ');
@@ -94,7 +101,8 @@ export function buildWatchMetaTitle(
 }
 
 /**
- * Shared E-E-A-T Organization JSON-LD node used consistently on homepage and info pages.
+ * Shared E-E-A-T Organization JSON-LD node emitted globally in the public layout
+ * so every page's `@id` references (`publisher`, `creator`, `author`) resolve cleanly.
  */
 export function buildOrganizationJsonLd() {
   const sameAs = siteConfig.orgSameAs;
@@ -105,8 +113,12 @@ export function buildOrganizationJsonLd() {
     alternateName: 'MovieFlix Official Trailer Database',
     url: siteConfig.url,
     description: siteConfig.description,
+    foundingDate: '2025',
+    knowsLanguage: 'en',
+    areaServed: ['US', 'GB', 'CA', 'AU', 'DE', 'FR', 'JP', 'KR'],
     logo: {
       '@type': 'ImageObject',
+      '@id': `${siteConfig.url}#logo`,
       url: absoluteUrl('/brand/movieflix-icon-512.png'),
       width: 512,
       height: 512,
@@ -129,6 +141,28 @@ export function buildOrganizationJsonLd() {
     },
     ...(siteConfig.contactEmail ? { email: siteConfig.contactEmail } : {}),
     ...(sameAs.length ? { sameAs } : {}),
+  };
+}
+
+/**
+ * Shared global WebSite JSON-LD node with EntryPoint SearchAction.
+ */
+export function buildWebSiteJsonLd() {
+  return {
+    '@type': 'WebSite',
+    '@id': websiteSchemaId(),
+    name: siteConfig.name,
+    url: siteConfig.url,
+    inLanguage: 'en',
+    publisher: { '@id': organizationSchemaId() },
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: {
+        '@type': 'EntryPoint',
+        urlTemplate: absoluteUrl('/search?q={search_term_string}'),
+      },
+      'query-input': 'required name=search_term_string',
+    },
   };
 }
 

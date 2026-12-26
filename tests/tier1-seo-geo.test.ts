@@ -310,6 +310,6 @@ describe('Wave 3: Video Rich Results schema resilience', () => {
 
   it('guards pagination on /streaming/[slug]/in/[country] inside proxy.ts', () => {
     const proxySrc = readFileSync(path.resolve('src/proxy.ts'), 'utf8');
-    assert.match(proxySrc, /streaming\\\/\[\^\/\]\+\(\?:\\\/\(\?:in\\\/\[\^\/\]\+\|\[\^\/\]\+\)\)\?/);
+    assert.match(proxySrc, /streaming\\\/\[\^\/\]\+\(\?:\\\/\(\?:in\\\/\[\^\/\]\+\|new\|top-rated\|\[\^\/\]\+\)\)\?/);
   });
 });

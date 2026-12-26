@@ -5,7 +5,11 @@ import { CatalogPage } from '@/components/public/CatalogPage';
 import { HorizontalScrollRail } from '@/components/public/HorizontalScrollRail';
 import { MovieService } from '@/lib/services/MovieService';
 import { SeoService } from '@/lib/services/SeoService';
-import { formatUpcomingDateShort } from '@/lib/upcoming-guides';
+import {
+  formatUpcomingDateShort,
+  formatUpcomingMonthName,
+  upcomingMonthPath,
+} from '@/lib/upcoming-guides';
 import type { MovieFaqItem } from '@/lib/movie-aeo';
 
 export const dynamic = 'force-dynamic';
@@ -30,7 +34,15 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function InTheatersPage() {
-  const live = await MovieService.getLiveTrendingCatalog('theaters', 40);
+  const [live, upcomingMonths] = await Promise.all([
+    MovieService.getLiveTrendingCatalog('theaters', 40),
+    MovieService.listUpcomingReleaseMonths().catch(() => []),
+  ]);
+  const nextMonthLinks = upcomingMonths.slice(0, 3).map((entry) => ({
+    href: upcomingMonthPath(entry.year, entry.month),
+    label: `Upcoming ${formatUpcomingMonthName(entry.month)} ${entry.year} movies`,
+    count: entry.count,
+  }));
   const year = new Date().getUTCFullYear();
   const topTitles = live.movies.slice(0, 4).map((m) => m.title);
   const formattedSync = live.fetchedAt
@@ -115,7 +127,8 @@ export default async function InTheatersPage() {
       totalMovies={live.total}
       currentPage={1}
       itemsPerPage={40}
-      breadcrumbs={[{ name: 'Popular', path: '/popular' }]}
+      hidePagination
+      breadcrumbs={[]}
       dateModified={live.fetchedAt || null}
       itemListOrder="ascending"
       showSummaryTable
@@ -134,6 +147,7 @@ export default async function InTheatersPage() {
       relatedHeading="Keep exploring theatrical & streaming guides"
       relatedLinks={[
         { href: '/upcoming', label: 'Upcoming movie release calendar' },
+        ...nextMonthLinks,
         { href: '/popular/trending', label: 'Trending movies today' },
         { href: '/popular/highest-grossing', label: 'Highest-grossing box office movies' },
         { href: '/popular/latest-releases', label: 'Latest movie releases' },

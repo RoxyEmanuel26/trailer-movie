@@ -2,7 +2,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Clock, Play, Star } from 'lucide-react';
 import { moviePath } from '@/lib/public-routes';
-import { QuickTrailerButton } from './QuickTrailerButton';
+import { extractYouTubeId } from '@/lib/utils/youtube';
 
 interface MovieCardProps {
   movie: {
@@ -40,7 +40,24 @@ export function MovieCard({
       ? (movie.rating / 10).toFixed(1)
       : null;
   const posterAlt = `${movie.title}${year ? ` (${year})` : ''} official movie poster`;
-  const trailerSourceId = movie.youtubeTrailerId || movie.trailers?.[0]?.sourceId || null;
+  const trailerSourceId = extractYouTubeId(
+    movie.youtubeTrailerId || movie.trailers?.[0]?.sourceId || '',
+  );
+  const quickTrailerPayload = trailerSourceId
+    ? JSON.stringify({
+        videoId: trailerSourceId,
+        movie: {
+          id: movie.id,
+          tmdbId: movie.tmdbId ?? null,
+          title: movie.title,
+          slug: movie.slug,
+          posterUrl: movie.posterUrl,
+          releaseYear: year,
+          runtimeMinutes: movie.runtimeMinutes ?? null,
+          voteAverage: movie.voteAverage ?? null,
+        },
+      })
+    : null;
 
   return (
     <div className={`group relative flex min-w-0 flex-col gap-2 sm:gap-2.5 ${className}`}>
@@ -58,7 +75,8 @@ export function MovieCard({
               fill
               sizes="(max-width: 640px) 44vw, (max-width: 768px) 31vw, (max-width: 1024px) 23vw, (max-width: 1280px) 15vw, 220px"
               className="object-cover transition duration-500 [@media(hover:hover)]:group-hover:scale-[1.045] [@media(hover:hover)]:group-hover:brightness-[.75]"
-              priority={priority}
+              preload={priority}
+              fetchPriority={priority ? 'high' : undefined}
             />
           ) : (
             <div className="flex h-full items-center justify-center bg-muted px-3 text-center text-xs font-medium text-muted-foreground">
@@ -92,21 +110,17 @@ export function MovieCard({
           </div>
         ) : null}
 
-        {/* Instant Quick Trailer Preview Button (valid sibling outside <Link>) */}
-        {trailerSourceId ? (
-          <QuickTrailerButton
-            movie={{
-              id: movie.id,
-              tmdbId: movie.tmdbId ?? null,
-              title: movie.title,
-              slug: movie.slug,
-              posterUrl: movie.posterUrl,
-              releaseYear: year,
-              runtimeMinutes: movie.runtimeMinutes ?? null,
-              voteAverage: movie.voteAverage ?? null,
-            }}
-            youtubeTrailerId={trailerSourceId}
-          />
+        {/* Instant Quick Trailer Preview Button (zero-JS HTML button handled by 1 delegated listener in QuickTrailerModalProvider) */}
+        {quickTrailerPayload ? (
+          <button
+            type="button"
+            data-quick-trailer={quickTrailerPayload}
+            aria-label={`Quick preview official trailer for ${movie.title}`}
+            title="Quick preview official trailer"
+            className="absolute bottom-2.5 right-2.5 z-20 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-black/80 text-white shadow-lg ring-1 ring-white/25 backdrop-blur-md transition duration-200 hover:scale-110 hover:bg-primary hover:ring-primary [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100"
+          >
+            <Play className="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
+          </button>
         ) : null}
       </div>
 

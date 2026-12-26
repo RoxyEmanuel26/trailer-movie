@@ -17,12 +17,12 @@ type ApiHandler<T = any> = (
  */
 export function apiHandler(handler: ApiHandler): ApiHandler {
   return async (request, context) => {
+    const path = request.nextUrl?.pathname ?? 'unknown';
     try {
       // 1. Resolve true IP addressing Cloudflare/Vercel proxies
       const ip = resolveIp(request);
       
       // 2. Select appropriate Rate Limit tier based on route and method
-      const path = request.nextUrl.pathname;
       const method = request.method;
       
       let limitTier = RateLimitTiers.PUBLIC_GET;
@@ -44,16 +44,16 @@ export function apiHandler(handler: ApiHandler): ApiHandler {
       return await handler(request, context);
     } catch (error: any) {
       if (isTransientDatabaseError(error)) {
-        logger.warn({ code: error?.code }, '[API_DATABASE_UNAVAILABLE] Database temporarily unavailable');
+        logger.warn({ code: error?.code, path }, '[API_DATABASE_UNAVAILABLE] Database temporarily unavailable');
         const response = errorResponse('Updates are temporarily unavailable. Please try again shortly.', 'DATABASE_UNAVAILABLE', 503);
         response.headers.set('Retry-After', '10');
         response.headers.set('Cache-Control', 'no-store');
         return response;
       }
-      logger.error({ err: error }, '[API_ERROR] Uncaught exception in API handler');
 
       // Handle malformed JSON request bodies
       if (error instanceof SyntaxError) {
+        logger.warn({ path }, '[API_CLIENT_ERROR] Invalid JSON payload');
         return errorResponse('Invalid JSON payload', 'INVALID_JSON', 400);
       }
 
@@ -62,6 +62,7 @@ export function apiHandler(handler: ApiHandler): ApiHandler {
         const message = error.issues
           .map((e: any) => `${e.path.join('.')}: ${e.message}`)
           .join(', ');
+        logger.warn({ path, message }, '[API_CLIENT_ERROR] Request validation failed');
         return errorResponse(message, 'VALIDATION_ERROR', 400);
       }
 
@@ -75,8 +76,14 @@ export function apiHandler(handler: ApiHandler): ApiHandler {
         else if (error.name === 'ConflictError') code = 'CONFLICT';
         else if (error.name === 'ExternalApiError') code = 'BAD_GATEWAY';
         
-        // 429 logic
-        if (error.statusCode === 429) code = 'TOO_MANY_REQUESTS';
+        // 429 logic (already logged as warn by rateLimiter — never double-log as level 50 error)
+        if (error.statusCode === 429) {
+          code = 'TOO_MANY_REQUESTS';
+        } else if (error.statusCode >= 500) {
+          logger.error({ err: error, path, statusCode: error.statusCode, code }, '[API_ERROR] Operational server error');
+        } else {
+          logger.warn({ path, statusCode: error.statusCode, code, message: error.message }, '[API_CLIENT_ERROR] Operational client error');
+        }
 
         const res = errorResponse(error.message, code, error.statusCode);
         
@@ -90,6 +97,8 @@ export function apiHandler(handler: ApiHandler): ApiHandler {
         
         return res;
       }
+
+      logger.error({ err: error, path }, '[API_ERROR] Uncaught exception in API handler');
 
       // Hide Database Implementation Details (decoupled from Prisma client)
       const errorName = error?.name || '';

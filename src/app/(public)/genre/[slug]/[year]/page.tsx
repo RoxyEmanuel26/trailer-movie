@@ -131,11 +131,15 @@ export default async function GenreYearPage({ params, searchParams }: PageProps)
     ...otherGenresSameYear,
   ];
 
+  const topNames = movies.slice(0, 3).map((m) => m.title).join(', ');
+  const quickAnswer = `MovieFlix indexes ${total.toLocaleString('en-US')} ${year} ${genre.name.toLowerCase()} movies${topNames ? `, led by ${topNames}` : ''}. Compare audience scores, age ratings, runtimes, official YouTube trailers, and regional streaming access below.`;
+
   return (
     <CatalogPage
       eyebrow={`${year} · ${genre.name} archive`}
       title={guide.heading}
       description={guide.intro}
+      quickAnswer={quickAnswer}
       path={`/genre/${genre.slug}/${year}`}
       movies={movies}
       totalMovies={total}

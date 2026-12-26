@@ -117,11 +117,15 @@ export default async function OriginGenrePage({ params, searchParams }: PageProp
     ...siblingLinks,
   ];
 
+  const topNames = movies.slice(0, 3).map((m) => m.title).join(', ');
+  const quickAnswer = `Explore ${total.toLocaleString('en-US')} ${getOriginAdjective(origin)} ${genre.name.toLowerCase()} movies on MovieFlix${topNames ? `, including ${topNames}` : ''}, complete with official trailers, cast credits, age ratings, and licensed streaming guides.`;
+
   return (
     <CatalogPage
       eyebrow={`${origin.label} · ${genre.name}`}
       title={guide.heading}
       description={guide.intro}
+      quickAnswer={quickAnswer}
       path={`/origin/${origin.slug}/${genre.slug}`}
       movies={movies}
       totalMovies={total}

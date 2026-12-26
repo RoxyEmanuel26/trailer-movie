@@ -4,8 +4,9 @@ import { BarChart3, Globe2, Clock, Film, Calendar, ArrowUpRight, Database } from
 import { StatsReportService } from '@/lib/services/StatsReportService';
 import { SeoService } from '@/lib/services/SeoService';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { StatsCitationBox } from '@/components/public/StatsCitationBox';
 import { absoluteUrl, organizationSchemaId, websiteSchemaId } from '@/lib/site-config';
-import { buildOrganizationJsonLd, buildSpeakableJsonLd } from '@/lib/seo-metadata';
+import { buildSpeakableJsonLd } from '@/lib/seo-metadata';
 import { buildFaqJsonLd, type MovieFaqItem } from '@/lib/movie-aeo';
 import { streamingTerritoryPath } from '@/lib/tier1-geo';
 import { formatUpcomingMonthName, upcomingMonthPath } from '@/lib/upcoming-guides';
@@ -23,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const year = new Date().getUTCFullYear();
   return SeoService.generateMetadata('Page', 'stats', {
     title: `Global Streaming & Cinema Statistics (${year})`,
-    description: `Live ${year} cinema data report: compare Netflix, Prime Video & Disney+ catalogs across 8 Tier-1 markets, movie runtime trends since the 1950s & box office leaders.`,
+    description: `Live ${year} cinema data: compare Netflix, Prime Video & Disney+ across 8 Tier-1 markets, runtime trends since 1950 & box office leaders.`,
     path: '/stats',
   });
 }
@@ -69,10 +70,10 @@ export default async function GlobalCinemaStatsPage() {
 
   const faqSchema = buildFaqJsonLd(canonical, faqs);
 
+  const datasetApiUrl = absoluteUrl('/api/stats/dataset');
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
-      buildOrganizationJsonLd(),
       {
         '@type': 'WebPage',
         '@id': `${canonical}#webpage`,
@@ -93,10 +94,26 @@ export default async function GlobalCinemaStatsPage() {
         name: `MovieFlix Global Cinema & Streaming Catalog Dataset (${year})`,
         description: `Structured statistical analysis of ${report.totalCatalogMovies.toLocaleString('en-US')} verified feature films across ${report.trackedTier1Markets} tracked markets, including streaming catalog counts, runtime trends by decade, genre distribution, and upcoming theatrical release counts.`,
         url: canonical,
+        license: 'https://creativecommons.org/licenses/by/4.0/',
+        temporalCoverage: '1950/..',
+        spatialCoverage: report.territoryMatrix.map((row) => ({
+          '@type': 'Place',
+          name: row.countryName,
+        })),
+        measurementTechnique:
+          'Automated SQL aggregation over quality-verified MovieFlix catalog records sourced from TMDB API metadata and JustWatch regional streaming attribution, filtered to feature-length films (60–300 minutes) for runtime benchmarks.',
         creator: { '@id': organizationSchemaId() },
+        author: { '@id': organizationSchemaId() },
         dateModified: report.generatedAt,
         isAccessibleForFree: true,
         inLanguage: 'en',
+        distribution: [
+          {
+            '@type': 'DataDownload',
+            encodingFormat: 'application/json',
+            contentUrl: datasetApiUrl,
+          },
+        ],
         keywords: [
           'streaming catalog size by country',
           'average movie runtime by decade',
@@ -563,6 +580,14 @@ export default async function GlobalCinemaStatsPage() {
             </div>
           </section>
         ) : null}
+
+        {/* Open Data Citation & Embed Magnet */}
+        <StatsCitationBox
+          year={year}
+          statsUrl={canonical}
+          datasetApiUrl={datasetApiUrl}
+          totalCatalogMovies={report.totalCatalogMovies}
+        />
 
         {/* Methodology Attribution & FAQs */}
         <section className="rounded-2xl border bg-card/55 p-6 sm:p-8" aria-labelledby="stats-faq-heading">

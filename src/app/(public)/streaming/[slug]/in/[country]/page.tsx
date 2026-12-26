@@ -8,7 +8,6 @@ import { SeoService } from '@/lib/services/SeoService';
 import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import { getStreamingCatalogItem } from '@/lib/streaming-catalog';
 import {
-  ENGLISH_TIER1_HREFLANG_BY_COUNTRY,
   getTier1StreamingTerritoryByCode,
   getTier1StreamingTerritoryBySlug,
   isTier1MultiCountryPlatform,
@@ -17,6 +16,7 @@ import {
   TIER1_MULTI_COUNTRY_PLATFORM_SLUGS,
   TIER1_STREAMING_TERRITORIES,
 } from '@/lib/tier1-geo';
+import { buildStreamingHreflangAlternates } from '@/lib/streaming-hreflang';
 import { isPageOutOfRange, pagePath, parseStrictPage } from '@/lib/pagination';
 import { catalogInsightFacts } from '@/lib/catalog-insights';
 import {
@@ -29,7 +29,6 @@ import {
   getCatalogSortOrderBy,
   parseCatalogSort,
 } from '@/lib/catalog-sort';
-import { absoluteUrl } from '@/lib/site-config';
 
 interface PageProps {
   params: Promise<{ slug: string; country: string }>;
@@ -62,7 +61,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
       providerTmdbIds: streaming.tmdbIds,
       providerCountryCode: territory.code,
     }),
-    MovieService.getCachedIndexableStreamingTerritoryGuides().catch(() => []),
+    MovieService.getIndexableStreamingTerritoryGuides().catch(() => []),
   ]);
   if (total < MIN_VISIBLE_GUIDE_MOVIES || isPageOutOfRange(page, total, 24)) notFound();
 
@@ -82,31 +81,13 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   );
 
   // Reciprocal Google-compliant hreflang across English Tier-1 markets (Page 1, default sort, indexable)
-  if (
-    page === 1 &&
-    isDefaultSort &&
-    guide.indexable &&
-    ENGLISH_TIER1_HREFLANG_BY_COUNTRY[territory.code]
-  ) {
-    const languages: Record<string, string> = {};
-    for (const [code, localeTag] of Object.entries(ENGLISH_TIER1_HREFLANG_BY_COUNTRY)) {
-      const sibling = getTier1StreamingTerritoryByCode(code);
-      if (!sibling) continue;
-      const isSelf = code === territory.code;
-      const isActiveSibling =
-        isSelf ||
-        territoryGuides.some(
-          (entry) =>
-            entry.streamingSlug === streaming.slug &&
-            entry.countryCode === code &&
-            entry.count >= MIN_INDEXABLE_TERRITORY_STREAMING_MOVIES,
-        );
-      if (isActiveSibling) {
-        languages[localeTag] = absoluteUrl(streamingTerritoryPath(streaming.slug, sibling.slug));
-      }
-    }
-    if (Object.keys(languages).length >= 2) {
-      languages['x-default'] = absoluteUrl(`/streaming/${streaming.slug}`);
+  if (page === 1 && isDefaultSort && guide.indexable) {
+    const languages = buildStreamingHreflangAlternates(
+      streaming.slug,
+      territoryGuides,
+      territory.code,
+    );
+    if (languages) {
       return {
         ...metadata,
         alternates: {
@@ -148,7 +129,7 @@ export default async function StreamingTerritoryPage({ params, searchParams }: P
       }),
       GenreService.listGenres(),
       MovieService.getCachedIndexableFacetGuides().catch(() => null),
-      MovieService.getCachedIndexableStreamingTerritoryGuides().catch(() => []),
+      MovieService.getIndexableStreamingTerritoryGuides().catch(() => []),
       SeoRepository.getHomepageLastModified().catch(() => null),
     ]);
   if (total < MIN_VISIBLE_GUIDE_MOVIES || isPageOutOfRange(currentPage, total, itemsPerPage)) {
@@ -283,6 +264,7 @@ export default async function StreamingTerritoryPage({ params, searchParams }: P
       description={guide.intro}
       quickAnswer={guide.quickAnswer}
       path={canonicalBase}
+      paginationQuery={sort !== 'popular' ? { sort } : undefined}
       movies={movies}
       totalMovies={total}
       currentPage={currentPage}

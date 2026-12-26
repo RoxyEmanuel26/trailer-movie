@@ -111,9 +111,28 @@ export function MovieExtraInfo({
           <div className="flex flex-col">
             <dt className="text-muted-foreground">Age Rating (US)</dt>
             <dd className="font-medium mt-1">
-              <Badge variant="outline" className="font-bold">
-                {certification}
-              </Badge>
+              {(() => {
+                const upper = certification.trim().toUpperCase();
+                const certHref =
+                  upper === 'PG-13'
+                    ? '/movies/pg-13'
+                    : upper === 'R'
+                      ? '/movies/r-rated'
+                      : upper === 'G' || upper === 'PG'
+                        ? '/movies/family-friendly'
+                        : null;
+                return certHref ? (
+                  <Link href={certHref} prefetch={false}>
+                    <Badge variant="outline" className="font-bold transition-colors hover:border-primary hover:text-primary">
+                      {certification}
+                    </Badge>
+                  </Link>
+                ) : (
+                  <Badge variant="outline" className="font-bold">
+                    {certification}
+                  </Badge>
+                );
+              })()}
             </dd>
           </div>
         </dl>

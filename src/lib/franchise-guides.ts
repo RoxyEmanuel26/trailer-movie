@@ -1,4 +1,5 @@
 import type { MovieFaqItem } from './movie-aeo';
+import { truncateTitleWordBoundary } from './seo-metadata';
 
 export interface FranchiseMovieSummary {
   id: string;
@@ -114,7 +115,7 @@ export function buildFranchiseWatchGuide(input: {
         ? titleCount
         : titleBase.length <= 48
           ? titleBase
-          : `${franchiseName.slice(0, 34).trimEnd()}… Watch Order`;
+          : `${truncateTitleWordBoundary(franchiseName, 34)} Watch Order`;
   const heading = `${franchiseName} Movies in Order`;
 
   const runtimeBit = marathonLabel ? ` Total marathon: ${marathonLabel}.` : '';

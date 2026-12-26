@@ -271,9 +271,14 @@ test('streaming catalog maps curated slugs and parameterizes providerTmdbIds in 
   assert.ok(STREAMING_CATALOG.length >= 15);
   assert.deepEqual(getStreamingCatalogItem('netflix')?.tmdbIds, [8, 175, 1796]);
   const query = catalogStatsQuery({ providerTmdbIds: [8, 175] });
-  assert.match(query.sql, /"movie_watch_provider_links"/);
-  assert.match(query.sql, /wp\."tmdbId" IN \(\?,\?\)/);
+  assert.match(query.sql, /"public_provider_movies"/);
+  assert.match(query.sql, /ppm\."providerTmdbId" IN \(\?,\?\)/);
   assert.deepEqual(query.values, [8, 175]);
+
+  const territoryQuery = catalogStatsQuery({ providerTmdbIds: [8], providerCountryCode: 'US' });
+  assert.match(territoryQuery.sql, /"public_provider_territory_movies"/);
+  assert.doesNotMatch(territoryQuery.sql, /SELECT DISTINCT pptm\."movieId"/);
+  assert.deepEqual(territoryQuery.values, [8, 'US']);
 });
 
 test('IndexNow payload deduplicates same-host canonical URLs and ignores disabled indexing', () => {

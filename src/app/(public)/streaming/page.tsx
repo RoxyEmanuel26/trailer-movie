@@ -23,13 +23,15 @@ const FEATURED_COUNTRY_CATALOGS = [
   { href: '/streaming/netflix/in/japan', label: 'Netflix Japan' },
   { href: '/streaming/netflix/in/south-korea', label: 'Netflix South Korea' },
   { href: '/streaming/bbc-iplayer', label: 'BBC iPlayer (UK)' },
-  { href: '/streaming/tubi/in/us', label: 'Tubi Free US' },
+  { href: '/streaming/tubi/in/us', label: 'Tubi US (Ad-Supported)' },
+  { href: '/streaming/ad-supported', label: 'Ad-Supported Legal Guide' },
+  { href: '/streaming/netflix/new', label: 'New on Netflix' },
 ];
 
 function streamingAccessTag(accessLabel: string): { label: string; tone: HubTagTone } {
   const lower = accessLabel.toLowerCase();
   if (lower.includes('free') || lower.includes('ad-supported')) {
-    return { label: 'Free with Ads', tone: 'green' };
+    return { label: 'Ad-Supported', tone: 'green' };
   }
   if (lower.includes('rental') && lower.includes('subscription')) {
     return { label: 'Stream & Store', tone: 'blue' };

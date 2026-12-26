@@ -19,6 +19,10 @@ export async function GET(request: Request) {
         await getSitemapPageCounts(forceRefresh);
       const sitemapItems: SitemapIndexItem[] = [
         {
+          url: absoluteUrl('/sitemaps/fresh'),
+          ...(latestModified ? { lastModified: latestModified } : {}),
+        },
+        {
           url: absoluteUrl('/sitemaps/core'),
           ...(latestModified ? { lastModified: latestModified } : {}),
         },

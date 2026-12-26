@@ -156,8 +156,13 @@ ${trendingLines}
 ## Core Discovery Hubs
 
 - [Home](${siteConfig.url}): Featured official trailers, live trending discoveries, and curated movie rows.
+- [Official Movie Trailers](${absoluteUrl('/trailers')}): Dedicated feed of the latest verified official YouTube movie trailers and upcoming previews (${absoluteUrl('/trailers/upcoming')}).
 - [Now Playing in Theaters](${absoluteUrl('/in-theaters')}): Current theatrical cinema releases with official YouTube trailers, cast guides, and audience ratings.
-- [Global Streaming & Cinema Statistics Report](${absoluteUrl('/stats')}): Live data journalism dataset comparing Tier-1 country streaming catalogs, average movie runtime by decade, and upcoming release forecasts.
+- [Top Film Directors & Filmmakers](${absoluteUrl('/directors')}): Directory of acclaimed film directors with tracked filmographies and frequent collaborators.
+- [Global Streaming & Cinema Statistics Report](${absoluteUrl('/stats')}): Live data journalism dataset comparing Tier-1 country streaming catalogs, average movie runtime by decade, and upcoming release forecasts (open JSON snapshot at ${absoluteUrl('/api/stats/dataset')}).
+- [Ad-Supported Legal Streaming & Public Library Movies](${absoluteUrl('/streaming/ad-supported')}): Verified legal ad-supported & library catalogs (Tubi, Pluto TV, Roku Channel, Plex, Kanopy, Hoopla, BBC iPlayer, ITVX, Channel 4, SBS On Demand) across US, UK, Canada & Australia.
+- [Worldwide Box Office by Year](${absoluteUrl(`/box-office/${new Date().getUTCFullYear()}`)}): Annual box office leaders with gross revenue, production budgets, and ROI multiples (2000–${new Date().getUTCFullYear()}).
+- [Best Movies by Year](${absoluteUrl(`/best-movies/${new Date().getUTCFullYear()}`)}): Highest-rated feature films per year (50+ audience votes, 2000–${new Date().getUTCFullYear()}).
 - [Trending Movies Today](${absoluteUrl('/popular/trending')}): Live daily and weekly trending chart with official YouTube trailers and streaming guides.
 - [Highest-Grossing Box Office Movies](${absoluteUrl('/popular/highest-grossing')}): Top-earning theatrical films ranked by worldwide box office revenue.
 - [All Movies](${absoluteUrl('/movies')}): Complete chronologically ordered catalog of published films.
@@ -219,7 +224,9 @@ ${originLinks}
 - Cast & crew filmography pages: \`${siteConfig.url}/person/{person-slug}\` (includes biography, personal details, and published catalog filmography).
 - Genre pages: \`${siteConfig.url}/genre/{genre-slug}\`
 - Genre by release year guides: \`${siteConfig.url}/genre/{genre-slug}/{yyyy}\`
-- Streaming platform pages: \`${siteConfig.url}/streaming/{platform-slug}\`
+- Streaming platform pages: \`${siteConfig.url}/streaming/{platform-slug}\`, newest releases \`/streaming/{platform-slug}/new\`, top rated \`/streaming/{platform-slug}/top-rated\`, and legal ad-supported streaming \`/streaming/ad-supported\` (+ \`/in/{us|uk|canada|australia}\`)
+- Annual charts: \`${siteConfig.url}/box-office/{yyyy}\` and \`${siteConfig.url}/best-movies/{yyyy}\` (2000–present)
+- Official trailers & filmmakers: \`${siteConfig.url}/trailers\`, \`${siteConfig.url}/trailers/upcoming\`, \`${siteConfig.url}/directors\`, and JSON stats dataset \`${siteConfig.url}/api/stats/dataset\`
 - Streaming by genre guides: \`${siteConfig.url}/streaming/{platform-slug}/{genre-slug}\`
 - Release year pages: \`${siteConfig.url}/year/{yyyy}\`
 - Upcoming theatrical calendar by year: \`${siteConfig.url}/upcoming/{yyyy}\`
@@ -243,13 +250,27 @@ ${originLinks}
 - [Movie Night Picker & Couple Trailer Matcher](${absoluteUrl('/tonight')}): Interactive solo movie night picker and live multiplayer trailer swipe matcher.
 `;
 
+  const isDegraded =
+    !counts ||
+    counts.totalPublished <= 0 ||
+    !liveTrending ||
+    liveTrending.movies.length === 0;
+
   return new Response(content, {
     status: 200,
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400',
-      'CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
-      'Cloudflare-CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+      ...(isDegraded
+        ? {
+            'Cache-Control': 'no-store',
+            'CDN-Cache-Control': 'no-store',
+            'Cloudflare-CDN-Cache-Control': 'no-store',
+          }
+        : {
+            'Cache-Control': 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400',
+            'CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+            'Cloudflare-CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+          }),
       'Cross-Origin-Resource-Policy': 'cross-origin',
     },
   });

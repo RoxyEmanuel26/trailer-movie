@@ -7,6 +7,7 @@ import { SeoRepository } from '@/lib/repositories/SeoRepository';
 import {
   buildThemeFaqs,
   getThemeBySlug,
+  getThemeCrossLinks,
   THEME_CATALOG,
   THEME_CATEGORY_LABELS,
 } from '@/lib/theme-catalog';
@@ -36,10 +37,16 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     keywordTmdbIds: theme.keywordTmdbIds,
     orderBy: [{ popularity: 'desc' }, { voteAverage: 'desc' }, { id: 'asc' }],
   });
-  if (isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
+  if (total === 0 || isPageOutOfRange(page, total, ITEMS_PER_PAGE)) notFound();
 
+  const year = new Date().getUTCFullYear();
+  const datedTitle = `${theme.title} (${year})`;
   const metaTitle =
-    theme.title.length <= 37 ? `${theme.title} & Trailers` : theme.title;
+    datedTitle.length <= 48
+      ? datedTitle
+      : theme.title.length <= 37
+        ? `${theme.title} & Trailers`
+        : theme.title;
 
   return SeoService.generateMetadata('ThemeCatalog', theme.slug, {
     title: metaTitle,
@@ -68,7 +75,7 @@ export default async function ThemeDetailPage({ params, searchParams }: PageProp
     MovieService.countThemeGroups(THEME_CATALOG),
     SeoRepository.getHomepageLastModified().catch(() => null),
   ]);
-  if (isPageOutOfRange(currentPage, total, ITEMS_PER_PAGE)) notFound();
+  if (total === 0 || isPageOutOfRange(currentPage, total, ITEMS_PER_PAGE)) notFound();
 
   const highlights = stats.highlights.length
     ? stats.highlights.map((h) => h.title)
@@ -88,17 +95,20 @@ export default async function ThemeDetailPage({ params, searchParams }: PageProp
     }));
 
   const dynamicDescription = `${theme.description} Explore ${total.toLocaleString('en-US')} ${theme.label.toLowerCase()}${highlights.length > 0 ? `, led by ${highlights.slice(0, 3).join(', ')}` : ''}.`;
+  const quickAnswer = `MovieFlix curates ${total.toLocaleString('en-US')} verified ${theme.label.toLowerCase()}${highlights.length > 0 ? `, led by ${highlights.slice(0, 3).join(', ')}` : ''}. Open any film to preview its official YouTube trailer, check runtime and age rating, and compare licensed streaming platforms.`;
 
   return (
     <CatalogPage
       eyebrow={THEME_CATEGORY_LABELS[theme.category]}
       title={theme.title}
       description={dynamicDescription}
+      quickAnswer={quickAnswer}
       path={`/theme/${theme.slug}`}
       movies={movies}
       totalMovies={total}
       currentPage={currentPage}
       itemsPerPage={ITEMS_PER_PAGE}
+      nofollowDeepPages
       dateModified={dbLastModified ? dbLastModified.toISOString() : null}
       breadcrumbs={[{ name: 'Movie Themes', path: '/themes' }]}
       facts={[
@@ -108,10 +118,11 @@ export default async function ThemeDetailPage({ params, searchParams }: PageProp
       ]}
       showSummaryTable
       summaryTableTitle={`Top ${Math.min(10, movies.length)} ${theme.label}`}
-      relatedHeading="Explore related themes & guides"
+      relatedHeading="Explore related themes, genres & streaming guides"
       relatedLinks={[
         { href: '/themes', label: 'All movie themes' },
         ...peerThemes,
+        ...getThemeCrossLinks(theme),
         { href: '/studios', label: 'Browse by film studio' },
         { href: '/tonight', label: 'Movie Night Picker' },
       ]}

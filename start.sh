@@ -243,9 +243,17 @@ else
   echo "[MovieFlix] Pre-built .next found. Skipping build!"
 fi
 
+# Always clear stale .next/node_modules symlinks (e.g. after pnpm upgrades pg/prisma/sharp)
+# so server.js recreates valid Turbopack external links pointing at the active node_modules.
+rm -rf "$ROOT/.next/node_modules" 2>/dev/null || true
+
 if command -v du >/dev/null 2>&1; then
   echo "[MovieFlix] Disk usage after cleanup: $(du -sh "$ROOT" 2>/dev/null | awk '{print $1}')"
   echo "[MovieFlix] Top disk folders: $(du -sh "$ROOT"/* "$ROOT/.next" "$ROOT/.cache" "$ROOT/.local" 2>/dev/null | sort -hr | head -n 6 | awk '{sub("^.*/", "", $2); printf "%s=%s ", $2, $1}')"
+fi
+if command -v df >/dev/null 2>&1; then
+  echo "[MovieFlix] Filesystem space: $(df -h "$ROOT" 2>/dev/null | awk 'NR==2 {printf "used=%s/%s (%s) avail=%s", $3, $2, $5, $4}')"
+  echo "[MovieFlix] Filesystem inodes: $(df -i "$ROOT" 2>/dev/null | awk 'NR==2 {printf "used=%s/%s (%s) avail=%s", $3, $2, $5, $4}')"
 fi
 
 echo "============================================================"

@@ -16,6 +16,8 @@ export interface SitemapEntry {
     description: string;
     playerLoc: string;
     publicationDate?: Date | string;
+    duration?: number;
+    familyFriendly?: boolean;
   };
 }
 
@@ -86,8 +88,21 @@ export function serializeSitemap(entries: SitemapEntry[]) {
         typeof entry.priority === 'number' ? `<priority>${entry.priority.toFixed(1)}</priority>` : '';
       const imageXml = serializeEntryImages(entry);
       const videoPubDate = formatIsoDateSafe(entry.video?.publicationDate);
+      const videoDuration =
+        typeof entry.video?.duration === 'number' &&
+        Number.isFinite(entry.video.duration) &&
+        entry.video.duration >= 1 &&
+        entry.video.duration <= 28_800
+          ? Math.round(entry.video.duration)
+          : null;
+      const videoFamilyFriendly =
+        typeof entry.video?.familyFriendly === 'boolean'
+          ? entry.video.familyFriendly
+            ? 'yes'
+            : 'no'
+          : null;
       const video = entry.video
-        ? `<video:video><video:thumbnail_loc>${escapeXml(entry.video.thumbnailLoc)}</video:thumbnail_loc><video:title>${escapeXml(clampVideoTitle(entry.video.title))}</video:title><video:description>${escapeXml(entry.video.description)}</video:description><video:player_loc>${escapeXml(entry.video.playerLoc)}</video:player_loc>${videoPubDate ? `<video:publication_date>${escapeXml(videoPubDate)}</video:publication_date>` : ''}</video:video>`
+        ? `<video:video><video:thumbnail_loc>${escapeXml(entry.video.thumbnailLoc)}</video:thumbnail_loc><video:title>${escapeXml(clampVideoTitle(entry.video.title))}</video:title><video:description>${escapeXml(entry.video.description)}</video:description><video:player_loc>${escapeXml(entry.video.playerLoc)}</video:player_loc>${videoDuration ? `<video:duration>${videoDuration}</video:duration>` : ''}${videoPubDate ? `<video:publication_date>${escapeXml(videoPubDate)}</video:publication_date>` : ''}${videoFamilyFriendly ? `<video:family_friendly>${videoFamilyFriendly}</video:family_friendly>` : ''}</video:video>`
         : '';
 
       return `<url><loc>${escapeXml(entry.url)}</loc>${lastModified}${changeFrequency}${priority}${imageXml}${video}</url>`;

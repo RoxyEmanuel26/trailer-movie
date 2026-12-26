@@ -50,7 +50,9 @@ import {
 } from '@/lib/movie-aeo';
 import {
   formatReleaseCountdown,
+  formatUpcomingMonthName,
   isUpcomingReleaseDate,
+  upcomingMonthPath,
 } from '@/lib/upcoming-guides';
 import { isMovieIndexableForPublicSeo } from '@/lib/seo-indexability';
 import {
@@ -301,16 +303,31 @@ export default async function MovieDetailPage({ params }: PageProps) {
   const countryOfOrigin = movie.countries.length
     ? movie.countries.map(({ country }) => ({ '@type': 'Country', name: country.name }))
     : undefined;
-  const inLanguage = movie.languages.length
-    ? movie.languages.map(({ language }) => language.name)
-    : movie.originalLanguage || undefined;
+  const inLanguage = (() => {
+    const original = movie.originalLanguage?.trim().toLowerCase();
+    if (original && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(original)) {
+      return original;
+    }
+    const isoCodes = movie.languages
+      .map(({ language }) => language.isoCode?.trim().toLowerCase())
+      .filter((code): code is string => Boolean(code && /^[a-z]{2,3}$/.test(code)));
+    if (isoCodes.length === 1) return isoCodes[0];
+    if (isoCodes.length > 1) return [...new Set(isoCodes)];
+    return 'en';
+  })();
 
   const contextualGuideLinks: Array<{ href: string; label: string }> = [];
   const seenTerritoryHrefs = new Set<string>();
-  const priorityTerritoryCodes = ['US', 'GB', 'CA', 'AU', 'DE', 'FR', 'JP', 'KR'];
+  const movieOriginCodes = movie.countries
+    .map(({ country }) => country.isoCode?.trim().toUpperCase())
+    .filter((code): code is string => Boolean(code));
+  const defaultPriorityCodes = ['US', 'GB', 'CA', 'AU', 'DE', 'FR', 'ES', 'IT', 'JP', 'KR'];
+  const priorityTerritoryCodes = Array.from(
+    new Set([...movieOriginCodes, ...defaultPriorityCodes]),
+  );
   const providerLinksList = Array.isArray(movie.watchProviderLinks) ? movie.watchProviderLinks : [];
   for (const code of priorityTerritoryCodes) {
-    if (seenTerritoryHrefs.size >= 2) break;
+    if (seenTerritoryHrefs.size >= 4) break;
     const territory = getTier1StreamingTerritoryByCode(code);
     if (!territory) continue;
     for (const link of providerLinksList) {
@@ -429,28 +446,56 @@ export default async function MovieDetailPage({ params }: PageProps) {
   const composerNodes = dedupeSchemaPeople(composers);
   const editorNodes = dedupeSchemaPeople(editors);
 
-  const schemaTrailers = activeYoutubeTrailers
+  const movieSchemaDescription = (() => {
+    const clean = (movie.synopsis || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return description;
+    if (clean.length <= 450) return clean;
+    const cut = clean.slice(0, 447);
+    const lastSpace = cut.lastIndexOf(' ');
+    return `${(lastSpace > 320 ? cut.slice(0, lastSpace) : cut).replace(/[\s,;:\-—]+$/, '')}...`;
+  })();
+  const movieIsoDuration = (() => {
+    if (!movie.runtimeMinutes || movie.runtimeMinutes <= 0) return undefined;
+    const hours = Math.floor(movie.runtimeMinutes / 60);
+    const mins = movie.runtimeMinutes % 60;
+    if (hours > 0 && mins > 0) return `PT${hours}H${mins}M`;
+    if (hours > 0) return `PT${hours}H`;
+    return `PT${mins}M`;
+  })();
+  const studioSlugByTmdbId = new Map<number, string>();
+  for (const studio of matchedStudios) {
+    for (const id of studio.tmdbIds) {
+      studioSlugByTmdbId.set(id, studio.slug);
+    }
+  }
+
+  const videoGraphNodes = activeYoutubeTrailers
     .slice(0, 4)
-    .map((trailer, index) =>
-      trailerSchema({
-        ...(index === 0 ? { id: `${movieUrl}#trailer`, aboutId: `${movieUrl}#movie` } : {}),
-        videoId: extractYouTubeId(trailer.sourceId),
+    .map((trailer, index) => {
+      const videoId = extractYouTubeId(trailer.sourceId);
+      if (!videoId) return undefined;
+      const typeLabel = trailer.videoType.toLowerCase().replace(/_/g, ' ');
+      const trailerDesc = `Official ${typeLabel} for ${titleWithYear}. ${description}`;
+      return trailerSchema({
+        id: index === 0 ? `${movieUrl}#trailer` : `${movieUrl}#trailer-${index + 1}`,
+        aboutId: `${movieUrl}#movie`,
+        videoId,
         movieTitle: movie.title,
         year,
         title: trailer.title || `${movie.title} Official Trailer`,
-        description,
+        description: trailerDesc,
         backdropUrl: movie.backdropUrl,
         thumbnailUrl: trailer.thumbnailUrl,
         publishedDate: trailer.publishedDate,
         fallbackCreatedAt: trailer.createdAt ?? movie.createdAt,
         durationSeconds: trailer.durationSeconds,
         isFamilyFriendly: !movie.adult,
-        inLanguage: movie.originalLanguage,
-      }),
-    )
-    .filter(Boolean);
+        inLanguage: typeof inLanguage === 'string' ? inLanguage : inLanguage?.[0],
+      });
+    })
+    .filter((node): node is NonNullable<ReturnType<typeof trailerSchema>> => Boolean(node));
   const fallbackTrailerNode =
-    schemaTrailers.length === 0
+    videoGraphNodes.length === 0
       ? trailerSchema({
           id: `${movieUrl}#trailer`,
           aboutId: `${movieUrl}#movie`,
@@ -458,24 +503,61 @@ export default async function MovieDetailPage({ params }: PageProps) {
           movieTitle: movie.title,
           year,
           title: primaryTrailer?.title || `${movie.title} Official Trailer`,
-          description,
+          description: `Official trailer for ${titleWithYear}. ${description}`,
           backdropUrl: movie.backdropUrl,
           thumbnailUrl: primaryTrailer?.thumbnailUrl,
           publishedDate: primaryTrailer?.publishedDate,
           fallbackCreatedAt: primaryTrailer?.createdAt ?? movie.createdAt,
           durationSeconds: primaryTrailer?.durationSeconds,
           isFamilyFriendly: !movie.adult,
-          inLanguage: movie.originalLanguage,
+          inLanguage: typeof inLanguage === 'string' ? inLanguage : inLanguage?.[0],
         })
       : undefined;
-  const primaryVideoGraphNode = schemaTrailers[0] || fallbackTrailerNode;
-  const resolvedTrailerSchema =
-    schemaTrailers.length > 1
-      ? schemaTrailers
-      : schemaTrailers[0] || fallbackTrailerNode;
+  const resolvedVideoGraphNodes =
+    videoGraphNodes.length > 0
+      ? videoGraphNodes
+      : fallbackTrailerNode
+        ? [fallbackTrailerNode]
+        : [];
+  const primaryVideoGraphNode = resolvedVideoGraphNodes[0];
+  const resolvedTrailerRefs =
+    resolvedVideoGraphNodes.length > 1
+      ? resolvedVideoGraphNodes.map((node) => ({ '@id': node['@id'] }))
+      : primaryVideoGraphNode
+        ? { '@id': primaryVideoGraphNode['@id'] }
+        : undefined;
   const hasWatchProviders = Boolean(
     movie.watchProviders || (movie.watchProviderLinks && movie.watchProviderLinks.length > 0),
   );
+
+  const runtimeGuideHref =
+    movie.runtimeMinutes && movie.runtimeMinutes >= 60 && movie.runtimeMinutes <= 90
+      ? '/movies/under-90-minutes'
+      : movie.runtimeMinutes && movie.runtimeMinutes > 90 && movie.runtimeMinutes <= 120
+        ? '/movies/under-2-hours'
+        : movie.runtimeMinutes && movie.runtimeMinutes >= 150
+          ? '/movies/over-150-minutes'
+          : null;
+  const effectiveCert = (movie.mpaaRating || movie.ageRating || '').trim().toUpperCase();
+  const mpaaGuideHref =
+    effectiveCert === 'PG-13'
+      ? '/movies/pg-13'
+      : effectiveCert === 'R'
+        ? '/movies/r-rated'
+        : effectiveCert === 'G' || effectiveCert === 'PG'
+          ? '/movies/family-friendly'
+          : null;
+  const decadeStart = year ? Math.floor(year / 10) * 10 : null;
+  const decadeSlug =
+    decadeStart && decadeStart >= 1950 && decadeStart <= 2020 ? `${decadeStart}s` : null;
+  const upcomingMonthHref =
+    isUpcoming && movie.releaseDate && year
+      ? upcomingMonthPath(year, new Date(movie.releaseDate).getUTCMonth() + 1)
+      : null;
+  const upcomingMonthLabel =
+    isUpcoming && movie.releaseDate && year
+      ? `${formatUpcomingMonthName(new Date(movie.releaseDate).getUTCMonth() + 1)} ${year}`
+      : null;
 
   const syncedAtDate = movie.tmdbSyncedAt || movie.updatedAt;
   const syncedAtIso = syncedAtDate.toISOString();
@@ -523,7 +605,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
         name: movie.title,
         alternateName,
         ...(movie.tagline?.trim() ? { slogan: movie.tagline.trim() } : {}),
-        description,
+        description: movieSchemaDescription,
         dateModified: syncedAtIso,
         image:
           movieImageObjects.length > 1
@@ -541,7 +623,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
               },
             }
           : {}),
-        duration: movie.runtimeMinutes && movie.runtimeMinutes > 0 ? `PT${movie.runtimeMinutes}M` : undefined,
+        duration: movieIsoDuration,
         contentRating: movie.ageRating || movie.mpaaRating || undefined,
         countryOfOrigin,
         inLanguage,
@@ -551,7 +633,7 @@ export default async function MovieDetailPage({ params }: PageProps) {
           ? directors.map(({ person }) => ({ '@type': 'Person', '@id': `${absoluteUrl(personPath(person.slug))}#person`, name: person.name, url: absoluteUrl(personPath(person.slug)) }))
           : undefined,
         actor: cast.length
-          ? cast.map(({ person }) => ({ '@type': 'Person', '@id': `${absoluteUrl(personPath(person.slug))}#person`, name: person.name, url: absoluteUrl(personPath(person.slug)) }))
+          ? cast.slice(0, 15).map(({ person }) => ({ '@type': 'Person', '@id': `${absoluteUrl(personPath(person.slug))}#person`, name: person.name, url: absoluteUrl(personPath(person.slug)) }))
           : undefined,
         ...(writerNodes.length ? { author: writerNodes } : {}),
         ...(composerNodes.length ? { musicBy: composerNodes } : {}),
@@ -566,12 +648,20 @@ export default async function MovieDetailPage({ params }: PageProps) {
             }
           : {}),
         productionCompany: movie.companies.length
-          ? movie.companies.map(({ company }) => ({ '@type': 'Organization', name: company.name }))
+          ? movie.companies.map(({ company }) => {
+              const matchedSlug =
+                typeof company.tmdbId === 'number' ? studioSlugByTmdbId.get(company.tmdbId) : undefined;
+              return {
+                '@type': 'Organization',
+                name: company.name,
+                ...(matchedSlug ? { url: absoluteUrl(`/studio/${matchedSlug}`) } : {}),
+              };
+            })
           : undefined,
         keywords: movie.keywords.map(({ keyword }) => keyword.name).join(', ') || undefined,
-        trailer: resolvedTrailerSchema,
+        ...(resolvedTrailerRefs ? { trailer: resolvedTrailerRefs } : {}),
       },
-      ...(primaryVideoGraphNode ? [primaryVideoGraphNode] : []),
+      ...resolvedVideoGraphNodes,
       ...(faqSchema ? [faqSchema] : []),
     ],
   };
@@ -758,10 +848,36 @@ export default async function MovieDetailPage({ params }: PageProps) {
                     </div>
                   ) : null}
                   {movie.runtimeMinutes ? (
-                    <div className="flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                      <span className="tabular-nums">{movie.runtimeMinutes} min</span>
-                    </div>
+                    runtimeGuideHref ? (
+                      <Link
+                        href={runtimeGuideHref}
+                        prefetch={false}
+                        className="flex items-center gap-1 transition-colors hover:text-primary hover:underline"
+                      >
+                        <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                        <span className="tabular-nums">{movie.runtimeMinutes} min</span>
+                      </Link>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                        <span className="tabular-nums">{movie.runtimeMinutes} min</span>
+                      </div>
+                    )
+                  ) : null}
+                  {effectiveCert ? (
+                    mpaaGuideHref ? (
+                      <Link
+                        href={mpaaGuideHref}
+                        prefetch={false}
+                        className="rounded border bg-muted/60 px-1.5 py-0.5 text-[11px] font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                      >
+                        {effectiveCert}
+                      </Link>
+                    ) : (
+                      <span className="rounded border bg-muted/60 px-1.5 py-0.5 text-[11px] font-semibold text-foreground">
+                        {effectiveCert}
+                      </span>
+                    )
                   ) : null}
                 </div>
               </div>
@@ -853,8 +969,14 @@ export default async function MovieDetailPage({ params }: PageProps) {
                 {movie.synopsis || 'A synopsis has not been added yet.'}
               </p>
               <div className="mt-5 flex flex-wrap gap-2 text-sm">
+                {upcomingMonthHref && upcomingMonthLabel ? (
+                  <Link href={upcomingMonthHref} prefetch={false} className="rounded-lg border border-primary/35 bg-primary/8 px-3 py-2 font-medium text-primary transition hover:border-primary hover:bg-primary/15">
+                    {upcomingMonthLabel} releases
+                  </Link>
+                ) : null}
                 {isUpcoming ? <Link href={year ? `/upcoming/${year}` : '/upcoming'} prefetch={false} className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 font-medium text-foreground transition hover:border-primary hover:text-primary">{year ? `Upcoming ${year} movies` : 'Upcoming releases'}</Link> : null}
                 {year ? <Link href={`/year/${year}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">More from {year}</Link> : null}
+                {decadeSlug ? <Link href={`/decade/${decadeSlug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">{decadeSlug} movies</Link> : null}
                 {matchingOrigins.map((origin) => <Link key={origin.slug} href={`/origin/${origin.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">{origin.label}</Link>)}
                 {matchedStudios.map((studio) => (
                   <Link key={studio.slug} href={`/studio/${studio.slug}`} prefetch={false} className="rounded-lg border px-3 py-2 font-medium transition hover:border-primary hover:text-primary">
@@ -895,8 +1017,9 @@ export default async function MovieDetailPage({ params }: PageProps) {
                   src={movie.posterUrl}
                   alt={`${titleWithYear} official movie poster`}
                   fill
-                  priority={!youtubeId}
-                  sizes="25vw"
+                  preload={!youtubeId}
+                  fetchPriority={!youtubeId ? 'high' : undefined}
+                  sizes="(max-width: 1279px) 25vw, 290px"
                   className="object-cover"
                 />
               ) : (
@@ -937,7 +1060,15 @@ export default async function MovieDetailPage({ params }: PageProps) {
                         {movie.mpaaRating && (
                           <div className="flex flex-col">
                             <dt className="text-muted-foreground">Rating</dt>
-                            <dd className="font-medium">{movie.mpaaRating}</dd>
+                            <dd className="font-medium">
+                              {mpaaGuideHref ? (
+                                <Link href={mpaaGuideHref} prefetch={false} className="text-primary hover:underline">
+                                  {movie.mpaaRating}
+                                </Link>
+                              ) : (
+                                movie.mpaaRating
+                              )}
+                            </dd>
                           </div>
                         )}
                         {movie.alternativeTitles && movie.alternativeTitles.length > 0 && (

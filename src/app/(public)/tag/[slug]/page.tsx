@@ -34,7 +34,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
       tagSlug: tag.slug,
       orderBy: TAG_ORDER_BY,
     });
-    if (isPageOutOfRange(page, total, 24)) notFound();
+    if (total === 0 || isPageOutOfRange(page, total, 24)) notFound();
     return SeoService.generateMetadata('Tag', tag.id, {
       title: `Movies tagged with ${tag.name}${page > 1 ? ` — Page ${page}` : ''}`,
       description: `Browse movies tagged with ${tag.name}.`,
@@ -71,7 +71,7 @@ export default async function TagPage({ params, searchParams }: PageProps) {
     tagSlug: tag.slug,
     orderBy: TAG_ORDER_BY,
   });
-  if (isPageOutOfRange(currentPage, totalMovies, itemsPerPage)) notFound();
+  if (totalMovies === 0 || isPageOutOfRange(currentPage, totalMovies, itemsPerPage)) notFound();
 
   return (
     <div className="mx-auto max-w-[90rem] px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
@@ -101,11 +101,13 @@ export default async function TagPage({ params, searchParams }: PageProps) {
         <section aria-label={`Movies tagged ${tag.name}`}>
           <div className="mb-10 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:mb-12 lg:grid-cols-6 lg:gap-y-8">
             {movies.map((movie, index) => (
-              <MovieCard key={movie.id} movie={movie} priority={index < 2} headingLevel="h2" />
+              <MovieCard key={movie.id} movie={movie} priority={index === 0} headingLevel="h2" />
             ))}
           </div>
 
           <Pagination
+            basePath={`/tag/${tag.slug}`}
+            nofollowDeepPages
             currentPage={currentPage}
             itemsPerPage={itemsPerPage}
             totalItems={totalMovies}

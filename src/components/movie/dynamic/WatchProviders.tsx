@@ -11,7 +11,7 @@ import {
   isTier1MultiCountryPlatform,
   streamingTerritoryPath,
 } from '@/lib/tier1-geo';
-import { matchStreamingCatalogSlug } from '@/lib/streaming-catalog';
+import { matchStreamingCatalogSlug, normalizeProviderName } from '@/lib/streaming-catalog';
 
 export interface WatchProvidersProps {
   providers?: any;
@@ -29,61 +29,6 @@ interface UnifiedProvider {
   fallbackLink?: string | null;
   priorityScore: number;
   types: Set<'stream' | 'rent' | 'buy'>;
-}
-
-/**
- * Normalizes provider names to eliminate duplicate variants like
- * "Netflix Standard with Ads", "Prime Video with ads", etc.
- */
-function normalizeProviderName(rawName: string): string {
-  const norm = rawName.trim();
-  if (/^netflix/i.test(norm)) return 'Netflix';
-  if (/amazon|prime video/i.test(norm)) return 'Prime Video';
-  if (/apple/i.test(norm)) return 'Apple TV';
-  if (/disney/i.test(norm)) return 'Disney+';
-  if (/google/i.test(norm)) return 'Google Play';
-  if (/youtube/i.test(norm)) return 'YouTube';
-  if (/hbo|max/i.test(norm) && !/maxdome/i.test(norm)) return 'Max';
-  if (/sky|now tv/i.test(norm)) return 'Sky';
-  if (/canal/i.test(norm)) return 'CANAL+';
-  if (/^wow/i.test(norm)) return 'WOW';
-  if (/paramount/i.test(norm)) return 'Paramount+';
-  if (/peacock/i.test(norm)) return 'Peacock';
-  if (/shudder/i.test(norm)) return 'Shudder';
-  if (/bbc iplayer/i.test(norm)) return 'BBC iPlayer';
-  if (/^itvx|^itv\b/i.test(norm)) return 'ITVX';
-  if (/channel 4|all 4/i.test(norm)) return 'Channel 4';
-  if (/criterion/i.test(norm)) return 'Criterion Channel';
-  if (/amc\+|amc plus/i.test(norm)) return 'AMC+';
-  if (/mgm\+|mgm plus/i.test(norm)) return 'MGM+';
-  if (/roku channel/i.test(norm)) return 'The Roku Channel';
-  if (/kanopy/i.test(norm)) return 'Kanopy';
-  if (/fubo/i.test(norm)) return 'fuboTV';
-  if (/filmin/i.test(norm)) return 'Filmin';
-  if (/movistar/i.test(norm)) return 'Movistar Plus+';
-  if (/molotov/i.test(norm)) return 'Molotov TV';
-  if (/maxdome/i.test(norm)) return 'maxdome';
-  if (/viaplay/i.test(norm)) return 'Viaplay';
-  if (/u-next/i.test(norm)) return 'U-NEXT';
-  if (/^fod/i.test(norm)) return 'FOD';
-  if (/watcha/i.test(norm)) return 'Watcha';
-  if (/wavve/i.test(norm)) return 'wavve';
-  if (/tving/i.test(norm)) return 'TVING';
-  if (/stan/i.test(norm)) return 'Stan';
-  if (/sbs on demand/i.test(norm)) return 'SBS On Demand';
-  if (/vidio/i.test(norm)) return 'Vidio';
-  if (/catchplay/i.test(norm)) return 'Catchplay+';
-  if (/viu/i.test(norm)) return 'Viu';
-  if (/bioskop/i.test(norm)) return 'Bioskop Online';
-  if (/plex/i.test(norm)) return 'Plex';
-  if (/rakuten/i.test(norm)) return 'Rakuten TV';
-  if (/vudu|fandango/i.test(norm)) return 'Fandango at Home';
-  if (/tubi/i.test(norm)) return 'Tubi';
-  if (/pluto/i.test(norm)) return 'Pluto TV';
-  if (/crunchyroll/i.test(norm)) return 'Crunchyroll';
-  if (/crave/i.test(norm)) return 'Crave';
-  if (/starz/i.test(norm)) return 'Starz';
-  return norm;
 }
 
 const AMAZON_DOMAIN_BY_COUNTRY: Record<string, string> = {
@@ -389,14 +334,15 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
   const [filter, setFilter] = React.useState<'all' | 'stream' | 'rent_buy'>('all');
   const [isExpanded, setIsExpanded] = React.useState(false);
   const [preferredCountry, setPreferredCountry] = React.useState('US');
+  const [suggestedCountry, setSuggestedCountry] = React.useState<string | null>(null);
   const countryCodes = React.useMemo(() => providerRegionCodes(links), [links]);
 
-  // Client-only Tier-1 locale/timezone auto-selection after mount.
-  // SSR remains deterministically 'US' so Googlebot never sees locale-cloaked HTML.
+  // Detect Tier-1 visitor region without auto-mutating the rendered provider list on mount
+  // (avoids post-hydration height shifts / CLS while letting non-US visitors switch in 1 click).
   React.useEffect(() => {
     const detected = detectTier1CountryFromClient();
-    if (detected && countryCodes.includes(detected)) {
-      setPreferredCountry(detected);
+    if (detected && detected !== 'US' && countryCodes.includes(detected)) {
+      setSuggestedCountry(detected);
     }
   }, [countryCodes]);
 
@@ -572,7 +518,23 @@ export function WatchProviders({ providers, links, movieSlug, movieTitle }: Watc
           ) : null}
 
           <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-            <span>Viewing country</span>
+            <span className="flex items-center justify-between gap-2">
+              <span>Viewing country</span>
+              {suggestedCountry && suggestedCountry !== countryCode ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreferredCountry(suggestedCountry);
+                    setSuggestedCountry(null);
+                    setFilter('all');
+                    setIsExpanded(false);
+                  }}
+                  className="cursor-pointer rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary transition hover:bg-primary/18"
+                >
+                  Switch to {getTier1StreamingTerritoryByCode(suggestedCountry)?.shortName || suggestedCountry}
+                </button>
+              ) : null}
+            </span>
             <select
               aria-label="Viewing country"
               value={countryCode}

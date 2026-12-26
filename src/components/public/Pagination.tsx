@@ -1,66 +1,84 @@
-'use client';
-
 import * as React from 'react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
 import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 type PageItem = number | 'ellipsis';
 
-interface PaginationProps {
+export interface PaginationProps {
   totalItems: number;
   itemsPerPage: number;
   currentPage: number;
+  /** Canonical path (e.g. `/movies`, `/genre/action`). Required for zero-JS SSR links. */
+  basePath: string;
+  /** Allowlisted query parameters preserved across pages (never echoes UTM/fbclid garbage). */
+  query?: Record<string, string | undefined>;
+  /** Adds rel="nofollow" to deep pagination links (`page > 3`) on secondary facet hubs. */
+  nofollowDeepPages?: boolean;
   className?: string;
 }
 
-function PaginationInner({
+export function Pagination({
   totalItems,
   itemsPerPage,
   currentPage,
+  basePath,
+  query,
+  nofollowDeepPages = false,
   className = '',
 }: PaginationProps) {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
   const totalPages = Math.ceil(totalItems / itemsPerPage);
-
   if (totalPages <= 1) return null;
 
+  const allowlistedEntries = Object.entries(query || {}).filter(
+    ([, val]) => typeof val === 'string' && val.trim().length > 0,
+  ) as Array<[string, string]>;
+  const hasFilterQuery = allowlistedEntries.some(([k]) => k !== 'q');
+
   const createPageUrl = (pageNumber: number) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (pageNumber === 1) params.delete('page');
-    else params.set('page', pageNumber.toString());
-    const query = params.toString();
-    return query ? `${pathname}?${query}` : pathname;
+    const params = new URLSearchParams();
+    for (const [key, value] of allowlistedEntries) {
+      params.set(key, value);
+    }
+    if (pageNumber > 1) {
+      params.set('page', pageNumber.toString());
+    }
+    const qs = params.toString();
+    return qs ? `${basePath}?${qs}` : basePath;
   };
 
-  const getPageNumbers = (): PageItem[] => {
-    const pages: PageItem[] = [];
-    const maxVisiblePages = 5;
-    // Avoid feeding crawlers direct Page-1 jump links to deep OFFSET pages (?page=3300);
-    // cap jump endpoint at 25 while preserving Next/Previous browsing across all pages.
-    const jumpEndPage = Math.min(totalPages, 25);
-
-    if (totalPages <= maxVisiblePages) {
-      for (let i = 1; i <= totalPages; i++) pages.push(i);
-    } else if (currentPage <= 3) {
-      pages.push(1, 2, 3, 4);
-      if (jumpEndPage > 4) pages.push('ellipsis', jumpEndPage);
-    } else if (currentPage >= totalPages - 2) {
-      pages.push(1, 'ellipsis', totalPages - 3, totalPages - 2, totalPages - 1, totalPages);
-    } else {
-      pages.push(1, 'ellipsis', currentPage - 1, currentPage, currentPage + 1);
-      if (currentPage + 1 < jumpEndPage) pages.push('ellipsis', jumpEndPage);
+  const relForPage = (pageNumber: number, baseRel?: 'prev' | 'next'): string | undefined => {
+    const tokens: string[] = [];
+    if (baseRel) tokens.push(baseRel);
+    if (hasFilterQuery || (nofollowDeepPages && pageNumber > 3)) {
+      tokens.push('nofollow');
     }
-    return pages;
+    return tokens.length > 0 ? tokens.join(' ') : undefined;
+  };
+
+  // Avoid emitting direct Page-1 jump links to deep OFFSET pages (?page=25..3300);
+  // keep compact nearby links (`1, 2, 3`) + Next/Previous to conserve crawl budget.
+  const getPageNumbers = (): PageItem[] => {
+    if (totalPages <= 4) {
+      return Array.from({ length: totalPages }, (_, idx) => idx + 1);
+    }
+    if (currentPage <= 2) {
+      return [1, 2, 3, 'ellipsis'];
+    }
+    if (currentPage >= totalPages - 1) {
+      return [1, 'ellipsis', totalPages - 2, totalPages - 1, totalPages];
+    }
+    const items: PageItem[] = [1];
+    if (currentPage - 1 > 2) items.push('ellipsis');
+    items.push(currentPage - 1, currentPage, currentPage + 1);
+    if (currentPage + 1 < totalPages) items.push('ellipsis');
+    return items;
   };
 
   const getMobilePageNumbers = () => {
     if (totalPages <= 3) {
       return Array.from({ length: totalPages }, (_, index) => index + 1);
     }
-
     const start = Math.min(Math.max(currentPage - 1, 1), totalPages - 2);
     return [start, start + 1, start + 2];
   };
@@ -77,7 +95,12 @@ function PaginationInner({
     </Button>
   ) : (
     <Button variant="ghost" asChild className="h-11 min-w-11 gap-1.5 rounded-xl px-0 sm:px-3">
-      <Link href={createPageUrl(Math.max(1, currentPage - 1))} rel="prev" prefetch={false} aria-label="Previous page">
+      <Link
+        href={createPageUrl(Math.max(1, currentPage - 1))}
+        rel={relForPage(Math.max(1, currentPage - 1), 'prev')}
+        prefetch={false}
+        aria-label="Previous page"
+      >
         <ChevronLeft className="h-4 w-4" />
         <span className="hidden sm:inline">Previous</span>
       </Link>
@@ -96,7 +119,12 @@ function PaginationInner({
     </Button>
   ) : (
     <Button variant="ghost" asChild className="h-11 min-w-11 gap-1.5 rounded-xl px-0 sm:px-3">
-      <Link href={createPageUrl(Math.min(totalPages, currentPage + 1))} rel="next" prefetch={false} aria-label="Next page">
+      <Link
+        href={createPageUrl(Math.min(totalPages, currentPage + 1))}
+        rel={relForPage(Math.min(totalPages, currentPage + 1), 'next')}
+        prefetch={false}
+        aria-label="Next page"
+      >
         <span className="hidden sm:inline">Next</span>
         <ChevronRight className="h-4 w-4" />
       </Link>
@@ -125,7 +153,7 @@ function PaginationInner({
                 className="h-11 w-10 rounded-xl tabular-nums"
                 asChild
               >
-                <Link href={createPageUrl(1)} prefetch={false} aria-label="First page">
+                <Link href={createPageUrl(1)} rel={relForPage(1)} prefetch={false} aria-label="First page">
                   1
                 </Link>
               </Button>
@@ -146,6 +174,7 @@ function PaginationInner({
               >
                 <Link
                   href={createPageUrl(page)}
+                  rel={relForPage(page)}
                   prefetch={false}
                   aria-label={`Page ${page}`}
                   aria-current={isCurrent ? 'page' : undefined}
@@ -182,6 +211,7 @@ function PaginationInner({
               >
                 <Link
                   href={createPageUrl(page)}
+                  rel={relForPage(page)}
                   prefetch={false}
                   aria-label={`Page ${page}`}
                   aria-current={isCurrent ? 'page' : undefined}
@@ -196,14 +226,5 @@ function PaginationInner({
         {nextButton}
       </div>
     </nav>
-  );
-}
-
-export function Pagination(props: PaginationProps) {
-  if (Math.ceil(props.totalItems / props.itemsPerPage) <= 1) return null;
-  return (
-    <React.Suspense fallback={null}>
-      <PaginationInner {...props} />
-    </React.Suspense>
   );
 }
